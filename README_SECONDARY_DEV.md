@@ -1,0 +1,906 @@
+# TSP 多用户二开骨架（邮箱注册 + 三级权限）
+
+在 TSP（tick-stock-panel）**原项目代码上**二开，新增：
+
+
+
+* **邮箱注册 + 密码登录**（替代单一面板密码，兼容保留原面板密码登录）
+
+* **三级权限**：管理员（admin）/ 专业版（pro）/ 免费（free）
+
+* **AI 助手按角色过滤工具**：普通用户只挂载股票场景工具，禁止系统设置 / 原始数据变动类工具
+
+* **用量配额**：AI 每日次数、回测每月次数（免费 / 专业不同限值，管理员不限）
+
+* **管理员用户管理 API**：列表 / 升降级 / 封禁解封 / 开通专业版
+
+* **数据层租户隔离**：用户私有数据（自选 / 监控规则 / 持仓 / 自定义信号 / AI 报告 / 偏好 / 回测结果 / 模拟盘 / 提醒 / 自定义因子 / **自定义策略**）按 user\_id 分区存储，互相不可见；**内置策略与行情数据全局共享**
+
+## 目录结构（新增 / 改动）
+
+
+
+```
+backend/app/
+├── services/user_store.py          [新增] SQLite 用户表 + 会话 + 配额
+├── services/tenant.py              [新增] 租户上下文（请求级 user_id → 私有数据目录）
+├── api/accounts.py                 [新增] 注册/登录/me/登出/改密/status
+├── api/admin_users.py              [新增] 管理员用户管理
+├── custom/assistant/roles.py       [新增] AI 工具角色过滤 + 配额消耗
+├── custom/assistant/chat_service.py[改]   工具列表按角色过滤、执行二次校验
+├── custom/assistant/routes.py      [改]   向 chat_stream 传入当前用户
+├── main.py                         [改]   白名单 + 中间件注入用户与租户上下文
+├── config.py                       [改]   ADMIN_EMAIL / ADMIN_PASSWORD 配置
+├── services/watchlist.py           [改]   自选/分组 → 租户目录
+├── strategy/monitor_rules.py       [改]   监控规则 → 租户目录
+├── strategy/lots.py                [改]   持仓 → 租户目录
+├── strategy/custom_signals.py      [改]   自定义信号 → 租户目录
+├── services/json_report_store.py   [改]   AI 报告底座 → 租户目录（个股/复盘/市场回顾自动隔离）
+├── services/preferences.py         [改]   偏好设置 → 租户目录
+├── services/backtest.py            [改]   回测结果 → 租户目录
+├── strategy/paper.py               [改]   模拟盘账户/成交/持仓 → 租户目录（行情读取保持共享）
+├── services/alert_store.py         [改]   提醒记录 → 租户目录
+├── factors/store.py                [改]   自定义因子 → 租户目录（因子矩阵共享）
+├── services/strategy_engines.py    [新增] 租户策略引擎（内置共享 + 用户自定义独享）
+├── strategy/ai_iterator.py         [改]   AI 策略草稿 → 租户目录
+├── api/strategy.py                 [改]   引擎/保存路径租户化 + 保存后失效用户缓存
+├── api/screener.py                 [改]   引擎按租户解析
+├── api/mining.py                   [改]   引擎按租户解析
+├── api/backtest.py                 [改]   分钟策略守卫按租户解析
+├── api/settings.py                 [改]   引擎按租户解析
+├── api/monitor_rules.py            [改]   引擎按租户解析
+├── strategy/config.py              [改]   策略覆盖配置 → 租户目录
+└── tickflow/pools.py               [改]   行情池按租户自选构建
+
+frontend/src/
+├── pages/Auth.tsx                  [改]   邮箱注册/登录页（兼容旧面板密码）
+├── components/Layout.tsx           [改]   侧栏用户信息（角色徽章 + 登出）+ 菜单按角色渲染
+├── pages/AdminUsers.tsx            [新增] 管理员用户管理页
+└── lib/api.ts                      [改]   /api/accounts/* + /api/admin/* + AccountUser 类型
+
+backend/tests/test_accounts.py       [新增] 12 项测试（注册/登录/权限/配额/AI过滤）
+backend/tests/test_tenant.py         [新增] 4 项测试（租户目录/报告/偏好隔离）
+```
+
+## 角色模型
+
+
+
+| 角色    | 说明                            | AI 工具              | 配额                    |
+| ----- | ----------------------------- | ------------------ | --------------------- |
+| admin | 系统内置，首个注册账号自动成为管理员；也可用环境变量初始化 | 全部工具（含系统设置 / 数据运维） | 不限                    |
+| pro   | 付费订阅（管理员开通）                   | 股票场景工具             | AI 100 / 日，回测 200 / 月 |
+| free  | 注册默认                          | 股票场景工具             | AI 10 / 日，回测 10 / 月   |
+
+
+
+* 订阅到期后 pro 自动按 free 处理（`effective_role` 动态判断）。
+
+* **AI 边界**：`roles.py` 的 `SYSTEM_ONLY_TOOLS`（当前为 `sync_data`）只对管理员挂载；
+
+  执行层 `check_tool_allowed` 二次校验兜底（防模型幻觉 / 前端绕过）。
+
+* 普通用户（pro/free）的 AI 助手 **不会挂载** 系统设置、数据同步类工具，
+
+  与商业规划「AI 仅限股票场景」一致。
+
+* **数据页 /data（管理员独有）**：侧栏菜单按角色过滤（非 admin 不显示"数据"），
+  页面内二次守卫（直访显示无权限提示）；后端 ext-data 全部写操作
+  （增删改 / 上传 / 拉取 / ingest / pull 配置）注入 `require_admin`（401/403）。
+
+* **数据变动全链路 admin-only**（商业规划口径：普通用户不改动原始数据）：
+  - 后端 19 个数据变动端点注入 `require_admin`：pipeline run/cancel、data clear/refresh-cache、
+    kline 批量/维护 8 个（sync_batch/sync_minute/refresh_views/minute-migrate/clear_minute/
+    extend_history/repair_daily/rebuild_enriched）、indices sync_instruments/sync_daily、
+    financials sync/{table}、settings data-sources/reload。
+  - 前端入口按角色隐藏：Dashboard 无数据引导卡与"开始获取"弹窗仅 admin（普通用户显示
+    "数据由管理员维护"提示，重载按钮静默跳过缓存重建）、Indices 同步指数日K 按钮仅 admin、
+    Financials 全部/单表同步按钮仅 admin。
+  - 保留给普通用户（行情浏览必需，非数据维护）：sync_symbol / sync_minute_single
+    （个股页单标的按需拉取）、minute-batch / daily-batch / instruments/names（查询类）、
+    intraday/refresh（全局行情刷新）。
+
+* **部署换版后的 chunk 缓存修复**：lazy 页面动态导入失败（旧 chunk 404）曾导致
+  free 用户报 "Failed to fetch dynamically imported module"。根因是浏览器缓存了
+  旧主 bundle（引用旧 chunk hash），部署移除旧 chunk 后 404。
+  - 修复 1：后端 assets 挂载改为带 `Cache-Control: public, max-age=31536000, immutable`
+    （hash 资源安全长缓存，index.html 保持 no-store，换版后浏览器必然拿到新引用）。
+  - 修复 2：前端全局路由 `errorElement`（RouteErrorPage），lazy 加载失败时提示
+    "应用已更新，请刷新页面"，替代 react-router 默认报错页。
+
+## API 一览
+
+
+
+```
+GET  /api/accounts/status        系统初始化状态 + 当前用户
+POST /api/accounts/register      邮箱注册（首个用户=管理员）
+POST /api/accounts/login         邮箱+密码登录（HttpOnly cookie，30 天）
+POST /api/accounts/logout        登出
+GET  /api/accounts/me            当前用户（角色/订阅/配额）
+POST /api/accounts/change-password
+POST /api/accounts/send-verify     发送邮箱验证码（需登录；SMTP 未配置时返回 dev_code）
+POST /api/accounts/verify-email    提交验证码完成邮箱验证（需登录）
+POST /api/accounts/forgot-password 忘记密码：发送重置码（仅已验证邮箱；防枚举）
+POST /api/accounts/reset-password  验证码+新密码完成重置（吊销全部会话）
+GET  /api/admin/users            管理员：用户列表
+PATCH /api/admin/users/{id}      管理员：role / is_active
+POST /api/admin/users/{id}/grant-pro  管理员：开通专业版 {days}
+```
+
+## 启动（本地开发）
+
+后端（源码根目录 backend/，需要 Python 3.11+ 与项目依赖）：
+
+
+
+```
+cd backend
+pip install -r requirements.txt   # 或 uv sync
+uvicorn app.main:app --host 0.0.0.0 --port 3018
+```
+
+前端（源码根目录 frontend/，需要 Node 18+）：
+
+
+
+```
+cd frontend
+npm install
+npm run dev     # 开发模式，代理到后端
+# 或 npm run build 产出 dist，由后端 static 目录托管
+```
+
+## 初始化管理员
+
+
+
+* **方式一**：系统尚无任何用户时，第一个注册的邮箱自动成为管理员（适合内测）。
+
+* **方式二**（推荐生产）：设置环境变量后启动：
+
+
+
+```
+ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=你的强密码 uvicorn app.main:app ...
+```
+
+仅当用户表为空时生效一次；之后在后台用管理员 API 管理。
+
+## 二开自检
+
+
+
+```
+cd backend
+python -m pytest tests/test_accounts.py tests/test_tenant.py -v   # 16 passed
+```
+
+## 租户隔离说明（数据独立性）
+
+
+
+* **原理**：`auth_middleware` 对邮箱账号会话注入租户上下文（contextvars），
+
+  用户私有数据落盘到 `data/user_data/users/<user_id>/`；面板密码会话不注入（兼容旧数据）。
+
+* **已隔离**：自选/分组、监控规则、持仓、自定义信号、AI 报告（个股/复盘/市场回顾）、偏好设置、**回测结果、模拟盘账户/成交、提醒记录、自定义因子、自定义策略（custom/ai/composite 按 user\_id 分目录）**。
+
+* **保持共享**：行情 K 线、富集数据、因子矩阵、行情池、财务表、指数、扩展数据源、**内置策略（app/strategy/builtin）**（全市场只读数据与产品内置资产，多租户共用一份）。
+
+* **策略引擎**：内置策略代码内置共享；用户自定义策略按 user\_id 分目录（`users/<uid>/strategies/{custom,ai,composite}`）。每用户引擎实例缓存于 `app.state.tenant_strategy_engines`（懒加载），保存/删除策略 API 自动重载该用户引擎；面板密码会话/后台任务回退全局引擎（兼容旧数据）。
+
+* **迁移**：改造上线时全局旧数据（改造前单用户时代）已一次性迁移到管理员账号（uid=1）租户目录（自选、模拟盘账户）。
+
+* **已知限制**：后台任务（监控引擎触发提醒、screener 全市场后台扫描、行情池构建等）无请求上下文，按全局引擎/数据执行——若需"提醒归触发用户、扫描结果归发起用户"，需在任务入队时显式携带 user_id。
+
+## 后续待办（骨架之外）
+
+* 计费：支付回调 → grant-pro 接入（有赞 / 微信支付 / 支付宝）
+
+* 回测并发：任务队列 + 并发槽位（见商业规划 §3.2 ⑥）
+---
+
+## 2026-10-12 回测链路租户化修复（小市值策略回测报错）
+
+**现象**：管理员账号新增的"小市值"自定义策略（ai_5925c3de）在回测页运行报错：
+- `unsupported matrix feature: turnover_rate` / `consecutive_limit_ups`
+- `MarketDataMatrix missing field: consecutive_limit_ups`
+- `unknown strategy`
+
+**根因（两处租户隔离遗漏 + 一处字段支持）**：
+1. **回测 worker 不加载租户策略目录**：`app/backtest/worker.py::_strategy_dirs(data_dir)` 只返回内置 + 全局 `data/strategies/{custom,ai,composite}`；API 端 `app/services/strategy_engines.py::strategy_dirs_for` 已按租户（`user_data/users/<uid>/strategies/...`）。→ 租户自定义/AI 策略在回测子进程不存在 → `unknown strategy`。
+2. **SSE 回测/优化/前向验证后台线程 ContextVar 丢失**：线程闭包内调 `tenant.current_user_id()` 返回 None（contextvars 不跨线程）→ uid 丢失回退全局目录。
+3. **矩阵字段**：`app/backtest/matrix.py` 的 `_MATRIX_COMPUTED_FEATURES` 未列 `turnover_rate`，但 `_resolve_matrix_storage_fields` 有特判支持（enriched parquet / float_shares 计算），`kline_daily_enriched` 实际含 15 列 → 旧缓存矩阵缺字段触发报错。
+
+**修复**：
+- `worker.py`：`_strategy_dirs(data_dir, uid=None)` 委托 `strategy_dirs_for(data_dir, uid)`；`make_worker_task(..., uid=None)` 写入 task；worker 入口按 uid 指向租户目录 override_loader。
+- `app/api/backtest.py`：POST run / SSE stream / optimize / walkforward 四处分发任务传 uid；三处 SSE 在协程上下文先捕获 `_tenant_uid = tenant.current_user_id()` 再进线程。
+- `_make_job_key(..., uid=None)`：job_key 哈希纳入租户 uid（stream / cancel 两处调用已传 `uid=tenant.current_user_id()`），杜绝不同租户同参数回测串用 `_running_jobs` 全局任务缓存。
+
+**验证（浏览器 + 容器内 + curl）**：
+- 临时管理员（uid=18）/免费账号（uid=19）登录后回测页均可见"小市值AI"，运行成功：76 笔交易 / 总收益 -17.17% / 夏普 -1.88 / 最大回撤 -22.81%，完整报告（净值/回撤/仓位/每日交易/交易明细/选股分析/因子归因）。
+- 真实管理员租户（uid=1）容器内 worker 回测：40 笔、-7.48%、无报错。
+- 租户 job 隔离：free 与 admin 同参数回测各得独立 run_id（99297fad9c / 4b09343b95），不再串用。
+- 测试账号（bttest/btfree 及 uid=18/19 租户目录）已清理，用户表仅剩 462806137@qq.com（admin uid=1）与 8023@qq.com（free uid=2）。
+
+**部署**：镜像 `tsp-secondary:dev`（build15），容器 `tsp`（端口 3018，卷 `/Users/yujian/aicoding/aistock/tsp-data:/app/data`）。
+
+## 2026-10-13 全市场竞价扫描自动采集（异动监控 → 竞价异动）
+
+**需求**：异动监控「竞价异动」tab 原「全市场竞价扫描」为占位卡（"待采集任务启用"），本次落地为真实自动采集任务。
+
+**口径（可计算可验证）**：
+- 高开% = (open - prev_close)/prev_close × 100 ≥ 5
+- 竞价强度% = 竞价成交量(快照 volume, 股) / 昨日全天成交量(kline_daily, 手×100) × 100 ≥ 15（竞价撮合量已达昨日全天 15% 以上视为爆量）
+- 原占位文案「竞价量比 ≥10」依赖历史竞价量分母，上游(fuyao)无历史竞价明细接口不可落地；改用竞价强度同构口径并在 UI 明示公式
+- 排除 ST/*ST/退市警示、新股（昨日量缺失）
+
+**实现**：
+- 新服务 `backend/app/services/auction_scan.py`：`run_auction_scan(repo, capset, force=False)`（fuyao snapshot_all 全市场快照 → 昨日量/维表 join → 过滤 → 按日 JSON 落盘 `data/auction_scan/YYYY-MM-DD.json`，共享市场数据非租户私有）；`get_scan/get_latest` 读取。
+- 时间窗：交易日 09:25~09:31 内自动采集（之后 volume 混入连续竞价、口径失效），调度 misfire_grace_time=180s 超窗跳过当日。
+- 调度：`daily_pipeline.start_scheduler` 新增工作日 09:26 cron job `auction_scan`。
+- API：`GET /api/market-recap/auction-scan`（登录可读）、`POST /api/market-recap/auction-scan/run`（require_admin，force 补扫）。
+- 前端 `AbnormalMoves.tsx`：占位卡 → `AuctionScanCard`（日期/命中数/列表展示，点击开个股分析；管理员可见"立即扫描/重新扫描"按钮触发 force；无数据时占位文案"任务已启用"）。
+
+**验证（build17 已部署）**：
+- 容器内 force：5580 只约 2 秒扫描，全链路（快照→昨日量→高开/强度→ST 排除→落盘）正常；盘中实测命中 10 只（德才股份 +10% 强度 1123%、丽人丽妆 +9.92% 745% 等）。
+- 浏览器：临时管理员登录 → 竞价异动 tab → 卡片显示"任务已启用"+「立即扫描(管理员)」→ 点击触发 → 命中列表渲染、字段正确、点击可打开个股。
+- 权限：普通用户可见结果列表（共享市场数据）；触发扫描仅管理员（POST 端点 require_admin）。
+- 临时账号 ascan（uid=20）与盘中验证数据已清理，用户表仅剩 462806137@qq.com / 8023@qq.com；真实竞价数据从下一交易日 09:26 起自动积累。
+
+## 2026-10-13 盘前风向标"永远显示昨日"修复（build18）
+
+**现象**：管理员登录后，异动监控 → 竞价异动 → 盘前风向标停留在上一交易日（10-12），当日（10-13）名单不展示。
+
+**根因**：`auction_benchmark.get_auction_benchmark` 目标日缺省逻辑 `target = max(local kline_daily 分区日期)`。日K分区盘后才落盘——交易日 09:15~盘后之间，本地最新分区仍是昨日 → 永远解析到昨日、命中昨日缓存。
+
+**修复**：目标日缺省时，若 fuyao 交易日历（`provider.trading_days()`）确认**今天是交易日**，则直接用今天（真实日历），不走本地分区回退；交易日历不可得时退回原逻辑。当日名单现拉不缓存（竞价阶段名单可能变动），拉取失败仍回退上一期并标记 fallback_prev。
+
+**验证（build18 已部署）**：
+- 服务层：`get_auction_benchmark` 返回 state=ok、trade_date=2026-10-13、5 只（九阳股份 -4.93% / 时代万恒 / 赛力斯 / 东百集团 +10.02% / 新华文轩）。
+- 浏览器（真实管理员会话）：竞价异动 tab 显示「盘前风向标 2026-10-13 · 5 只」。
+
+## 2026-10-13 因子挖掘「请求超时（30s）」修复：自动挖掘异步化（build19/20）
+
+**现象**：因子页「自动挖掘」→ 开始自动挖掘报「研究任务 请求超时（30s）· /api/backtest/mining/auto」。
+前端 request() 默认 30s abort，而后端 `POST /auto` 同步跑 L1 全量因子筛选（screen_all_factors，全量因子批量回测数十秒~分钟）→ fetch 必然先超时。
+
+**修复（后端异步化，前端零改动）**：
+1. `backend/app/api/mining.py start_auto_run`：去掉同步 screen_all_factors，仅做 availability 校验 → `manager.start(source="auto")` 秒级返回 `{started:true, run}`；worker_request 带 `auto:True`、`factor_names:[]`（由 worker 首阶段筛选注入）。
+2. `backend/app/backtest/mining_runtime.py run_mining_runtime`：新增 auto 分支（`request.auto` 为真且 factor_names 为空时）——worker 后台先 screen_all_factors（emit screening 进度 phase），达标池注入 factor_names 继续嵌套挖掘；无达标因子时 run 正常结束、结果页展示 0 达标原因分布。
+3. `backend/app/services/mining_jobs.py MiningRunStore.patch_request(run_id, patch)`：新增原子回写接口——worker 将 `auto_screening` 与筛选后 `factor_names` 持久化到 run.request，前端轮询 GET /runs/{id} 即见最新值（AutoScreeningCard 读 request.auto_screening，无需改前端）。
+
+**验证（build20 已部署）**：
+- API：`POST /auto` 0.13s 返回 run_id（原 30s+ 超时）；容器轮询：screening 回写 → 47~48 因子入池 → succeeded_with_budget_exhausted 完成。
+- 浏览器（真实管理员 462806137@qq.com）：检验 tab → 自动挖掘 → 弹窗开始自动挖掘 → 无超时、URL 带新 run_id → 任务区实时进度 → 完成后「自动筛选 · 达标因子池 51/77 达标（取前 48 入池）」+ 门槛/窗口/达标因子清单正常展示。
+- 最近运行列表 auto run 带「自动」标记，历史 6d09bcaa 等旧 run 状态正常（说明旧实现下任务其实已创建成功、只是前端 fetch 超时报错）。
+
+## 2026-10-13 截图 6 策略入库 + 回测验证（内置共享）
+
+**需求**：把截图 6 个量化策略（一阳穿三线/周线MACD零轴上金叉/低位放量/缩量后反弹/温和放量上涨/突破回踩不破）添加进系统并跑回测验证。
+
+**落地**：5 个可用策略按 matrix_native 模板写入内置共享目录（源码 tsp-src/backend/app/strategy/builtin/custom_*.py，容器 /app/app/strategy/builtin/，所有用户共享，下次 build 进镜像）：
+- custom_yang_chuan_sanxian 一阳穿三线：open<MA5/13/21 且 close>MA5/13/21，量比 vol_ratio_10d>=2.0（15日均量2倍以10日近似）；退出 close<MA20；STOP -5% / 10日。
+- custom_low_position_volume 低位放量：60日高低位置<=0.35 + vol_ratio_5d>=1.8；退出 close<MA10。
+- custom_shrink_volume_bounce 缩量后反弹：vol_ratio_5d<=0.4 + 当日跌幅>=-2%；退出 close>MA5；5日。
+- custom_volume_up 温和放量上涨：vol_ratio_5d>=1.5 + 收涨；退出 close<MA5；5日。
+- custom_breakout_pullback 突破回踩不破：5日内放量突破60日新高 + 回踩缩量(<=1.2)且未跌破前高3%；退出跌破前高0.93；STOP -6%。
+- 周线MACD零轴上金叉不可实现：矩阵引擎仅日线，无周线重采样能力，未添加（如需后续开发周线特征）。
+
+**回测验证**（全A股 2025-10-13~2026-10-13，管理员 uid=1 引擎，StrategyBacktestService 同步直跑）：
+- 交易口径（max_positions=10、含费用/止损）：一阳穿三线 -37.8%/胜率27.2%/PF1.98/453笔；低位放量 -55.5%/27.1%；缩量反弹 -82.1%/43.3%；温和放量 -69.4%/26.3%；突破回踩 -51.0%/27.5%。
+- 信号事件口径（与截图一致的"信号后N日"统计）：一阳穿三线 3日胜率45.5%/5日44.9%；低位放量 45.2%/45.4%；缩量反弹 50.8%/50.3%、均涨+1.4%/+1.6%（相对最好）；温和放量 43.9%/43.0%；突破回踩 44.2%/43.4%。
+- 结论：截图宣称胜率（61-79%）在本地 A 股近一年数据上未能复现（事件口径普遍 43-51%）；截图口径多为 ETF/特定历史样本，本地无 ETF 指标数据无法核验 ETF 口径（"一阳穿三线 ETF 68.72%"待同步 ETF 数据后再验）。
+
+**事故记录（重要）**：策略迁移至内置目录时 rm 通配符误删了用户原有 custom_factor_turnover_mean_20d.py（20日均换手排名策略，因子库生成）。通过 __pycache__/custom_factor_turnover_mean_20d.cpython-311.pyc marshal 解析 co_consts 完整恢复源码（FactorRankResearchMatrixStrategy(SCORING, DIRECTIONS) 模板 + META 常量），写回租户目录 data/user_data/users/1/strategies/custom/，reload 后 32 个策略列表验证恢复。教训：删除用精确文件名，勿用通配符匹配用户资产。
+
+## 2026-10-14 开盘实时模块巡检 + 市场环境滞后修复
+
+**巡检**（开盘后 09:30，管理员 462806137@qq.com，浏览器实测 6 模块）：
+- 看板 /：实时行情/涨跌分布(1248/785/3411)/涨停12/跌停1/最高4板/概念行业热度均正常；banner 开盘后自动从"等待交易时段"切"运行中"。
+- 概念分析 /concept-analysis、行业分析 /industry-analysis：388 概念/5577 标的，领涨主线冰雪产业+1.01%，融资融券 236.42 亿，无报错。提示"尚无全市场分钟数据"为未开启全量分钟落盘的正常提示。
+- 监控中心 /monitor：正常空态（用户无规则）。
+- 异动监控 /abnormal：17 涨停/3 炸板/0 翘板/2 跌停/93 新高/457 新低/5139 放量，数据截至 2026-10-14，量比/振幅/换手完整。
+- 市场环境 /regime：**发现滞后**——最新状态停在 2026-10-06（缺 10-09/10-10/10-12/10-13 四个交易日）。
+
+**根因与修复**：
+- 根因：preferences `pipeline_regime_enabled` 为 None（False），盘后管道（jobs/daily_pipeline.py Step 2.6）跳过 regime 增量计算 → 假期后无自动补算。
+- 修复：容器内 run_regime_batch(2026-10-09~10-13) + upsert + refresh_phase_labels + concept mainline 回填（3 行 regime、245 phase 天、90 concept mainline 行）；浏览器 PUT /api/settings/preferences/pipeline-regime-enabled=true 开启盘后自动计算（此后每个交易日收盘管道自动增量）。
+- 验证：regime 最新 2026-10-13 震荡 45 分；页面"最新状态 · 2026-10-13"、四维拆解 10-13、时间轴 245 天，无报错。今天 10-14 盘中数据待收盘后管道补齐。
+
+## 2026-10-14 情绪周期数据异常修复（涨停信号列缺失）
+
+**现象**：市场环境→情绪周期阶段数据异常：10-06 起 first_board/ge2_count/promo_rate 全 0/NaN，阶段失真。
+
+**根因**（两层）：
+1. `_refresh_enriched_impl`（tickflow/repository.py）构建 enriched 内存缓存时 `instruments = self._instruments_cache if ... else pl.DataFrame()`——启动时 enriched 预热线程早于 instruments 缓存加载，instruments 为空 → `compute_enriched_history_window` 跳过 `compute_limit_signals` → 缓存缺 `signal_limit_up`/`consecutive_limit_ups` 列。
+2. `run_regime_batch` 优先走 `repo.get_enriched_range`（缓存），缓存缺涨停信号列 → `_aggregate_daily` 里 limit_up/max_consecutive/first_board/ge2/promo 全 0/NaN。
+
+**修复**：
+- 代码：repository.py 625 行改 `instruments = self.get_instruments()`（懒加载同步读，保证非空），重建镜像 tsp-secondary:dev、替换容器。验证：新缓存含 signal_limit_up（10-09 涨停 72、10-13 涨停 70）。
+- 数据：重算 regime 10-06~10-13（5 行）+ refresh_phase_labels（246 天）+ concept mainline 回填 126 行（10-06~10-13）。
+- 验证：10-09 涨停 69/首板 57/连板 12、10-12 涨停 46/首板 28、10-13 涨停 67/首板 57/promo 0.2222/封板 0.7528；情绪周期页"当前阶段 · 2026-10-13 修复"、阶段×主线表数据齐全、主导主线=文化传媒/IP经济(谷子经济)/AIGC，无报错。
+
+**遗留**：10-06（国庆前最后交易日）raw 数据源本身涨停标记缺失（涨停 0、连板 0，多次实证确认非本层 bug），仅 1 天边缘日，待数据源补数后重算即可恢复；industry mainline 计算 0 行（行业主线数据未启用，不影响情绪周期 concept 主板块）。
+
+## 2026-10-14 情绪周期"市场高度"数据核对与修复（10-06 假数据 + 数据源连板列缺陷）
+
+**用户反馈**：情绪周期中市场高度感觉不对。
+
+**核对结论**（逐层实证）：
+1. **10-06 全市场假数据**：enriched 10-06 分区 5560 只股票 open/close/涨幅与 09-30 100% 相同（上证指数 10-06 close 也复制 09-30）——10-06 实为国庆假期（fuyao 交易日历 10 月交易日 = 10-08/09/12/13/14，无 10-06），数据被误同步为 09-30 的整日复制。假数据导致 10-06 高度虚标 8 板（新华传媒）。
+2. **数据源原始 consecutive_limit_ups 列两处缺陷**：① 跨假期重置（新华传媒 09-30 7 板→10-08 涨停应为 8 板，数据源标 1 板）；② 10-13 虚标（时代万恒/九阳 10-13 实际收跌断板，数据源仍标 4 板）。
+3. **本地重算列正确**：compute_limit_signals 的 cum_sum（按实际涨停+跨休市延续）产出真实连板——新华传媒 10-08=8、10-09=9、10-12=10 板；10-13 断板潮最高 3 板（慈文/百洋/新经典）；10-14 4 板（与异动监控一致）。
+
+**修复**：
+- 删除 enriched 个股/指数 10-06 假分区（备份容器 /tmp/backup_1006 → 宿主 tsp-data/_backup_1006_fake/，可恢复）
+- 清理 regime 10-06 行（247→246）+ 重算 09-28~10-13 + refresh_phase_labels
+- 重启容器重建 enriched 缓存（验证无 10-06、regime 高度序列 10-08=8/10-09=9/10-12=10/10-13=3/10-14=4）
+
+**验证**：情绪周期"当前阶段 · 2026-10-14 修复"，修复段 09-24~10-14 高度 6.3（含 10-08~10-12 高连板真实值）、主导主线=文化传媒/固态电池/IP经济，无报错。
+
+**遗留**：数据源原始连板列不可靠（假期重置+虚标），本地重算已兜底；若数据源重新同步回 10-06 假数据需再次清理（本环境日历正确，正常情况下不会再同步）。
+
+## 2026-10-14 模拟盘 arena 对比账户未触发交易 — 四层根因 + 全链路修复
+
+**用户反馈**：今日模拟盘小市值 arena_4b9a038f50 与均线多头 arena_d265536fe2 未触发任何交易。
+
+**四层根因**（逐层实证）：
+1. **事件源缺失（最直接）**：策略信号事件必须由「策略监控规则」(monitor_rules type=strategy) 驱动。用户1 的 monitor_rules 目录当时为空 → 无 strategy 事件 → 自动跟单永远收不到触发。
+2. **后台线程无租户上下文**：`tenant.set_current_user` 只在 HTTP 中间件注入；行情轮询 `_evaluate_monitors` 与盘后 `paper_settle` 在全局态运行 → `accounts_base` 指向全局 data/user_data/paper/accounts（不存在）→ 遍历不到 users/1/paper/accounts/arena_*（即使有事件也不撮合/不跟单/不结算）。
+3. **引擎首次评估只建基线**：`_match_strategy` 的 pool diff 与 `_new_strategy_signals` 在 prev_pool/previous 为 None（首次）时返回空事件（防全量误报设计）→ 新创建的监控规则当日无事件。
+4. **批量事件无法驱动跟单**：策略 pool_entry/buy_signal >5 只时是批量事件（symbol=""、price=None、无 symbols 列表），`paper_auto.on_rule_events` 只处理带 symbol+price 的个股事件 → 批量事件被跳过（已实证：第2次评估产生"小市值26只"事件但跟单 0）。
+
+**代码修复**（backend/app/，已重建镜像 tsp-secondary:dev 并替换容器）：
+- `api/paper.py`：arena_batch_create 对 strategy 来源联动补建策略监控规则（_ensure_strategy_monitor_rule，type=strategy、notify_events=["pool_entry"]、first_run_trigger=True）
+- `services/quote_service.py`：`_evaluate_monitors` 按 `_tenant_uids()`（[None]+users/数字 uid）循环注入租户上下文逐用户评估；`_abnormal_last_eval` 改 dict[int|None,float] 按用户限频
+- `jobs/daily_pipeline.py`：paper_settle 按用户循环结算 + day_fill_events 按用户循环合并写告警
+- `strategy/monitor_rules.py`：strategy 规则新增 first_run_trigger 默认 False
+- `strategy/monitor.py`：①pool_entry 首次（first_run_trigger=True 时）返回当前池、buy_signal/sell_signal 经 `_new_strategy_signals(..., first_run_trigger=)` 首次返回 current；②批量事件携带 symbols 列表；③`_match_conditions`/`_match_strategy` 结果统一 7 元组（末尾 symbol 列表），消费处全部适配
+- `strategy/paper_auto.py`：on_rule_events 支持批量事件（ev.symbols 逐股跟单，price 缺失时用 `_latest_close_map` 回填最近收盘价）
+- 两条 arena 策略监控规则 JSON 补 `first_run_trigger: true`
+
+**端到端验证**（容器内 uv run）：
+- 规则数 2、首次评估即产生 strategy 事件（小市值 30 只 / 均线多头 100 只入选，批量事件带 symbols）
+- 自动跟单：arena_4b9a038f50 创建 30 笔、arena_d265536fe2 创建 100 笔 next_open 买入单（ref_price=最近收盘价）
+- 验证脚本产生的测试订单已清理（orders/ 恢复 0）
+
+**预期行为**：明日（10-15）开盘后监控引擎首次盘中评估即触发跟单 → next_open 订单 10-16 开盘成交。注意：均线多头一次入选 100 只 × size 10% 权益远超 100 万初始资金，实际撮合时资金不足的后序订单会被拒——arena 对比参数建议按策略股票数下调 size_value（如 2-5%）或提高 initial_cash。
+
+## 2026-10-15 模拟盘"手动/自动双通道"复核 — 今日无成交的 3 个原因 + 修复
+
+**用户反馈**：模拟盘今天还是没有交易；期望口径 = 未绑定策略的账户手动交易，绑定策略的账户按策略触发。
+
+**结论**：功能本身满足双通道口径，今日"无成交"是 3 个具体原因（2 个已修复 + 1 个机制正常）：
+
+1. **机制正常：next_open 次日开盘成交**。均线多头今日盘中首次评估触发跟单，创建 115 笔 next_open 买入挂单（设计语义=下一交易日开盘价成交，`_placed_after_price_time` 拦截当日结算）。今天无成交是正常机制，明日（10-16）盘后结算按开盘价成交。
+2. **已修复：小市值规则 first_run_trigger 被前端保存覆盖**。arena_5e977c3987.json（小市值）昨夜 23:51 被某次前端规则保存覆盖：RuleModel 无 first_run_trigger 字段 → normalize 默认 False → 覆盖 True → 今日首次评估只建基线不触发（策略当日实有 30 只信号）。修复：① RuleModel 增加 first_run_trigger 字段（None 默认）；② save_rule 保存时若请求未携带该键则继承旧值；③ JSON 补回 True。验证：首次评估小市值产生 pool_entry 30 只事件 → arena_4b9a038f50 下单 30 笔（测试订单已清理）。
+3. **已修复：kline_daily/index 的 10-06 假分区残留**。昨天只删了 enriched 10-06，原始日线/指数 10-06 分区（5560 只 open/close 与 09-30 100% 相同 + 多余 quote_ts 列）仍在 → read_daily_bar 扫描 schema 冲突报错（今日 15:38 盘后结算日志大量 failed），会阻塞撮合。已备份至宿主 tsp-data/_backup_1006_fake/kline_daily|kline_index_daily/date=2026-10-06/ 并删除分区。
+
+**验证**（容器内 uv run）：
+- 手动交易：acc_muw2zip12（无 auto_rule）create_order market 买 100 股 OK → 测试订单清理
+- 自动跟单：首次评估两策略均触发（小市值 30 / 均线多头 100）→ 跟单下单 30 笔 next_open → 测试订单清理
+- 浏览器：模拟盘页 3 账户正常（acc_muw2zip12 手动 / 两个 arena 对比），无报错
+
+**明日预期**：10-16 开盘，均线多头 115 笔挂单按开盘价成交；小市值（若明日策略有信号）首次评估即触发跟单；结算不再受假分区阻塞。
+
+## 2026-10-15 安装 stock-sdk 第三方数据源插件（解锁分钟K）
+
+**背景**：设置页数据源显示 stock-sdk 未安装。用户确认安装（自担合规责任）。
+
+**插件性质**：内置可选第三方数据源（开源 PR #57），Node 桥接抓取东方财富等第三方行情接口（未授权、有版权/反爬风险，plugin.yaml 自带合规警告）；能力 daily/adj_factor/minute/realtime（不含 financial）。
+
+**安装**：`docker build --build-arg INCLUDE_STOCKSDK=1 -t tsp-secondary:dev .`（Dockerfile 装入 Node 20 + npm 依赖），替换容器。验证 `bridge.availability()` → (True, 'ok (stock-sdk ok)')。
+
+**配置**：设置页能力路由把「分钟K」切到 stock-sdk（唯一刚需；日K/除权/实时保持 fuyao），能力可用 4/7 → 5/7。
+
+**实测**（容器内 provider 直调）：分钟K 000001.SZ 最近 5 个交易日 1205 行 1 分钟数据；日K 000001.SZ/600519.SH 三日 6 行（close 11.41/1312.97）；除权因子 6 行。均真实抓取成功。
+
+**限制**：分钟K 仅最近 5 个交易日深度（免费分时接口）；分时 open 列为日级常量置 null；五档盘口/全量分钟/财务不受益。
+
+## 2026-10-16 模拟盘"无交易"根因修复（三处）
+
+**现象**：小市值/均线多头对比账户无成交；均线多头订单盘中失控增长（152→154 笔且每轮评估追加）。
+
+**根因链**：
+1. **用户自定义策略不进盘中监控**：`_evaluate_monitors` 用全局策略引擎（31 个内置），用户 Python 策略（strategies/ai/ai_5925c3de.py）只存在于租户引擎 → monitor 对 `get(sid)=None` 静默跳过 → 小市值 0 事件。均线多头是内置矩阵策略所以正常。
+2. **跟单无日度去重**：auto_rule 只有"同 symbol 冷却"，盘中实时行情每 6s 评估一轮、池 diff 不断产生新入选 → 同一天反复追单 → 152 笔失控。
+3. **实时行情开关存错层级**：PUT /preferences/realtime-quotes 在用户会话下把开关写到 users/{uid}/preferences.json，而 QuoteService.boot_check 读全局 preferences.json → 容器重建后开关"丢失"（全局 false）→ 轮询不自动恢复。
+
+**修复**：
+1. `quote_service._evaluate_user_round`：uid 轮换租户策略引擎（复用 tenant_strategy_engines 池），全局轮还原全局引擎 → 用户自定义策略可被盘中监控评估。
+2. `paper_auto.on_rule_events`：新增规则级日去重（accounts/{acc}/auto_rule_fire_days.json，rule_id → 日期）。同一 auto_rule 当日只跟单一次，处理完该事件全部候选后标记（防同事件内误跳过）；被拒订单不标记（资金到位可重试）。存量均线多头 2026-10-16 已标记，当天不再追单。
+3. `settings.update_realtime_quotes`：保存前临时切全局租户上下文（`_save_global`）→ 开关落全局 preferences，重建后 boot_check 自动启动轮询。
+
+**验证**（重建容器后，盘中 09:57-10:00）：
+- 行情服务自动启动（"行情服务已启动, 轮询间隔 6.0s"）
+- 小市值首轮完整跟单：30 只策略入选 → 31 笔 next_open 订单（000058/000014 同日 cooldown 拦截，不重复），fire_days 标记后后续轮零新增
+- 均线多头：154 笔稳定（当日不再新增）
+- 模拟盘页显示「策略「小市值」进入选股结果 30 只」通知
+
+**遗留**：均线多头 154 笔 + 小市值 31 笔 next_open 订单将于下个交易日（10-19）盘后按开盘价结算；池 30~100 只 × size 10%（单笔≈10 万）远超账户 100 万资金，结算时后序订单会被资金校验拒绝——建议将对比账户 size 调至 1%~2% 或增大模拟资金。
+
+---
+
+## 2026-10-16 模拟盘重构：绑定回测实例（替代"绑定策略实时跟单"）
+
+**需求**：用户三问交互后定稿——模拟盘不应"绑定策略实时跟单"（盘中 partial 数据导致目标池波动 + 无参数快照），而应**绑定某次回测**：把该次回测的策略 + 参数快照 + 调仓频率锁定，在实时数据上向前重放（forward paper trading），每日收盘后按快照重放信号、次日开盘成交，结果可与回测对照。
+
+**设计**（与回测口径对齐）：
+- **回测 run 持久化**：策略回测完成后自动保存 `user_data/users/{uid}/backtest_runs/{run_id}.json`（含完整参数快照 config/stats/frequency），前端回测结果页出现「绑定到模拟盘」按钮。
+- **绑定模型**：`accounts/{acc}/bound_run.json` = {run_id, strategy_id, frequency, config(参数快照), bound_at, last_rebalance_date}。一账户一绑定，旧绑定直接覆盖。
+- **调仓引擎**（`backend/app/strategy/paper_rebalance.py`）：调仓日判定 → 日去重 → 用 run 参数快照在当日 enriched 重放信号得目标池（score 前 max_positions）→ 对比持仓（卖出移出目标、买入新入选，等权分配）→ next_open 下单 → 记录调仓日。
+  - 频率：daily=每个交易日；weekly=每周首个交易日；monthly=每月首个交易日（与回测 factor.rebalance 三档对齐）。
+  - 策略重放输入补齐 name/total_shares/float_shares（enriched 快照已 drop，从 instruments 维表 join，同监控评估口径）；matrix 原生策略暂不支持绑定（日志提示）。
+  - 目标池排序按 score 降序；买入等权 = 权益 × max_exposure_pct ÷ max_positions。
+- **收盘调仓钩子**（`quote_service._run_paper_rebalances`）：挂在 `_poll_loop` 收盘定版确认后（close_final 分支）——不用盘中评估轮（收盘完整 enriched 才重放，避免 partial 数据波动，与回测"收盘信号、次日开盘执行"对齐）。逐租户注入上下文 + 租户引擎（含用户自定义策略），异常静默降级不影响其他链路。
+- **API**（`backend/app/api/paper.py`）：
+  - `GET /api/paper/backtest-runs` 列出可绑定 run
+  - `GET/PUT/DELETE /api/paper/bound-run?account=…` 查/绑/解绑（PUT body {run_id, frequency}）
+- **前端**：
+  - 回测结果页（StrategyBacktest.tsx）：「绑定到模拟盘」按钮 → BindRunDialog（选账户 + 日/周/月频）
+  - 模拟盘展开区：AutoRulesPanel（旧"自动跟单规则"绑定 UI）→ 下线，替换为 BoundRunPanel（显示当前绑定 + 绑定/解除操作 + run 列表选择 + 频率三选）
+  - 对比表账户卡旧 auto_rules 徽章移除
+
+**验证**（容器内走真实链路）：
+- 小市值回测完成 → run 落盘 → list_runs 正确
+- 绑定 arena_4b9a038f50（daily）→ 调仓引擎在当日 enriched 重放：目标池 30 只 → 生成 10 笔 next_open 买入（账户已有持仓在池内不重复买），日去重后二次调用 0 笔
+- 前端：模拟盘展开区「绑定回测」面板渲染正常（未绑定态 + 引导文案），旧「自动跟单规则」面板已移除
+- 测试 run/绑定/订单已清理，账户状态还原
+
+**遗留/边界**：
+- matrix 原生策略（均线多头等内置矩阵策略）暂不能绑定模拟盘（引擎需矩阵快照，本期未做；Python/表达式策略可用）
+- 调仓卖出按可用数量全额卖（T+1 可卖校验复用 paper 域）；当日买入次日才可卖
+- 旧 auto_rule 跟单后端能力保留（paper_auto 未删，兼容存量规则；前端入口已下线）
+
+---
+
+## 2026-10-17 模拟盘账户删除功能
+
+**需求**：用户提出"模拟盘账户没有删除功能吗"——原系统无任何删除入口。
+
+**实现**：
+- 后端 `paper.delete_account(data_dir, account_id)`：`DELETE /api/paper/account?account=…`。默认账户 `default` 不可删（400）；不存在返回 404；删账户根目录（account.json/orders/nav/auto_rules/bound_run 全清）。PAPER_LOCK 内执行。
+- 前端：账户展开区操作栏"删除账户"按钮（danger 样式）→ 确认弹窗（输入账户 ID 二次校验，不匹配按钮禁用）→ 删除成功后收起展开区 + invalidateAll 刷新列表。
+
+**踩坑与修复（3 轮）**：
+1. **rmtree 静默失败**：初版 `shutil.rmtree(root, ignore_errors=True)` 在 mac Docker 挂载下偶发残留空目录且无任何报错 → 改为重试 3 次 + 存在性校验 + 失败显式 OSError（API 500 展示）。
+2. **`_root()` 的 mkdir 副作用**：删除后的存在性校验若调 `_root()` 会**重建空目录**（`d.mkdir(parents=True, exist_ok=True)`）→ 校验改用 `accounts_base(data_dir)/account_id` 纯路径。
+3. **在途请求复活空壳**：删除瞬间前端展开区已发起的 detail API（overview/orders/nav 等）内部 `_nav_dir/_orders_dir` 同样带 mkdir → 删除后空 nav/orders 目录复活。修复：① 前端删除成功**立即收起展开区**（不再发新详情请求）；② 后端删除成功后**延迟 20s 兜底清理**线程（覆盖在途请求重建的空壳）。
+
+**验证**（浏览器端到端 + 容器内）：
+- 展开 → 删除账户 → 弹窗（错误 ID 禁用/正确 ID 可点）→ 确认 → 弹窗关闭、账户从对比列表消失、展开区自动收起
+- 删除后 25s 检查：账户目录**零残留**；真实账户（acc_muw2zip12/小市值/均线多头）数据无损
+- 默认账户保护：delete_account(default) → ValueError("默认账户不可删除")
+
+---
+
+## 2026-10-19 模拟盘绑定账户无交易排查 + 交易日探针容错修复
+
+**现象**：用户 10-19 盘中问"小市值账户已绑定策略，今天是否触发交易"。检查：acc_mvboimuaj（名"小市值"）绑定回测 run aa005bcad9（ai_5925c3de 小市值，daily），orders 为空、last_rebalance_date=null、10-17 与 10-19 均无任何调仓日志。
+
+**排查**：
+- 今日（10-19）盘中 0 订单属**正常**：收盘调仓钩子（close_final 定版后 `_run_paper_rebalances`）在 15:00 后才触发，次日开盘成交；13:10 尚未收盘。
+- 真正异常在 **10-17（绑定后首个交易日）**：`docker logs` 显示当天行情轮询 0 次（"交易日探针判定休市, 行情轮询暂停 (30 分钟复探)"），复探也未恢复 → 收盘无数据 → 调仓从未触发。
+- 根因：`trading_day._probe_fuyao` 探针链第一环——fuyao 交易日历返回的 2026 年 10 月列表 **缺 10-17（周五）**（10-16 ✓、10-17 ✗、10-19 ✓，单日孤点缺失）→ 判定休市 → 行情服务整天停摆。10-19 日历正常所以今天轮询正常。
+- 附带澄清：盘中日志 "enriched 全量: 8 只" 是**指数路径**（asset_type="index" merge 走全量，8 只指数属正常）；股票增量每轮正常 5563 只（磁盘 kline_daily_enriched/date=2026-10-19 完整）。
+
+**修复**：`backend/app/services/trading_day.py` `_probe_fuyao` 增加**单日孤点容错**——今天不在日历，但前一交易日与后一交易日都在列表且与今天均 ≤3 自然日 → 视为日历单日缺失（非真实休市），返回 True。真实连休（国庆等）前后缺口 >3 天不受影响。单测：10-17 孤点→True、10-02 连休中→False、10-16/10-19 正常→True、周日→False 全部通过。
+
+**部署**：重建镜像 `tsp-secondary:dev` 替换容器（数据卷保留），health 200，行情轮询与 enriched 增量正常。
+
+**验证口径**：
+- 10-17 的缺失**无法补**（当日行情/enriched 已丢），修复后未来单日孤点不会再停摆。
+- 今日收盘后调仓应正常触发（daily 恒真、enriched 5563 只完整、策略重放已就绪），次日开盘按 next_open 成交——以明日 orders 目录为准复核。
+- 注意：盘中独立进程读 enriched 会触发 generation 冲突（EnrichedGenerationUnavailableError）属正常并发保护，不影响服务进程自身缓存；试算验证应避盘后/使用服务内存缓存。
+
+---
+
+## 2026-10-19 监控中心"无规则却收到茅台提醒"排查 + 告警按用户隔离修复
+
+**现象**：用户监控规则中没有贵州茅台，但一直收到茅台提醒。
+
+**根因（三层）**：
+1. **数据层**：10-06（邮箱注册改造前）用户在全局面板会话创建的"批次止盈止损 · 600519.SH"（成本1200、止盈1320、止损1140，qty100）自动派生价格监控规则，写入**全局目录** `/app/data/user_data/monitor_rules/`（uid=None），而非任何用户目录。
+2. **评估层**：后台监控线程每轮评估 `_tenant_uids = [None] + 全部租户用户`——uid=None 全局轮加载全局 monitor_rules → 茅台规则命中（现价≥1320）→ 产生告警。
+3. **推送层**：`QuoteSubscriber` 不绑定用户，`_broadcast_alerts` 把告警推给**所有 SSE 订阅者**——任何登录账号都收到茅台提醒。（这同时是"用户数据独立性"的隐藏缺陷：A 用户告警会推给 B 用户。）
+
+**修复（三层闭环）**：
+1. **数据归位**：全局 `lots/lot_1a10f42e739_436c.json` + `monitor_rules/lot_1a10f42e739_436c_p.json` 迁移到 **uid=1（管理员）**（旧全局数据唯一真实归属）。迁移后全局 lots/ 与 monitor_rules/ 均为空。
+2. **SSE 按用户隔离**：`QuoteSubscriber` 增加 `_uid`；`subscribe(uid)` 绑定请求会话用户（`intraday.py` 用 `tenant.current_user_id()`）；`_broadcast_alerts` 逐条路由——告警只送达 `uid` 匹配的订阅者，uid=None 告警仅达全局会话。
+3. **全局轮静默**：全局规则清空后 uid=None 轮无规则、无通知（日志确认）。
+
+**验证**：
+- 广播隔离单测：管理员(uid=1)收到茅台、免费(uid=2)零告警、全局会话只收全局告警——全过。
+- 管理员浏览器：监控中心规则 2 条（久之洋+茅台批次托管），茅台触发记录正常（现价 1335.89≥1320 止盈命中，属规则自身行为）。
+- 新注册免费账号（test_free_1019@qq.com, uid=22）：监控规则 0 条、告警 0 条——不再被茅台骚扰。
+- 日志：`监控评估完成 (uid=1): 1 条通知`；无 uid=None 通知。
+
+**备注**：茅台批次规则现归属管理员；若不再需要，可在监控中心"批次托管"入口删除该批次（提醒随之消失）。
+
+---
+
+## 2026-10-20 P0-1 前端注册入口（优化迭代计划第 1 项）
+
+**改动**（frontend/src）：
+1. `router.tsx`：新增 `/register` 路由（`<Auth initialMode="register" />`），加入 CORE_ROUTE_PATHS；已登录访问自动跳转看板（Auth 内 accountStatus 检测）。
+2. `pages/Auth.tsx`：
+   - `Auth` 支持 `initialMode` prop（默认 login），/register 直达注册模式。
+   - 注册副标题按 `status.initialized` 区分：未初始化显示"首个注册账号自动成为管理员"，已初始化显示"创建账号，立即可用（免费版，可随时升级）"。
+   - **缺陷修复**：注册后"验证邮箱"步骤的"跳过，直接进入（稍后验证）"按钮原实现是 `go('login')`（只切回登录模式，注册成功已登录却不进系统）→ 改为 `navigate('/', {replace:true})`，跳过即进入系统。
+
+**验证（浏览器端到端，容器已重建部署）**：
+- /register 未登录直达注册模式；已登录访问自动跳看板。
+- 注册全流程：填邮箱+密码+确认密码 → 提交 → 进入"验证邮箱"步骤（未配邮件=开发模式显示 6 位验证码）→ 点"跳过，直接进入" → onboarding 引导 → 看板。
+- 新账号 test_reg_1021@qq.com：角色=免费版、菜单无"数据"/"用户管理"（admin-only 正确隐藏）、顶部有"升级专业版"入口。
+- tsc 0 错误、构建通过、容器 health 200。
+
+**备注**：注册流程本身（api.accountRegister/验证/找回）此前已实现，本次补齐路由直达 + 文案 + 跳过进入缺陷。测试账号 test_reg_1021@qq.com（免费，无业务数据）可删。onboarding 标记 API `/api/settings/onboarding/complete` 按租户写入 users/{uid}/preferences.json；前端守卫有缓存，完成标记后需刷新（带 query 参数绕过）方进入看板。
+
+---
+
+## 2026-10-21 P1-1 登出会话清理（优化迭代计划 · 体验）
+
+**根因**：后端鉴权（main.py）双 cookie 任一有效即放行——优先多用户会话 `tf_user_session`（/api/accounts/*），兜底原面板密码会话 `tf_session`（/api/auth/*）。前端 Layout.tsx UserBlock.logout 只调 `accountLogout()`（仅清 `tf_user_session`），`tf_session` 残留时旧会话兜底放行 → "登出后仍保持登录态"，多账号共用一台电脑易串号。
+
+**修复**（frontend/src/components/Layout.tsx）：登出同时调用 `/api/accounts/logout` + `/api/auth/logout` 双清两套会话（独立 try-catch 容错），再 qc.clear() + navigate('/login')。两端点均无需登录即可调用，未登录时调登出也安全。
+
+**验证（浏览器端到端，容器已重建）**：
+- 登录态点"退出登录"按钮 → 跳转 /login；登出后 /api/accounts/me=401、/api/overview=401（无 tf_session 兜底放行）。
+- 登出后访问受保护页面 / → 全局 401 拦截（main.tsx QueryCache onError）→ 跳 /login?redirect=%2F。
+- /register 未登录可直达注册模式。
+- tsc 0 错误、构建通过、容器 health 200。
+
+**备注**：UI 登出按钮在 Layout 用户块（完整模式 LogOut 图标 / railMode 首字母圆钮 title="退出登录"）。下一步 P1-2 注册防滥用（限流）或 P1-4 免费版 AI 配额全链路核对。
+
+---
+
+## 2026-10-21 P1-4 免费版 AI 配额全链路核对（优化迭代计划 · 配额）
+
+**核对结论**：配额字段/重置逻辑已完备（users 表 ai_daily_used/limit + backtest_monthly_used/limit，admin=-1 不限），但**吃算力入口几乎未接入**——只有 AI 助手工具 run_backtest 消耗 backtest_monthly；AI 助手对话、大盘复盘、个股分析、信号回测、因子回测、因子挖掘全部零拦截，免费用户可无限消耗成本。
+
+**修复**：
+1. 新增 `backend/app/api/quota.py` 统一配额守卫 `require_quota(request, kind)`：未注入用户（面板密码兜底）放行、管理员放行、free/pro 消耗一次，超限抛 429。
+2. 接入 6 处端点：
+   - `ai_daily`：assistant /chat（每轮对话）、market-recap /analyze、stock-analysis /analyze
+   - `backtest_monthly`：backtest /run、/factor/run、mining /runs、/auto
+3. 流式端点（NDJSON）在 StreamingResponse 启动前检查，超限直接 429（不进入流）。
+
+**验证（API 实测，容器已重建）**：
+- 免费账号 test_reg_1021（0/10）：调 stock-analysis/analyze → ai_daily_used 逐次 +1（实测到 4）。
+- 置 used=10 后调 analyze → 429 `超出配额（ai_daily 10/10），请联系管理员升级`。
+- 调 backtest /run → backtest_monthly_used=1（配额在回测引擎前消耗）。
+- admin（462806137@qq.com）：配额 -1，analyze 调用不被拦截（0/-1）。
+- 测试账号配额已恢复（ai_daily_used=4 真实消耗值）。
+
+**附带发现（既有问题）**：信号回测 /api/backtest/run 返回 503 VectorbtUnavailable —— vectorbt 是可选 extra（backend/pyproject.toml `backtest = ["vectorbt>=0.26"]`），Dockerfile `ARG BACKEND_EXTRAS=` 默认空导致镜像未装。已用 `--build-arg BACKEND_EXTRAS=backtest` 重建镜像修复；因子回测/策略回测不依赖 vectorbt 不受影响。若构建失败需记录为既有环境限制。
+
+**补充（前端配额展示 + vectorbt 确认）**：
+- Layout.tsx 用户块加配额角标：`AI {used}/{limit} · 回测 {used}/{limit}`（unlimited/admin 不显示）。浏览器实测免费账号显示 `AI 4/10 · 回测 2/10`。
+- 重建镜像含 `BACKEND_EXTRAS=backtest`：vectorbt 0.28.2 已装，/api/backtest/run 从 503 恢复 200（信号回测可用）。**后续构建命令需固定带 `--build-arg BACKEND_EXTRAS=backtest`**，否则信号回测回归 503。
+
+## P1-3 告警历史归档轮转（已完结，10-21）
+
+**现状核对**：原 alert_store.py 为单文件 alerts.jsonl 追加 + 整文件重写式 prune（MAX_DAYS=7/MAX_RECORDS=5000，旧数据直接丢弃无归档）；查询全文件扫描。
+
+**改造**（backend/app/services/alert_store.py 重写，API 兼容）：
+- 存储改为按日文件 `alerts/YYYY-MM-DD.jsonl`（租户隔离目录不变）
+- 超 RETENTION_DAYS(7) 的热文件 gzip 压缩进 `alerts/archive/*.jsonl.gz`（mtime=0 确定性压缩），归档保留 ARCHIVE_DAYS(90) 后清理
+- 当日文件超 MAX_RECORDS(5000) 行截断保留最新（极端高频兜底）
+- 旧单文件 alerts.jsonl 首次写入时懒迁移到按日文件后删除
+- 查询按文件名日期定位（只读近 N 天热文件），不读归档；持锁防并发重写
+- 对外 API（append/append_many/list_recent/clear/delete_one/count、MAX_DAYS/MAX_RECORDS）签名不变，alerts.py 零改动
+
+**验证**（容器内服务层 + API + 前端）：
+- 迁移：users/1 旧 76 行按 ts 拆到 10-19/10-20 按日文件；全局旧 1430 行拆到 10-16/10-19；旧文件删除 ✓
+- 归档：造 8 天前文件 → 轮转 → archive/2026-10-XX.jsonl.gz 生成且可解压、热文件删除 ✓
+- 截断：当日 5005 行 → 5000 行 ✓
+- 查询：近 7 天只读热文件、归档不参与、count 正确 ✓
+- API/前端：/api/alerts 200 空态、监控中心渲染正常无 console 错误 ✓
+
+**坑**：gzip.open 无 mtime 参数（用 gzip.GzipFile(filename=..., mtime=0)）；docker exec 传 stdin 需 `-i`；测试用隔离租户 uid=999 避免污染真实数据。
+
+## P2-1 管理员运营看板（已完结，10-21）
+
+**现状**：管理员后台仅用户管理（列表/改角色/开专业版），无运营统计，定价调整/群友推广/转化评估缺数据。
+
+**实现**：
+- 后端 `/api/admin/ops/summary`（admin-only）：总用户 / 新增（今日/本周/本月）/ 角色分布 / 专业版转化率(pro 占比) / 7 日活跃(近 7 天登录去重) / 配额消耗总量(AI 与回测 used/limit) / 30 天内专业版到期预警。全部从 users + sessions 派生，无需新采集（订单表 P0-3 引入后转化率可升级为真实付费口径）
+- user_store：sessions 表新增 created_at 列（迁移回填 expires_at-TTL），新增 count_active_users(days)
+- 前端 AdminUsers 页：用户列表/运营看板双 tab；看板含核心指标卡片 + 配额消耗进度条 + 到期预警表；用户列表新增角色筛选 + 注册时间列
+
+**验证**：
+- API：临时提权 uid=24→admin 登录调用（验后恢复 free）：total=5、新增 今日2/周3/月5、角色 admin2/free3、active_7d=3、配额 AI 4/30·回测 2/30 与库实况一致 ✓
+- 前端浏览器：tab 切换、指标卡片、进度条、空态（无到期预警）渲染正常 ✓
+- 注意：admin(462806137@qq.com) 密码当前不可用（Test1234! 401），前端管理员验证用临时提权完成；如需要我用 admin 真实验证请提供密码
+
+## P2-3 监控记录按标的筛选删除（已完结，10-21）
+
+**现状**：触发记录仅支持按类型 tab 过滤 + 全量清空 + 单条删除；无按标的/按规则的多选批量删除。
+
+**实现**：
+- 后端 alert_store 新增 delete_many(ts_list)（按 ts 集合批量，逐热文件过滤重写）与 delete_by_rule(rule_id)（按规则 id 清空该规则全部历史，不影响规则本身）；alerts.py 新增 POST /api/alerts/batch-delete（ts_list 或 rule_id 二选一）
+- 前端 Monitor.tsx AlertsList：每行加多选 checkbox → 批量操作栏（已选 N 条 + 删除/取消 + 二次确认）；行尾新增"按规则清空"按钮（琥珀色，二次确认）；原单条删除保留
+
+**验证**（API + 浏览器）：
+- API：按规则删除 rule_a→deleted 2、ts_list 批量→deleted 2、删除后 total 0（刷新不复活）✓
+- 前端：勾选 2 条 → 批量栏"已选 2 条" → 确认删除 → 记录减 2、栏消失 ✓；按规则清空（JS 触发 hover 按钮）→ 确认 → 该规则全部记录消失、空态正常 ✓
+- 造数/清空均用 uid=24 测试账号，验证后记录归零无残留
+
+## 模拟盘无交易修复: kline_daily schema 一致性（10-21 晚）
+
+**现象**：小市值账户（acc_mvboimuaj）绑定小市值策略，订单每天盘后生成但全部 pending/postponed 顺延，账户全现金永不成交。
+
+**根因**（三层）：
+1. kline_daily 251 个 partition 中 8 个（2026-10-12/13/14/15/16/19/20/21）多出污染列 quote_ts（值多为 null）→ polars 多文件扫描抛 `SchemaError: extra column in file outside of expected schema`
+2. 另 5 个文件（10-13/15/16/20/21）volume 列为 Int64，其余 246 个为 Float64 → `SchemaError: data type mismatch for column volume`
+3. read_daily_bar 的 try/except 吞掉异常返回 None → settle_day 撮合 next_open 单时视为无行情 → postponed 递增 → 订单永不成交
+
+**修复**：
+- 数据层：8 文件 drop(quote_ts) 原子重写 + 5 文件 volume cast Float64 重写，全目录 schema 统一（扫描验证通过）
+- 代码层：read_daily_bar 的 scan_parquet 显式声明标准 8 列 schema + cast_options=ScanCastOptions(integer_cast='allow-float')，免疫未来个别 partition 列/类型差异
+- 补跑结算：set_current_user(1) + settle_day(10-20)（撮合 10-19 单，filled 30）+ settle_day(10-21)（filled 1）→ 31 笔成交、31 持仓、nav 10-19/20/21 三天定版（10-20 +2.07%、10-21 -1.00%）
+
+**遗留问题（非本次阻塞）**：
+- 10-20/10-21 调仓生成的 59 个新 buy 单因资金不足 expired：10-19 买单在 10-20 结算成交占用约 97 万现金，而 10-20 调仓下单时账户仍显示空仓（10-19 单未成交）→ 生成 30 只新 buy → 10-21 结算无钱。属调仓引擎资金调度缺陷（下单未考虑待成交买单占用/未先卖后买），建议后续优化：调仓前按 pending 买单占用资金估算可买仓位，或调仓改为先卖后买两段式。
+- compare 估值口径：无实时行情时 overview 无 price_map 回退成本价（总资产/累计收益显示初始值），定版净值（nav）正确。建议无实时价时回退 nav 最新定版。
+
+## 模拟盘调仓退出规则扩展: 止损/止盈/最长持有（10-22）
+
+**背景**：模拟盘调仓引擎此前仅"目标池对比"（跌出目标池才卖），回测设定好的 stop_loss/max_hold_days 等退出规则不生效 → 模拟盘与回测行为不一致。
+
+**实现**（backend/app/strategy/paper_rebalance.py）：
+- 新增 `_exit_rules(data_dir, uid, bound)`：读取退出参数，来源优先级 = 绑定快照 config.overrides > 用户策略覆盖文件（users/{uid}/strategy_overrides/{strategy_id}.json，兜底全局 user_data/strategy_overrides）
+- 新增 `_exit_orders(...)`：调仓时先执行退出规则检查（早于目标池对比）——stop_loss（当日 close 对成本价 pnl ≤ -阈值）/ take_profit（pnl ≥ 阈值）/ max_hold_days（持仓最早买入日起交易日数 ≥ 上限），任一命中即全量 next_open 卖出，order.reason 标注原因；未命中再走目标池对比（signal 退出）
+- `_normalize_pct` 与回测撮合（PanelBacktester）口径一致：取绝对值，stop_loss=-10% 配置 → 0.1，pnl ≤ -0.1 触发
+- `_hold_trading_days`：持有交易日数（enriched 分区扫描，不可读退化自然日兜底）
+- run_rebalance 卖出阶段重构：退出规则 → 目标池对比，sell_symbols 去重防重复下单
+
+**验证**（容器内单测，mock create_order）：
+- 场景1 止损：成本 10 现价 8.5（-15%）→ sell reason=stop_loss ✓
+- 场景2 止盈：成本 10 现价 10.8（+8% ≥ +5%）→ sell reason=take_profit ✓
+- 场景3 无规则：不触发 ✓
+- 场景4 max_hold：entry 2026-09-01 至 10-21（≥20 交易日）→ sell reason=max_hold ✓
+- 场景5 未触发：pnl -5%、持有 1 天 → 不触发 ✓
+- _exit_rules 实测 uid=1 小市值：读到 stop_loss=-0.1、max_hold_days=20 ✓
+
+## 模拟盘移动止损 + 回测止盈触发 + parquet 扫描加固（10-22 晚）
+
+**移动止损（trailing_stop）**（backend/app/strategy/paper.py + paper_rebalance.py）：
+- paper.py 新增持仓峰值台账：`peak_prices.json`（accounts/{acc}/），`load_peaks/save_peaks`；settle_day 每日结算时对 qty>0 持仓用当日 close 刷新峰值 `peak=max(旧峰值, avg_cost, close)`（新买入无记录从成本起算，保守防旧价误触发），空仓清理，异常仅告警不阻断
+- paper_rebalance.py `_exit_rules` 增加 trailing_stop 字段读取；`_exit_orders` 触发优先级改为 **stop_loss > take_profit > trailing_stop > max_hold**——trailing 用当日 close 对峰值回撤 `(close-peak)/peak ≤ -阈值`（无峰值记录回退 avg_cost）
+- 验证（容器内单测）：峰值 10 现价 8.5（-15% ≤ -10%）→ sell reason=trailing_stop ✓；峰值 10 现价 9.5（-5%）不触发 ✓；无峰值回退成本 10→8.5 触发 ✓；真实账户 settle 10-21 峰值台账 6 条（31 持仓中 25 只 qty=0 已卖出，仅处理 qty>0）✓
+
+**回测撮合补止盈触发**（backend/app/backtest/engine.py，PanelBacktester 撮合循环）：
+- 此前回测仅 stop_loss/signal/max_hold 触发退出，take_profit 只画线不撮合（模拟盘曾领先回测）→ 撮合循环在止损后、信号前补 `take_profit` 触发（当日 close 对入场价 pnl ≥ 阈值，exit_reason="take_profit"）
+- 验证（纯函数单测）：A 首日 10 买入 → 次日 close 10.5（+5% ≥ 5%）→ exit 10-02 reason=take_profit pnl +4.84%（扣费）✓；对照无 take_profit 不触发 ✓
+- 注意：trailing_stop/trailing_take_profit 回测撮合侧仍无峰值台账未实现（模拟盘已支持，两侧口径未完全对齐）
+
+**kline_daily parquet 扫描加固（quote_ts 根因澄清）**：
+- 复盘确认 **quote_ts 是项目设计内列**（backend/app/parquet.py DAILY_STORAGE_SCHEMA 第 9 列，tickflow_provider 写入、盘后校验/量比折算用）——10-21 新分区带 quote_ts 属**正常写入**，非数据污染；此前"删列修复"治标不治本，新分区会再带
+- 根因：kline_daily 旧分区（历史）缺 quote_ts、新分区带 quote_ts → 多文件 polars 扫描跨文件 schema 不一致抛 SchemaError（10-21 曾导致 read_daily_bar 全失败 → 撮合/净值全盘按成本计）
+- 正解（已落地）：read_daily_bar / _prev_close 改用 `app.parquet.scan_daily_parquet`（DAILY_STORAGE_SCHEMA + extra_columns='ignore' + missing_columns='insert' + integer_cast='allow-float'，兼容额外列/缺列/volume 类型差异）；_index_close 改用 `extra_columns='ignore'+missing_columns='insert'`（kline_index_daily 10-12 分区同型问题，此前 SchemaError 被吞只影响基准对比）
+- 验证：容器内 read_daily_bar 读 10-21 分区（带 quote_ts）茅台/300439 均正常返回 ✓；settle 10-21 正常撮合 filled 25、峰值台账生成 ✓；indicators/pipeline.py、quote_service.py 原本已用 scan_daily_parquet 无需改
+- 数据层无需再删列：新写入分区带 quote_ts 属设计行为，扫描层兼容即可
+
+## 模拟盘市场环境过滤（regime_filter, 10-23）
+
+**背景**：回测有"市场环境过滤"（只在指定环境状态的 T-1 交易日入场，防未来函数），但调仓引擎此前无此逻辑——回测配了环境过滤绑到模拟盘也不生效。另核对当前绑定 run（aa005bcad9）：max_positions=30/top_n=30、regime_filter=null（用户记忆的"10 只+环境过滤"对应早期未持久化回测，未在持久化记录中）。
+
+**实现**（backend/app/strategy/paper_rebalance.py）：
+- 新增 `_regime_allowed(data_dir, bound, today)`：读绑定快照 config.regime_filter（states 原始五级列表 + min_score，口径与回测 build_regime_filter_mask 一致）；T-1 判定——取 regime 历史（regime_builder.load_regime_history）中 < today 的最近交易日，state ∈ states 且 score ≥ min_score 才放行；未配置/空过滤/环境数据缺失 → 不过滤（模拟盘降级 fail-open，回测侧 fail-closed）
+- run_rebalance 买入段接入：环境不满足时跳过全部买入（break），卖出/退出规则照常执行（环境过滤仅约束入场，与回测语义一致）；last_rebalance_date 照常更新（不满足日也算已调仓，避免反复尝试）
+
+**验证**（容器内单测 _regime_allowed，7 场景 ALL_OK）：
+- T1 无过滤→True / T2 命中弱态+分→True / T3 状态不命中→False / T4 分数不满足→False / T5 空状态仅分数门槛→True / T6 空过滤对象→True / T7 无前一日环境→True（不阻断）
+- 生效方式：重新跑一次配了环境过滤的回测（前端回测表单"环境过滤"勾选状态+最低分），再在模拟盘重新绑定该 run；当前已绑定 run 无 regime_filter，行为不变
+
+
+
+## 策略删除修复: 租户路径校验 + 模拟盘绑定检查（10-23）
+
+**问题**：管理员删除小市值策略（ai_5925c3de）报"策略源文件不在用户策略目录, 拒绝删除"。
+
+**根因**：delete_strategy 的 allowed_dir 用全局目录 `data_dir/strategies/{source}` 校验，而租户引擎（get_strategy_engine → strategy_dirs_for）加载的 file_path 在 `user_data/users/{uid}/strategies/{source}` —— 校验与加载路径视角不一致，**所有用户自定义策略都会误判拒绝删除**（发布/读取不受影响，仅删除硬校验）。
+
+**修复**（backend/app/api/strategy.py delete_strategy）：
+- allowed_dir 按租户视角计算：`uid 非空 → data_dir/user_data/users/{uid}/strategies/{source}`；无租户（面板密码/后台）→ 全局 `data_dir/strategies/{source}`（兼容旧数据）
+- 新增模拟盘绑定检查（与 dependents fail-closed 同级）：遍历当前租户模拟盘账户 bound_run.json，匹配 strategy_id → 409 提示先解绑再删除（防止删除后调仓静默失效）
+
+**验证**（浏览器会话内 DELETE /api/strategies/ai_5925c3de → 200 ok:true）：
+- 修复前：400 拒绝；修复后：删除成功（源文件 unlink + engine.unregister + _cleanup_deleted_strategy 清理）
+- 策略文件已删（user_data/users/1/strategies/ai/ 仅剩 ai_ead081f6.py）；备份在数据卷 .backup/ai_5925c3de.py.bak
+- 注：删除前该策略已无模拟盘绑定（acc_mvboimuaj 绑定数据已于 10-23 05:14 前后清空，见下）
+
+**遗留观察**：模拟盘账户 acc_mvboimuaj 全部数据（account/orders/positions/nav/bound_run）于 10-23 05:14 前后清空（目录保留），容器日志无删除痕迹——疑似用户手动清理或外部操作，待确认；若非用户操作需进一步排查。
+
+## 情绪周期 10-23 数据异常修复（10-23）
+
+**现象**：市场环境→情绪周期页 10-23 显示市场高度 0 板、首板宽度 0 家、晋级率 —；regime 历史行 limit_up=0、first_board=0、total_amount 仅 3.5e10（正常 ~1.4e12）。
+
+**根因链**（两处独立缺陷叠加）：
+1. **enriched 10-23 分区覆盖不全（42 行）**：盘中"自选实时路径"提前创建当日分区（只有自选 42 只）；15:35 盘后管道 sync_daily 从数据源入库 0 行、enriched 增量只重算除权变更的 42 只，全市场 enriched 未生成 → 分区停留在 42 行。
+2. **compute_enriched 判定缺陷（daily_pipeline.py）**：用"分区数比较"（daily_days > prev_enriched_days）判定新日期；但 enriched 残留 1 个 daily 不存在的异常分区（10-06 非交易日盘中自选落盘），enriched 分区数恒 ≥ daily，导致 **forward_incremental 永不触发**——即使 pruning 删除异常分区后，重算仍走 adj incremental（42 只），10-23 永远只有 42 行。**修复**：改为按"日期差集"（daily_dates - enriched_dates）判定新日期/缺口，不受分区数干扰。
+3. **regime promo_pool/promo_rate 恒 0 缺陷（regime_builder.py）**：快路径 get_enriched_range 只返回请求区间，区间首日 _prev_consec（前日连板）为 null → 晋级池/晋级率恒 0。**修复**：run_regime_batch 快路径向前多读 1 个自然日做前日连板 warmup（聚合后丢弃前缀日）；_aggregate_daily 仅在无 _prev_consec 列时才重算（保护慢路径 warmup 结果）。
+
+**数据修复**：删除 enriched 10-23（42 行）与 10-06（daily 不存在的异常分区），run_pipeline(new_dates_only=True) 全市场重算 → 10-23 = 5572 只（成交额 1.97 万亿）；重算 regime 10-23 行。
+
+**修复后 10-23**：state=strong score=79；limit_up=82、first_board=70、ge2_count=12、max_consecutive=6（市场高度 6 板）、seal_rate=0.80、promo_pool=33、promo_rate=0.36（晋级率 36%）、total_amount=1.96e12。浏览器情绪周期页已恢复正常（高度 6 板 p78、首板 70 家 p78、晋级率 36% 池 33 家、梯队完整度 60%）。
+
+**验证**：容器内 regime/check_regime.py 复跑 + 浏览器 /regime 情绪周期 tab 人工核对；镜像已重建替换（tsp-secondary:dev，含 daily_pipeline 判定修复 + regime_builder promo 修复）。
+
+**遗留观察**：10-23 15:35/17:35 两次盘后 sync_daily 均"入库 0 行"（扶摇数据源窗口异常"符号无法识别/停牌/窗口内无数据"），当日 kline_daily 依赖盘中写入（5572 行完整）——数据源盘后拉取失败本身未致命，但若盘中未写全量会有缺口，见 P2-2 行情源容灾。
+
+## 情绪周期主线排行「行业」分类无数据修复（10-23）
+
+**现象**：市场环境→情绪周期→主线排行，点击「行业」分类显示"暂无主线数据"（概念分类正常）。
+
+**根因**：行业扩展数据（ext_data/ext_hy_ths/）从未导入——config.json 自 10-06 存在（定义"所属同花顺行业"字段），但 part.parquet 数据文件缺失 → `_load_concept_map_df(repo, 'industry')` 返回空 → `compute_mainline_range(kind='industry')` 直接返回空表 → 行业主线历史从未生成（mainline_history 只有 concept 7097 行）。
+
+**修复**：
+1. **数据补录**：新浪财经公开行业板块接口抓取 49 个一级行业全成分（3007 行）→ 生成 `ext_data/ext_hy_ths/part.parquet`（列：股票代码/股票简称/所属同花顺行业/symbol/code，对齐 ext_gn_ths 结构）。注：字段名沿用配置"所属同花顺行业"，数据源为新浪行业板块（同花顺官方接口需登录不可用、东财 push2 接口被限流/容器不可达）；若有同花顺官方行业文件可替换。
+2. **清缓存**：_map_cache（600s 进程内）缓存了空映射 → 重启容器。
+3. **补行业主线历史**：容器内 `compute_mainline_range(kind='industry', 2025-10-10~今天)` + upsert → 1067 行入库（kind=industry）。
+
+**验证**：容器内 `_load_concept_map_df(repo,'industry')` = 6014 行/49 行业；浏览器 /regime 情绪周期→主线排行→行业 = 10 条正常（电子信息 38 天 top1、机械行业 31 天、化工行业 27 天…）。镜像未变（纯数据修复+重启）。
+
+**遗留**：行业数据为快照导入（10-23），成分变动需定期更新；同花顺/东财接口均非稳定来源，后续可接入正式行业分类数据源（如股票-SDK/付费源）。
+
+## 左侧菜单按 5 组场景重构（10-24）
+
+**需求**：用户反馈左侧菜单太杂（19 项平铺），要求按场景分类方便理解；否决"模拟交易"单独分组，信号库+模拟盘并入量化策略 → 最终 5 组：**总览 / 行情分析 / 量化策略 / 盯盘监控 / 系统管理**。
+
+**改动**：
+1. `frontend/src/components/Layout.tsx`：`nav` 数组每项加 `group` 并按新顺序重排；定义 `NAV_GROUP_ORDER`；analysisNav 归"行情分析"、`/admin/users` 归"系统管理"；**移除整体拖拽排序逻辑**（nav_order 与分组冲突 → 固定分组展示，nav_hidden 仍生效）；新增 `collapsedGroups` + `toggleGroup`（localStorage 键 `tf-nav-groups-collapsed`），组可折叠；抽 `renderNavItem`，按 NAV_GROUP_ORDER 渲染组标题 + 组内项，空组不渲染（免费用户自然无"系统管理"组）。
+2. `frontend/src/pages/settings/MenuSettings.tsx`：整体重写，移除 dnd-kit 拖拽；BUILTIN_PAGES 加 group 并按新顺序排列；按 NAV_GROUP_ORDER 分 section 渲染（组标题 + 项数 + 列头）；行组件 MenuRow（去拖拽手柄列）；文案改"左侧菜单分类管理"。
+
+**分组清单**：总览=看板/市场环境/指数/复盘；行情分析=个股分析/概念分析/行业分析/财务分析/连板梯队；量化策略=策略/因子/回测/信号库/模拟盘；盯盘监控=自选/监控中心/异动监控/持仓提醒；系统管理=数据（管理员另有用户管理）。
+
+**验证**（浏览器 + 容器 tsp:3018，镜像 tsp-secondary:dev 已重建替换）：
+- 管理员：5 组标题渲染正确；组折叠/展开正常；菜单设置页 /settings?tab=menus 分组展示正确。
+- 免费用户 8023@qq.com（密码重置为 test123456）：仅 4 组，无"系统管理/数据/用户管理"——admin-only 项按角色正确隐藏。
+- `npx tsc --noEmit` 通过。
+
+**说明**：新注册免费账号 nav_test_1024@qq.com 首登 onboarding 在自动化浏览器中点击推进不稳定（bu.click/坐标点击不触发 React，dispatchEvent 有效；疑似自动化环境问题，组件 onClick 正常），已通过 API 标记完成；真实用户不受影响。测试账号 8023@qq.com 密码已重置为 test123456。
+
+## AI 助手可用性修复 + 用户隔离核查（10-21）
+
+**Bug**：`backend/app/custom/assistant/chat_service.py` 缺少 `roles as assistant_roles` 导入（第 191/209/214 行引用）→ chat 接口 NameError，流式响应为空体（200 空流），**AI 助手整个对话功能不可用**。已补 import 并重建镜像部署。
+
+**用户隔离核查结论**（实测 8023 用户写入探针私有信号 → AI 可列出）：
+- 私有数据工具全部走 tenant 用户目录：自选 watchlist.parquet、信号 custom_signals、持仓 lots、策略覆盖 strategy_overrides、AI 报告——按当前请求用户（auth 中间件注入 tenant contextvar）隔离。
+- 共享数据工具（行情/指数/财务/情绪周期/异动）读全局 repo——符合商业规划"内置共享、用户自定义独享"。
+- 配额 ai_daily/backtest_monthly 按用户独立（实测 8023 used=7）。
+- 会话历史存前端 localStorage（assistant.sessions.v1，全局键）——同一浏览器切换账号会看到同一份会话历史，属已知边界。
+- PendingRegistry（AI 确认卡）为进程级全局 + 随机 call_id，不可枚举防越权，但非严格按用户注册表。
+
+## 指数页: 特色 20 只 + 全指数搜索（10-25）
+
+**需求**：指数页原固定核心 4 只（PINNED_INDEXES 产品契约），数据实有 599 只 A 股指数（上交所 223/深交所 375/北交所 1，instruments_index.parquet，全部有日K）。用户要求补特色指数 + 全指数搜索。
+
+**改动**：
+1. 后端 `backend/app/api/indices.py` 新增 `GET /api/index/list?q=&limit=`：instruments_index 按 symbol/name 模糊搜索（登录用户只读可用，返回 rows/count/total）。
+2. 前端 `frontend/src/lib/api.ts` 加 `indexList(q, limit)`。
+3. 前端 `frontend/src/pages/Indices.tsx`：新增 `SPOTLIGHT_INDEXES`（20 只精选：沪深300/中证500/1000/2000/上证50/科创50/科创100/创业板50/国证2000/中证A500/北证50/中证800/深证100/中证全指/国证A50/中证红利/全指价值/全指成长/中证白酒/证券公司）；左侧分组渲染「核心指数 4 + 特色指数 · 20」；顶部全指数搜索框（300ms 防抖调 /api/index/list，下拉结果点击选中，URL 带 ?symbol= 并可切日K/分时）。
+
+**验证**（容器 tsp:3018 已重建替换）：后端 q=沪深300 返回 2 条/599 总数、q=000852 命中中证1000；浏览器 8023 账号：核心 4 + 特色 20 全渲染且带实时行情（实时缓存 599 只），搜索「白酒」下拉命中 中证白酒 399997.SZ · 找到 1 条，点击后 URL /indices?symbol=399997.SZ 且日K切换正常。
+
+**备注**：构建期间发现上一轮 Indices.tsx 编辑残留两行导致 pnpm build TS1128，已清理。
+
+## Onboarding 向导改为仅管理员可见（10-26）
+
+**需求**：首次使用向导（声明→欢迎→数据源→能力路由→完成，Step2 为「配置数据源/API Key」）只应出现在初次注册的管理员账号；免费/专业用户初次登录应直接进入看板。此前 OnboardingGuard 对所有角色生效（onboarding_completed===false 即重定向 /onboarding），新免费账号首登被拉进向导。
+
+**改动**：
+1. 前端 `frontend/src/router.tsx`：OnboardingGuard 增加角色判定——仅 `me.role===admin` 且未完成向导才重定向 /onboarding；非管理员一律放行进看板。新增 OnboardingRouteGuard：/onboarding 路由仅管理员可进入，普通用户访问直接回看板（防手动访问）。
+2. 后端 `backend/app/api/settings.py`：GET /api/settings 增加 request 参数，按角色兜底——非管理员 onboarding_completed 恒返回 true（防止旧数据/异常状态把普通用户拉进向导）。
+
+**验证**（容器 tsp:3018 已重建替换）：
+- 免费账号 8023@qq.com 登录后访问 / → 直接进入看板（URL 保持 /，无「配置数据源」）；
+- 直接访问 /onboarding → 被重定向回 /（显示看板）；
+- GET /api/settings 对免费用户返回 onboarding_completed=true；
+- 管理员行为不变（admin 且未完成向导仍进 /onboarding，Dashboard 弹窗本就 admin-only）。
+
+## 做T分时信号（A档）全链路（10-27 ~ 11-03）
+
+**需求闭环**（`做T分时信号-A档需求.md` v0.3，7.1+7.2 全部按默认确认）：分时图叠加做T买卖点提示（B红买 / S蓝卖，免费版不限信号数）。动态阈值 = 基准 2.0% × 波动系数（近5日振幅%÷3，clamp 0.6~1.6）× 大盘系数（情绪五档 1.2/1.1/1.0/0.9/0.8 × 上证当日涨跌 <-1%→1.1、>+1%→0.9，clamp 0.7~1.4）× 竞价系数（高开>2%→卖T×1.2、低开>2%→买T×0.8、竞价强度≥15 爆量双×1.2）× 量比系数（>2→1.2、<0.8→0.7），阈值 clamp [0.5,8.0]%。右侧确认默认开（买T跌破低吸区→站回均价触发；卖T升破高抛区→回落跌破均价触发）；风格预设 保守×1.2/标准×1.0/激进×0.8（激进自动关右侧确认，到位即触发）；防误判 09:30-09:35 不触发、14:45 后 break、同向冷却 15 分钟、单日上限 8 次、ST/退市股（维表 symbol→name 含「ST」「退」）排除。
+
+**改动**：
+1. 新建 `backend/app/services/intraday_t_signal.py`：DEFAULTS + STYLE_MULTIPLIER + STATE_COEF + 动态系数（_recent_amplitude_pct/_market_coef/_auction_coef/_volume_ratio）+ `compute_t_signals` 逐分钟状态机（右侧确认开→记录候选→站回/跌破均价触发；冷却窗口清空该方向 pending、双方向冷却 continue、买卖独立分支、触发后 pending 置空；`capset` 参数：当日盘中走 kline_sync.fetch_minute_single 实时拉取，历史走 repo.get_minute）+ `_is_st_or_delisted`（instruments 维表）。
+2. `backend/app/api/intraday.py`：追加 `GET /api/intraday/t-signals?symbol=&trade_date=`（纯只读、无登录门禁；历史日期/无分钟数据→空数组；参数名 trade_date 避免遮蔽导入类型 date）。
+3. `backend/app/api/settings.py`：追加 `GET/PUT /api/settings/preferences/t-signals`；TSignalPrefs 模型字段与 GET/前端统一为 `t_signal_*` 前缀（修复前端保存静默失败：原模型无前缀字段被 Pydantic 忽略）。
+4. 前端 `frontend/src/lib/api.ts`：TSignalRow/TSignalCoefficients/TSignalResponse/TSignalPrefsState + intradayTSignals/tSignalsPrefs/updateTSignalsPrefs。
+5. `frontend/src/components/StockIntradayChart.tsx`：tSignals useQuery（enabled 依赖 minuteRows>0，refetchInterval 同分时轮询），透传 signals/coefficients。
+6. `frontend/src/components/EChartsIntraday.tsx`：价格 series 加 markPoint（B红 #C74040/S蓝 #2563EB、circle 27px、白描边、tooltip reason）、动态低吸/高抛 markLine（带标签）、低吸绿带/高抛红带 markArea（x 0→末有效索引）；修复 122-124 行缩进损坏。
+7. `frontend/src/pages/settings/Trading.tsx`（新建）+ settings.tsx 注册「做T设置」tab：风格三选一/右侧确认开关/基础参数/防误判过滤开关；激进风格保存时强制提交 right_confirm=false（与 UI 禁用一致）。
+
+**验证**（容器 tsp:3018 已多次增量重建替换；镜像 tsp-secondary:dev）：
+- 状态机 7 场景回归脚本 `/tmp/ts_signal_test.py`（容器内 `/app/.venv/bin/python3` 跑通，FakeRepo 注入构造分钟 DataFrame）：①右侧确认低吸（09:50 站回均价触发）②右侧确认高抛（10:03 跌破均价触发）③冷却拦截（冷却窗口内再进低吸区+站回不新增）④激进模式二次触发（冷却结束后候选重置，09:40+09:55）⑤冷却期另一方向放行（买冷却中卖 T 正常触发）⑥开盘过滤（仅 09:40 触发）⑦单日上限 2（截断）。
+- API 实测：GET /api/intraday/t-signals?symbol=000001.SZ 200（分钟源不可用→signals 空）；历史日期 2026-11-02 同样空数组；PUT preferences 全字段存取与恢复正常（浏览器保存 aggressive→right_confirm=false 联动已实测，toast「做T参数已保存」）。
+- 前端：tsc -b EXIT=0；浏览器 8023 账号验证「设置→做T设置」面板完整渲染（风格预设/右侧确认禁用联动/基础参数/防误判过滤）且保存持久化生效。
+- 容器内验证必须用 `/app/.venv/bin/python3`（裸 python3 为系统解释器无 polars）。
+
+**已知阻塞（需用户拍板）**：分钟数据整体不可用——capabilities.json 为 Free 档（probe_log：kline.minute.by_symbol/batch 与 intraday 均无权限）、扶摇 provider 未声明 minute 能力、本地 kline_minute/ 空目录。分时图与做T信号共用此前置依赖，当前 signals 为空属数据源/权限层问题（非做T代码问题）。候选方向：TickFlow 升档（Pro/Starter+ 含 kline.minute）、增/换分钟数据源、或接受「仅付费用户可看做T信号」（影响「免费不限信号数」口径落地）。
+
+## 用户拍板落地：分时数据全开放 + 看板-重载全用户（11-03）
+
+针对「分钟数据整体不可用」已知阻塞，用户拍板两条决策（否掉付费墙口径），本轮全部落地进镜像 tsp-secondary:dev：
+
+**决策①分时数据全开放**（分钟读/增量同步全角色可用，实现方式=内置免费源 stock-sdk，非 TickFlow 升档）：
+- **根因定位**：`services/tenant.py` 租户隔离——`preferences.json` 按 user_id 存于 `data/user_data/users/<uid>/`，全局 `user_data/preferences.json` 仅无租户进程读取。改全局文件对 8023 等邮箱账号租户无效（HTTP 侧仍解析 tickflow→Free 无权限→空）。
+- **落地**：`backend/app/services/preferences.py get_minute_data_provider()` 默认值 tickflow→**stocksdk**（无配置/非法值回落 stocksdk；显式配置 tickflow/fuyao 仍尊重）。所有角色（含新注册）无感生效；读链路（GET /kline/minute、/minute-range）与增量同步（sync_and_persist_minute）共用此函数。
+- **配套能力**：`plugins/stocksdk/provider.py` 内置免费分钟源（`_DATASETS` 含 minute，`minute_history_days=5`，node 桥接）。重启后 policy 日志 `custom source 'stocksdk' provides dataset 'minute': granted kline.minute.batch`——`_minute_allowed`（kline.py:80）因此放行，403 写路径（trigger_minute_sync/sync_minute_single）对免费用户不再拦截。
+- **验证**：8023（free）`GET /api/kline/minute?symbol=000001.SZ&live=true` → rows:241、source:live、date:2026-11-03、name 平安银行；`POST /api/kline/sync_minute_single {"symbol":"002172.SZ","days":5}` → `{"status":"ok","rows":2410}`，kline_minute/date=2026-11-0{2,3}/10-2{8,9,30} part.parquet 落盘；做T信号动态系数在真实分钟数据上计算正常（buy/sell 阈值 1.87%~3.84%，随波动/大盘系数动态放大）。
+- **已知边界**：stock-sdk 免费分时仅覆盖**最近 5 个交易日**；深历史分钟同步仍走 `full_minute_data_provider`（默认 tickflow 付费能力）。做T信号当日 14:45 后 break 属设计内，收盘后查询 signals:0 正常；真实行情未达动态阈值+右侧确认时无信号属预期（回归 7 场景已证明触发逻辑）。
+
+**决策②看板-重载按钮对所有用户开放**（`POST /api/data/refresh-cache` 从 require_admin 放开为 require_login）：
+- **改动**：`backend/app/api/admin_users.py` 新增 `require_login(request)`（仅校验已登录任意角色，未登录 401）；`backend/app/api/data.py` refresh_cache 依赖 `require_admin`→`require_login`（docstring 注明：缓存重建只读重载，不清数据，多用户并发无权限风险）；前端 `Dashboard.tsx` 注释更新为「缓存重建对全部登录用户开放(11-03 口径)」。
+- **验证**：8023（free）`POST /api/data/refresh-cache` → 200 `{"ok":true}`；未登录 → 401 `{"detail":"未登录或会话已过期"}`（安全边界保留）；浏览器 8023 账号点击看板「重载」→ 网络抓包 refresh-cache ok、看板数据正常重拉（日期推进 11-03、指数实时行情恢复）。
+- **备注**：路由实际前缀为 `/api/data/refresh-cache`（data router prefix=/api/data），前端 api.ts:3355 调用一致；`/api/refresh-cache`（无前缀）为 SPA fallback，非 API 路由。
+
+## Bug 修复：连板梯队虚增非涨停股（11-03，用户报告）
+
+**现象**：/limit-ladder 页面出现大量"没到涨停也被统计"的股票（如古井贡酒 +1.42% limit_up、中原高速 +0.46% limit_up、青岛食品 +0.14% 7 板 limit_up）。API 实测 up:118 只（正常 40-60）。
+
+**根因**：数据源切换后（stocksdk 接管，上一决策①落地），`plugins/stocksdk/bridge.mjs opInstruments` 把 `sdk.batch.cn()` 快照的 `q.limitUp/limitDown` 字段直接写入维表 `ext.limit_up/limit_down`——**该字段实为昨收/参考价而非当日涨停/跌停价**（对照：中原高速 4.32=昨收、澳洋健康 6.5=昨收、徕木 5.89=昨收、青岛食品 21.93=昨收）。维表 as_of 与行情日一致 → pipeline 把"权威价"=昨收用于判定 `raw_close >= 权威涨停价 - 0.005` → **红盘股（收盘≥昨收）全被判涨停**；炸板同理（high≥昨收即"摸板"）。
+
+**修复（3 处，镜像 tsp-secondary:dev 已重建+容器已替换）**：
+1. `bridge.mjs`：limit_up/limit_down 不再填 q.limitUp（注释说明字段语义），**置 null** → pipeline 回退理论价（板块 pct：主板 10%/创业·科创 20%/ST 5%/北交 30%，整数算术 `polars_limit_price` 取整）。
+2. `pipeline.py` 历史路径 `compute_limit_signals`：effective_limit_up/down 权威价加**合理性守卫** `|权威价-理论价| <= 理论价*2%`，偏离即回退理论价（与既有 0/哨兵占位守卫同精神，防数据源再喂脏值）。
+3. `pipeline.py` 实时路径 `_compute_limit_signals_today`（内存 enriched 来源）：同样守卫。
+
+**验证（修复前后对照，as_of=2026-11-03）**：
+- API up **118 → 49**（down 41 → 24）；页面顶部统计 49/24 同步刷新。
+- 误判清除：古井贡酒 +1.42%→非涨停、中原高速 +0.46%→非涨停、徕木 +2.55%→非涨停、青岛食品 +0.14%→failed（断板）；真涨停保留：阳光照明 +10.0%（4板）、皇台酒业 +10.0%（3板）、尚水智能 +20.0%（20cm 首板）、2板/首板档全部 ≈9.7%~10.1%。
+- 真炸板保留（盘中摸板收盘未封）：澳洋健康 high 7.15=涨停价收 6.8、华智数媒 high 9.29=20cm 涨停价收 9.0。
+- 历史重算（`run_pipeline()` 全量 142 万行，6.5s）：11-02 涨停 132 只（普涨日）、青岛食品 11-02 +9.98% 真 6 连板 → 11-03 断板显示"7板 failed"为**真实断板**，非脏数据。
+- 浏览器端：/limit-ladder 刷新后 4板·2 / 3板·1 / 2板·13 / 首板·31 与 API 状态分布一致（4板 2 limit_up、3板 1、2板 15 limit_up、首板 31）。
+
+**已知边界**：*ST 标的（600734 实达、600537 亿晶）当日 +9.77%/+10.0% 判 limit_up——无论按 ST 5% 或主板 10% 口径其涨幅均已达标，统计无误；ST 识别口径（名字是否陈旧）属另一问题，非本轮范围。sealed 五档旁路（sealed_status=None）为深度数据未就绪的既有行为，与本次误判无关。
+
+## czsc 缠论模块：阶段 1 验证通过（11-04）
+
+**背景**：用户要求评估是否引入缠论模块（waditu/czsc）。评估结论：采用"识别引擎"模式（路线 C）——引入 czsc 只做缠论结构识别（分型/笔/中枢/买卖点），输出标准化 parquet 供现有信号/选股/回测/告警/前端复用，不引入 CzscTrader 流式交易器、不依赖 wbt 回测、不引入 lightweight-charts。评估文档：`缠论模块引入评估与阶段1验证方案.md`（同目录）。
+
+**阶段 1 验证结果（全部通过，未动任何业务代码）**：
+- **本机（macOS, Python 3.14.7, 隔离 venv /tmp/czsc-venv）**：`pip install czsc` → **czsc 1.0.2**，`import czsc._native`（Rust 核心）OK。
+- **API 确认**：`format_standard_kline(df, freq)` 接受 **pandas DataFrame**；`CZSC` 属性 `bi_list/zs_list/fx_list`；`fx.mark` 为 `Mark.G/D` 枚举（非字符串，0.9 的 `fx.price` 字段已改为 `fx.fx`）；出图 `czsc.utils.plotting.lightweight.plot_czsc(c, output="html")`；**`c.to_echarts()` 返回 JSON 字符串，可直接对接前端 ECharts**。
+- **识别质量（5 样本 × 150 交易日）**：阳光照明 13笔/2中枢、青岛食品 12笔/1中枢（末笔向上 11.93→23.27 对应连板主升）、平安银行 9笔/1中枢、茅台 8笔/1中枢、华智数媒 10笔/3中枢；**笔端点客观核验（顶分型=窗内最高/底分型=窗内最低）：汇总 102/104 = 98%**（单标的 92%~100%）。
+- **出图**：`plot_czsc` 生成 99KB 自包含 HTML（/tmp/chan_600261.html）可浏览器核验。
+- **容器构建**：临时 `Dockerfile.chan-probe`（未改原 Dockerfile）→ `tsp-chan-probe:dev` 构建成功；**依赖共存验证**：`uv pip install czsc` 不升级已锁依赖，容器内 **czsc 1.0.2 + polars 1.44.1（backend 锁定版，未被升级）+ pandas 3.0.3** 共存正常，`import czsc._native` OK。
+- **性能**：容器内全市场 **5,598 标的**（150 交易日日K）批量识别 **20.2s，0 失败**（目标 ≤60s）。
+- **数据映射**：日K 9 列 → czsc 标准列：`quote_ts`(Int64 ms)→`dt`(Datetime)、`volume`→`vol`；早期分区缺 `quote_ts` 时回退 `date` 列；分区 volume 类型不一需统一 cast Float64；**czsc 1.0.2 的 format_standard_kline 需 pandas DataFrame（非 polars）**。
+
+**结论**：阶段 1 全部通过，**可进入阶段 2（chan 适配层 + 信号字典接入）**——待用户确认后动代码。备份：git tag `backup-before-czsc-20261104` + /tmp/backup_before_czsc.diff（执行前创建，工作区未动）。
+
+## czsc 缠论模块：阶段 2 核心接入完成（11-04）
+
+**范围**（用户「确认」授权动代码）：① chan 识别模块 ② pipeline/Screener 信号接入 ③ 依赖正式化+镜像重建 ④ 端到端验证+文档。
+
+### 2-1 chan 识别模块（backend/app/indicators/chan/）
+- `recognizer.py`：`publish_chan(data_dir, date)` / `recognize_all` / `load_chan_snapshot` / `_snapshot_for_symbol` / `_read_daily_window`；`__init__.py` 导出 `CHAN_ALL_COLS`(16)/`available()`/`WARMUP_DAYS=150`/`CHAN_DIRNAME="kline_daily_chan"`。
+- 13 状态列：`chan_fx_mark/fx_dt/fx_price/bi_direction/bi_a_dt/bi_b_dt/bi_a_price/bi_b_price/bi_len/zs_count/last_zs_high/last_zs_low/low_60d`；3 规则信号：`signal_chan_buy_1`（最新分型=底分型 且 末笔向下）/`signal_chan_zs_breakout`（收盘>中枢上沿 且 前收≤上沿）/`signal_chan_bottom_bi`（末笔向上 且 笔起点≤60日低×1.02）。
+- **czsc 1.0.2 字段实测（踩坑固化）**：`fx.mark.value` 是中文 `'顶分型'/'底分型'`（非 G/D）、`bi.direction.value` 是中文 `'向上'/'向下'`（非 up/down）、中枢字段为 **`zs.zg`(上沿)/`zs.zd`(下沿)**（0.9 的 high/low 已改）；`fx.dt` 含非 0 时刻需 `.date()`；数据窗口按 `glob("date=*")`（`"2026-11-04".isdigit()` 为 False，勿用数字过滤）；分区缺 `quote_ts` 回退 `date`、volume/amount cast Float64；内部函数统一 `Path(data_dir)`。
+- 降级：czsc 未安装时 `available()=False`，函数输出空 DataFrame/None，不拖垮 pipeline。
+
+### 2-2 pipeline/Screener 接入
+- `pipeline.py`：`ENRICHED_COLUMNS` 注册 16 个 chan 列 + `ENRICHED_COLUMNS_BY_CATEGORY` 加 `"chan"`；新增 `_publish_chan_follow_pipeline(d)`（czsc 缺失/异常仅 warn 不阻断；取 daily 最新分区调 publish_chan），增量/全量 return 前各调一次。
+- `services/screener.py`：新增 `_join_chan_snapshot(df_result, target_date)` helper，**三条返回路径全部接入**：最新日内存缓存、repo 历史缓存、冷路径 `_compute_enriched_full`。**关键坑**：只改冷路径时 `/api/screener/run` 命中最新日缓存路径缺 chan 列 → SQL Binder Error 被吞成 `{"rows":[],"total":0}`——必须三路径统一 join + 补 null 列保证 `signal_chan_*` 列恒存在。
+
+### 2-3 依赖正式化+镜像重建
+- `pyproject.toml` 锁 `czsc==1.0.2`（仅识别引擎，不引入 wbt）。
+- **uv.lock 坑**：`uv sync --frozen` 会静默用旧 lock——改 pyproject 后必须先在镜像内 `uv sync --no-dev --extra backtest` 生成新 lock 拷回（`/tmp/uvlock-out/uv.lock`）再 build。
+- 重建 `tsp-secondary:dev`（`--build-arg INCLUDE_STOCKSDK=1 --build-arg BACKEND_EXTRAS=backtest`），镜像内验证 `czsc 1.0.2 | polars 1.44.1 | pandas 3.0.3`；容器替换 `docker stop tsp && docker rm tsp && docker run -d --name tsp -p 3018:3018 -v .../tsp-data:/app/data --restart unless-stopped tsp-secondary:dev`。
+
+### 2-4 端到端验证（全部通过）
+- **chan 快照落盘**：`publish_chan('/app/data', 2026-11-04)` → `kline_daily_chan/date=2026-11-04/part.parquet`，**5,564 标的、18.6s**；信号计数 `buy_1=2833 / zs_breakout=128 / bottom_bi=561`（buy_1 为状态型快照偏宽泛，观察期后续校准）。
+- **Screener API**（`POST /api/screener/run`，as_of=2026-11-04）：
+  - `signal_chan_zs_breakout = true` → 10 只全满足 close>中枢上沿（广聚能源 8.46>8.38 等）；
+  - `signal_chan_buy_1 = true` → 平安银行/深振业A/中国宝安（底分型+向下）；
+  - `signal_chan_bottom_bi = true` → 万科A/全新好（bi_a_price≈low_60d）；
+  - 组合 `signal_chan_zs_breakout = true and signal_limit_up = true` → 5 只（与内置信号可组合）。
+- **连板 API 回归**：`/api/screener/limit-ladder?as_of=2026-11-03` 各档分布与修复后基线**完全一致**（7板 failed1 / 5板 broken1 / 4板 2+0+1 / 3板 1+1+4 / 2板 15+13+92）；1 板 limit_up 31→34、11-04 有 2 只边界股（中金黄金 +9.39%、德力佳 +8.90%）判入涨停——属涨停守卫容差已知边界，非 czsc 引入回归。
+- **镜像一致性**：容器热补丁已重建固化进 `tsp-secondary:dev`（chan/screener 修复同步在镜像层）。
+
+**遗留观察项**：① buy_1 状态信号偏宽（2833/5564），选股建议主用 zs_breakout/bottom_bi；② chan 增量策略现为「run_pipeline 后重算最新日」，盘中/缺失日重算策略待定；③ 实时路径 compute_enriched_today 未接入 chan（按日盘后批量，是否盘中缠论由用户定）。

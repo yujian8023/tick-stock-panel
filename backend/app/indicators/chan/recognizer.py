@@ -70,15 +70,16 @@ def available() -> bool:
     return _CZSC_AVAILABLE
 
 
-def _read_daily_window(data_dir: Path, end_date: date, days: int = WARMUP_DAYS) -> pl.DataFrame:
+def _read_daily_window(data_dir: Path | str, end_date: date, days: int = WARMUP_DAYS) -> pl.DataFrame:
     """读 [end-days, end] 全市场日K，映射为 czsc 标准列（兼容缺列/类型不一分区）。"""
+    data_dir = Path(data_dir)
     daily_dir = data_dir / "kline_daily"
     if not daily_dir.exists():
         return pl.DataFrame()
 
-    parts = sorted(p for p in daily_dir.glob("date=*/part.parquet") if p.stem.split("=")[1].isdigit())
+    parts = sorted(p for p in daily_dir.glob("date=*/part.parquet"))
     cutoff = (end_date - timedelta(days=days)).isoformat()
-    parts = [p for p in parts if p.stem.split("=")[1] >= cutoff]
+    parts = [p for p in parts if p.parent.name.split("=")[1] >= cutoff]
     parts = parts[-days * 3:]  # 上限保护（最多 days*3 个自然日）
 
     frames = []
@@ -138,12 +139,12 @@ def _snapshot_for_symbol(std: pl.DataFrame) -> pl.DataFrame | None:
                 row[key] = float(fx.fx)
         row["chan_bi_len"] = int(len(bi.bars)) if bi.bars else None
 
-    # 中枢
+    # 中枢 (czsc 1.0.2: zg=上沿, zd=下沿; 0.9 的 high/low 已改)
     row["chan_zs_count"] = int(len(c.zs_list)) if c.zs_list else 0
     if c.zs_list:
         zs = c.zs_list[-1]
-        row["chan_last_zs_high"] = float(getattr(zs, "high", None) or 0) or None
-        row["chan_last_zs_low"] = float(getattr(zs, "low", None) or 0) or None
+        row["chan_last_zs_high"] = float(getattr(zs, "zg", None) or 0) or None
+        row["chan_last_zs_low"] = float(getattr(zs, "zd", None) or 0) or None
 
     # 60 日最低（底部判定基准）
     row["chan_low_60d"] = float(std["low"].tail(60).min())
@@ -155,8 +156,8 @@ def _snapshot_for_symbol(std: pl.DataFrame) -> pl.DataFrame | None:
     close = float(std["close"][-1])
     prev_close = float(std["close"][-2]) if std.height >= 2 else None
 
-    # 简化1买: 最新分型为底分型(D) 且 末笔向下 → 下跌笔在底分型处结束
-    row["signal_chan_buy_1"] = bool(mark == "D" and bi_dir == "down")
+    # 简化1买: 最新分型为底分型 且 末笔向下 → 下跌笔在底分型处结束
+    row["signal_chan_buy_1"] = bool(mark == "底分型" and bi_dir == "向下")
 
     # 中枢突破: 当日收盘 > 中枢上沿 且 前收 <= 上沿
     zs_high = row["chan_last_zs_high"]
@@ -167,7 +168,7 @@ def _snapshot_for_symbol(std: pl.DataFrame) -> pl.DataFrame | None:
 
     # 底部笔起跳: 末笔向上 且 笔起点接近 60 日最低（±2%）
     bi_a = row["chan_bi_a_price"]
-    if bi_dir == "up" and bi_a and low60:
+    if bi_dir == "向上" and bi_a and low60:
         row["signal_chan_bottom_bi"] = bool(bi_a <= low60 * 1.02)
     else:
         row["signal_chan_bottom_bi"] = False
@@ -176,7 +177,7 @@ def _snapshot_for_symbol(std: pl.DataFrame) -> pl.DataFrame | None:
 
 
 def recognize_all(
-    data_dir: Path,
+    data_dir: Path | str,
     end_date: date,
     symbols: list[str] | None = None,
 ) -> pl.DataFrame:
@@ -185,6 +186,7 @@ def recognize_all(
         logger.warning("czsc 未安装，缠论识别降级为空输出")
         return pl.DataFrame()
 
+    data_dir = Path(data_dir)
     std = _read_daily_window(data_dir, end_date)
     if std.is_empty():
         return pl.DataFrame()
@@ -205,11 +207,12 @@ def recognize_all(
 
 
 def publish_chan(
-    data_dir: Path,
+    data_dir: Path | str,
     end_date: date,
     symbols: list[str] | None = None,
 ) -> Path | None:
     """识别并落盘 kline_daily_chan/date=.../part.parquet。返回分区路径或 None。"""
+    data_dir = Path(data_dir)
     snap = recognize_all(data_dir, end_date, symbols)
     if snap.is_empty():
         return None
@@ -221,9 +224,9 @@ def publish_chan(
     return out
 
 
-def load_chan_snapshot(data_dir: Path, target_date: date) -> pl.DataFrame:
+def load_chan_snapshot(data_dir: Path | str, target_date: date) -> pl.DataFrame:
     """读指定日期的缠论快照（无则空 DataFrame）。"""
-    p = data_dir / CHAN_DIRNAME / f"date={target_date.isoformat()}" / "part.parquet"
+    p = Path(data_dir) / CHAN_DIRNAME / f"date={target_date.isoformat()}" / "part.parquet"
     if not p.exists():
         return pl.DataFrame()
     try:
