@@ -79,7 +79,8 @@ def _read_daily_window(data_dir: Path | str, end_date: date, days: int = WARMUP_
 
     parts = sorted(p for p in daily_dir.glob("date=*/part.parquet"))
     cutoff = (end_date - timedelta(days=days)).isoformat()
-    parts = [p for p in parts if p.parent.name.split("=")[1] >= cutoff]
+    end = end_date.isoformat()
+    parts = [p for p in parts if cutoff <= p.parent.name.split("=")[1] <= end]
     parts = parts[-days * 3:]  # 上限保护（最多 days*3 个自然日）
 
     frames = []

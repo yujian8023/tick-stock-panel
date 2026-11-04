@@ -1597,10 +1597,10 @@ def _publish_chan_follow_pipeline(d: Path) -> None:
         from datetime import date as _date
 
         latest = _date.fromisoformat(max(dates))
-        t0 = _t.perf_counter()
+        t0 = time.perf_counter()
         out = chan_mod.publish_chan(d, latest)
         if out is not None:
-            logger.info("缠论快照: %s (%.1fs)", out, _t.perf_counter() - t0)
+            logger.info("缠论快照: %s (%.1fs)", out, time.perf_counter() - t0)
     except Exception as e:  # noqa: BLE001
         logger.warning("缠论快照重算失败(不影响 enriched): %s", e)
 

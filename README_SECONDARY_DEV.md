@@ -904,3 +904,18 @@ python -m pytest tests/test_accounts.py tests/test_tenant.py -v   # 16 passed
 - **镜像一致性**：容器热补丁已重建固化进 `tsp-secondary:dev`（chan/screener 修复同步在镜像层）。
 
 **遗留观察项**：① buy_1 状态信号偏宽（2833/5564），选股建议主用 zs_breakout/bottom_bi；② chan 增量策略现为「run_pipeline 后重算最新日」，盘中/缺失日重算策略待定；③ 实时路径 compute_enriched_today 未接入 chan（按日盘后批量，是否盘中缠论由用户定）。
+
+## 阶段 2 收尾自查：2 个真实 bug 修复（11-05）
+
+**背景**：用户「阶段 2 是否都检查过完善了」——对两个从未真实触发的点做补验（chan 跟随重算、历史日期 chan join），**连续发现并修复 2 个真实 bug**。
+
+**Bug 1 · `_t` NameError → chan 跟随重算从未真正执行（自 4a4aba0 起）**
+- `_publish_chan_follow_pipeline` 内用 `_t.perf_counter()`，但 `_t` 仅在 run_pipeline 某函数内局部 `import time as _t`（pipeline.py:1630），模块级无 `_t` → NameError 被 except 静默吞掉（仅 `logger.warning` 且 WARNING 默认不落屏），**Path 直调 0.4s 静默失败、全量 run_pipeline 6.9s 未含 chan 重算、快照 mtime 不变**。
+- 修复：改用模块级 `time.perf_counter()`（pipeline.py:20 已 `import time`）。验证：Path 直调 **18.4s、mtime 更新**；全量 run_pipeline **written 1,433,663、27.0s**（enriched 6.9s + chan 跟随 ~20s），chan 快照 mtime 更新。增量无新日期提前 return（0.1s）不触发 chan——**合理设计**（避免空跑 18.6s）。
+
+**Bug 2 · `_read_daily_window` 无上限过滤 → 历史日期快照前视污染**
+- `publish_chan(2026-11-03)` 的窗口 cutoff 只过滤下限（`>= 150天前`），**未按 end_date 过滤上限** → 11-03 快照实际含 11-04 数据 → `std["close"][-1]` 取到 11-04 收盘 → 历史日 breakout 误判（000096.SZ 11-03 close 7.69 < zs_high 8.38 却 breakout=true 等 5 只全矛盾）。
+- 修复：`parts` 过滤改为 `cutoff <= date_part <= end_date`（双侧闭区间）。
+- 验证：11-03 快照重生成（18.2s），3 矛盾样本全部 breakout=false（000096 false/000419 false/001330 false）；**两日 API 回归 0 异常**（11-03 与 11-04 的 zs_breakout 前 20 只全部 close > zs_high）；buy_1（平安银行 底分型+向下）/bottom_bi（11-03 广聚能源、11-04 万科A）均正常。**注**：11-04 快照窗口本就截止最大分区、无未来数据，未被污染（回归前 5 只与修复前一致）。
+
+**状态**：两处修复已在宿主 + 容器（docker cp）生效并验证；commit 见 git log（pipeline.py `time` 修复 + recognizer.py 上限过滤）；容器为热补丁态，镜像 tsp-secondary:dev 待下次重建固化；11-03/11-04 chan 快照均为修复后版本。
