@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.services import tenant
 from app.services.backtest import (
     BacktestConfig,
     BacktestService,
@@ -93,6 +94,9 @@ class BacktestRequest(BaseModel):
 @router.post("/run")
 def run(req: BacktestRequest, request: Request):
     """信号回测 — 现有接口，向后兼容。"""
+    # P1-4: 回测消耗 backtest_monthly 配额(未登录/管理员不限)
+    from app.api.quota import require_quota
+    require_quota(request, "backtest_monthly")
     repo = request.app.state.repo
     svc = BacktestService(repo)
     end = req.end or date.today()
@@ -149,6 +153,9 @@ class FactorBacktestRequest(BaseModel):
 @router.post("/factor/run")
 def factor_run(req: FactorBacktestRequest, request: Request):
     """因子回测 — IC/IR 分析 + 分层回测。"""
+    # P1-4: 因子回测消耗 backtest_monthly 配额(未登录/管理员不限)
+    from app.api.quota import require_quota
+    require_quota(request, "backtest_monthly")
     from app.backtest.factor import FactorBacktestService, FactorConfig
     from app.factors.registry import factor_columns_view
 
@@ -351,7 +358,8 @@ def _guard_minute_strategy_backtest(
     request: Request, strategy_id: str, start: date, asset_type: str,
 ) -> None:
     """分钟策略回测入口守卫: 仅 A 股 + 本地分钟K覆盖检查 (fail-fast)。"""
-    engine = getattr(request.app.state, "strategy_engine", None)
+    from app.services.strategy_engines import get_strategy_engine
+    engine = get_strategy_engine(request)
     if engine is None:
         return
     try:
@@ -409,7 +417,7 @@ def strategy_run(req: StrategyBacktestRequest, request: Request):
         minute_fill=req.minute_fill,
         regime_filter=req.regime_filter,
     )
-    task = make_worker_task("backtest", settings.data_dir, cfg)
+    task = make_worker_task("backtest", settings.data_dir, cfg, uid=tenant.current_user_id())
     from app.services.heavy_job_limiter import shared_heavy_job_limiter
 
     with shared_heavy_job_limiter.slot("normal"):
@@ -482,8 +490,9 @@ def _make_job_key(
     asset_type: str = "stock",
     minute_fill: bool = False,
     regime_filter: str | None = None,
+    uid: int | None = None,
 ) -> str:
-    raw = f"{strategy_id}|{symbols}|{start}|{end}|{matching}|{entry_fill}|{exit_fill}|{fees_pct}|{slippage_bps}|{max_positions}|{max_exposure_pct}|{initial_capital}|{position_sizing}|{params}|{overrides}|{mode}|{holding_days}|{commission_pct}|{stamp_tax_pct}|{asset_type}|{minute_fill}|{regime_filter}"
+    raw = f"{strategy_id}|{symbols}|{start}|{end}|{matching}|{entry_fill}|{exit_fill}|{fees_pct}|{slippage_bps}|{max_positions}|{max_exposure_pct}|{initial_capital}|{position_sizing}|{params}|{overrides}|{mode}|{holding_days}|{commission_pct}|{stamp_tax_pct}|{asset_type}|{minute_fill}|{regime_filter}|{uid}"
     return hashlib.md5(raw.encode()).hexdigest()[:12]
 
 
@@ -555,6 +564,7 @@ async def strategy_stream(
         asset_type=asset_type,
         minute_fill=minute_fill,
         regime_filter=regime_filter,
+        uid=tenant.current_user_id(),
     )
 
     _cleanup_stale_jobs()
@@ -593,6 +603,8 @@ async def strategy_stream(
 
         # 如果是新任务, 启动回测线程
         if is_new and not job.done:
+            # ContextVar 不跨线程: 在协程上下文捕获租户 uid, 供后台线程闭包使用
+            _tenant_uid = tenant.current_user_id()
             cfg = StrategyBacktestConfig(
                 strategy_id=strategy_id,
                 symbols=[s.strip() for s in symbols.split(",") if s.strip()] if symbols else None,
@@ -629,12 +641,21 @@ async def strategy_stream(
                         "normal",
                         cancel_event=job.cancel_event,
                     ):
-                        task = make_worker_task("backtest", settings.data_dir, cfg)
+                        task = make_worker_task("backtest", settings.data_dir, cfg, uid=_tenant_uid)
                         result = run_worker_task(
                             task,
                             lambda d: job.progress.append(d),
                             job.cancel_event,
                         )
+                    # 回测完成 → 持久化 run 记录 (参数快照), 供模拟盘"绑定回测实例"
+                    if isinstance(result, dict) and result.get("run_id"):
+                        try:
+                            from app.services import backtest_runs
+                            backtest_runs.save_run(
+                                Path(settings.data_dir), _tenant_uid, result,
+                            )
+                        except Exception as e:  # noqa: BLE001
+                            logger.warning("backtest run 落盘异常: %s", e)
                     _finish_job(job, result=result)
                 except HeavyJobCancelledError:
                     _finish_job(job, error="回测已取消")
@@ -721,6 +742,7 @@ async def strategy_cancel(request: Request):
         commission_pct=_get_opt_float("commission_pct"),
         stamp_tax_pct=_get_opt_float("stamp_tax_pct"),
         asset_type=_get("asset_type", "stock"),
+        uid=tenant.current_user_id(),
     )
     # 持锁读任务表: 与 _cleanup_stale_jobs 的 pop、stream 的写入互斥
     with _jobs_lock:
@@ -885,6 +907,8 @@ async def optimize_stream(
             return
 
         if is_new and not job.done:
+            # ContextVar 不跨线程: 在协程上下文捕获租户 uid, 供后台线程闭包使用
+            _tenant_uid = tenant.current_user_id()
             try:
                 grid = json.loads(param_grid)
             except (json.JSONDecodeError, TypeError):
@@ -935,7 +959,7 @@ async def optimize_stream(
                             "normal",
                             cancel_event=job.cancel_event,
                         ):
-                            task = make_worker_task("optimize", settings.data_dir, ocfg)
+                            task = make_worker_task("optimize", settings.data_dir, ocfg, uid=_tenant_uid)
                             result = run_worker_task(
                                 task,
                                 lambda d: job.progress.append(d),
@@ -1112,6 +1136,8 @@ async def walkforward_stream(
             return
 
         if is_new and not job.done:
+            # ContextVar 不跨线程: 在协程上下文捕获租户 uid, 供后台线程闭包使用
+            _tenant_uid = tenant.current_user_id()
             try:
                 grid = json.loads(param_grid)
             except (json.JSONDecodeError, TypeError):
@@ -1163,7 +1189,7 @@ async def walkforward_stream(
                             "normal",
                             cancel_event=job.cancel_event,
                         ):
-                            task = make_worker_task("walkforward", settings.data_dir, wf_cfg)
+                            task = make_worker_task("walkforward", settings.data_dir, wf_cfg, uid=_tenant_uid)
                             result = run_worker_task(
                                 task,
                                 lambda d: job.progress.append(d),

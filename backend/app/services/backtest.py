@@ -16,6 +16,7 @@ import pandas as pd
 import polars as pl
 
 from app.config import settings
+from app.services import tenant
 from app.parquet import scan_enriched_parquet
 from app.tickflow.repository import KlineRepository
 
@@ -393,7 +394,7 @@ class BacktestService:
         return result
 
     def _persist(self, result: BacktestResult) -> None:
-        out_dir = settings.data_dir / "backtest_results"
+        out_dir = tenant.priv_base() / "backtest_results"
         out_dir.mkdir(parents=True, exist_ok=True)
         # 用 polars 写一份汇总
         summary = pl.DataFrame({

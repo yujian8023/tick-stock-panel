@@ -447,6 +447,55 @@ def run_mining_runtime(
     """Run one persistent mining job and return only a compact IPC summary."""
     started = time.perf_counter()
     emit = progress_cb or (lambda _message: None)
+
+    # ---- auto 任务: L1 全量筛选在 worker 后台执行 ----
+    # API 层不再同步跑 screen_all_factors (全量因子回测数十秒~分钟, 会触发前端 30s
+    # fetch abort 报"请求超时"), 改由 worker 首阶段筛选: 达标池注入 factor_names
+    # 继续挖掘, screening 回写 run.request.auto_screening (前端结果页零改动)。
+    raw_request = payload.get("request")
+    is_auto = isinstance(raw_request, Mapping) and bool(raw_request.get("auto"))
+    if is_auto and not (raw_request.get("factor_names") or ()):
+        from app.services.auto_mining import screen_all_factors
+
+        run_id = str(payload.get("run_id") or "")
+        if not run_id:
+            raise ValueError("auto mining worker payload is missing run_id")
+        emit({"phase": "screening", "label": "正在全量筛选因子（约 1-3 分钟）", "done": 0, "total": 1})
+        _raise_if_cancelled(cancel_check)
+        raw_start = raw_request.get("start")
+        raw_end = raw_request.get("end")
+        screen_start = date.fromisoformat(str(raw_start)) if raw_start else None
+        screen_end = date.fromisoformat(str(raw_end)) if raw_end else date.today()
+        screening = screen_all_factors(
+            service.engine,
+            asset_type=str(raw_request.get("asset_type") or "stock"),
+            start=screen_start,
+            end=screen_end,
+            profile=str(raw_request.get("budget_profile") or "balanced"),
+        )
+        store = MiningRunStore(data_dir)
+        pool = screening["pool"]
+        if not pool:
+            # 无达标因子: run 正常结束, 结果页展示 0 达标原因分布 (screening 已回写)。
+            store.patch_request(run_id, {"auto_screening": screening})
+            return {
+                "status": "succeeded",
+                "qualified": 0,
+                "screening": screening,
+                "auto": True,
+                "factor_count": 0,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 3),
+                "data_as_of": screen_end.isoformat(),
+                "algorithm_version": MINING_ALGORITHM_VERSION,
+                "methodology_version": FACTOR_METHODOLOGY_VERSION,
+            }
+        # 筛选结果与因子池一并持久化回写 (前端结果页读 request.auto_screening 与
+        # factor_names, 轮询 GET /runs/{id} 即见最新值)。
+        store.patch_request(run_id, {"auto_screening": screening, "factor_names": pool})
+        emit({"phase": "screening", "label": f"筛选完成，{len(pool)} 个因子达标，开始挖掘", "done": 1, "total": 1})
+        raw_request["factor_names"] = pool
+        raw_request["auto_screening"] = screening
+
     request = _decode_runtime_request(payload, data_dir, strategy_engine)
     fingerprint = payload.get("data_fingerprint")
     expected_generation = (

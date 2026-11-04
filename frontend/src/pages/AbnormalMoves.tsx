@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import {
   Activity, ChevronRight, Compass, FlaskConical, HelpCircle, History, Power,
   Radar, RefreshCw, Ruler, Search, Settings2,
@@ -8,11 +8,12 @@ import {
 import {
   api, type AbnormalIntradayRow, type AbnormalOverview, type AbnormalRow,
   type AbnormalStatus, type AuctionBenchmarkItem, type AuctionBenchmarkPayload,
-  type IntradaySignalKey,
+  type AuctionScanItem, type IntradaySignalKey,
 } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { storage } from '@/lib/storage'
 import { toNavItems, type NavItem } from '@/lib/listNav'
+import { cn } from '@/lib/cn'
 import { fmtPrice, fmtPct, priceColorClass } from '@/lib/format'
 import { boardTag } from '@/components/stock-table/primitives'
 import { PageHeader } from '@/components/PageHeader'
@@ -204,26 +205,8 @@ function AuctionView({ onOpenStock }: {
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 overflow-y-auto">
       <BenchmarkCard q={q} onOpenStock={onOpenStock} />
 
-      {/* 全市场竞价扫描: 采集任务启用后填充 (接口与批量能力已验证) */}
-      <div className="rounded-card border border-dashed border-border bg-surface/50 px-4 py-4">
-        <div className="flex items-start gap-3">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-elevated/60">
-            <Radar className="h-4 w-4 text-muted/50" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-medium text-foreground">全市场竞价扫描</span>
-              <span className="rounded-full border border-border bg-elevated px-2 py-px text-[9px] leading-tight text-muted">
-                待采集任务启用
-              </span>
-            </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-              9:25 竞价终态后扫描全市场 (实测 5547 只约 2 秒), 自动筛出高开 ≥5% 且竞价量比 ≥10
-              的标的并按日落盘积累历史。竞价明细无历史接口, 数据从采集启用之日起积累。
-            </p>
-          </div>
-        </div>
-      </div>
+      {/* 全市场竞价扫描: 9:25 竞价终态后自动采集, 按日落盘 */}
+      <AuctionScanCard onOpenStock={onOpenStock} />
 
       <p className="px-1 text-[10px] leading-relaxed text-muted/70">
         风向标为同花顺盘前竞价筛选名单 (每日约 5~6 只)。60 日回测: 名单当日开盘买入均值 +0.54%
@@ -369,6 +352,151 @@ function BenchmarkCard({ q, onOpenStock }: {
             )
           })}
         </div>
+      )}
+    </div>
+  )
+}
+
+// ================================================================
+// 全市场竞价扫描卡 (9:25 竞价终态后自动采集)
+// ================================================================
+
+function AuctionScanCard({ onOpenStock }: {
+  onOpenStock: (symbol: string, name?: string, navList?: NavItem[]) => void
+}) {
+  const qc = useQueryClient()
+  const q = useQuery({
+    queryKey: ['auction-scan', 'latest'],
+    queryFn: () => api.auctionScan(),
+    staleTime: 5 * 60_000,
+    retry: 1,
+  })
+  // 当前用户角色 (管理员可手动触发补扫)
+  const { data: me } = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const isAdmin = me?.role === 'admin'
+
+  const runScan = useMutation({
+    mutationFn: () => api.auctionScanRun(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['auction-scan'] })
+    },
+  })
+
+  const d = q.data
+  const navItems = useMemo(
+    () => toNavItems((d?.items ?? []).map(i => ({ symbol: i.symbol, name: i.name }))),
+    [d],
+  )
+
+  if (q.isLoading) {
+    return (
+      <div className="flex items-center gap-3 rounded-card border border-border bg-surface/80 px-4 py-3">
+        <span className="grid h-8 w-8 shrink-0 animate-pulse place-items-center rounded bg-elevated">
+          <Radar className="h-4 w-4 text-muted/50" />
+        </span>
+        <div className="flex items-center gap-2">
+          <span className="h-3 w-14 animate-pulse rounded-full bg-elevated/80" />
+          <span className="h-3 w-24 animate-pulse rounded-full bg-elevated/60" />
+          <span className="h-3 w-20 animate-pulse rounded-full bg-elevated/40" />
+        </div>
+      </div>
+    )
+  }
+
+  const items = (d?.items ?? []) as AuctionScanItem[]
+
+  if (!d || d.state === 'no_data' || d.state === 'window_closed') {
+    return (
+      <div className="rounded-card border border-dashed border-border bg-surface/50 px-4 py-4">
+        <div className="flex items-start gap-3">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-elevated/60">
+            <Radar className="h-4 w-4 text-muted/50" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-foreground">全市场竞价扫描</span>
+              <span className="rounded-full border border-border bg-elevated px-2 py-px text-[9px] leading-tight text-muted">
+                任务已启用
+              </span>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+              工作日 9:26 自动扫描全市场 (实测 5580 只约 2 秒), 筛出高开 ≥5% 且竞价强度 ≥15%（竞价量占昨日全天量）
+              的标的并按日落盘积累历史。竞价明细无历史接口, 数据从首个交易日采集起积累。
+              {d?.state === 'window_closed' ? ' 当前不在竞价窗口, 本日已跳过。' : ''}
+            </p>
+            {isAdmin && (
+              <button
+                onClick={() => runScan.mutate()}
+                disabled={runScan.isPending}
+                className="mt-2.5 inline-flex h-7 items-center gap-1.5 rounded-btn bg-accent px-3 text-[11px] font-medium text-white transition-colors hover:bg-accent/90 disabled:opacity-60"
+              >
+                <RefreshCw className={cn('h-3 w-3', runScan.isPending && 'animate-spin')} />
+                {runScan.isPending ? '扫描中…' : '立即扫描 (管理员)'}
+              </button>
+            )}
+            {runScan.isError && (
+              <p className="mt-1.5 text-[10px] text-danger">扫描失败: {(runScan.error as Error)?.message?.slice(0, 80) ?? '未知错误'}</p>
+            )}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="rounded-card border border-border bg-surface/80">
+      <div className="flex items-center gap-3 px-4 py-3">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-cyan-500/15 text-cyan-500 ring-1 ring-cyan-500/20">
+          <Radar className="h-4 w-4" />
+        </span>
+        <span className="leading-tight">
+          <span className="flex items-center gap-2">
+            <span className="text-[13px] font-semibold text-foreground">全市场竞价扫描</span>
+          </span>
+          <span className="mt-0.5 block text-[10px] text-muted">
+            {d.date} · 命中 {items.length} 只 (扫描 {d.scanned ?? '—'} 只) · 高开≥5% 且竞价强度≥15%
+          </span>
+        </span>
+        {isAdmin && (
+          <button
+            onClick={() => runScan.mutate()}
+            disabled={runScan.isPending}
+            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-btn bg-accent px-3 text-[11px] font-medium text-white transition-colors hover:bg-accent/90 disabled:opacity-60"
+          >
+            <RefreshCw className={cn('h-3 w-3', runScan.isPending && 'animate-spin')} />
+            {runScan.isPending ? '扫描中…' : '重新扫描'}
+          </button>
+        )}
+      </div>
+      {items.length > 0 && (
+        <div className="max-h-[320px] overflow-y-auto border-t border-border">
+          {items.map((it, i) => (
+            <button
+              key={it.symbol}
+              onClick={() => onOpenStock(it.symbol, it.name, navItems)}
+              className="flex w-full items-center gap-3 border-b border-border/60 px-4 py-2 text-left transition-colors last:border-b-0 hover:bg-elevated/60"
+            >
+              <span className="w-4 shrink-0 text-[10px] tabular-nums text-muted/60">{i + 1}</span>
+              <span className="min-w-0 flex-1 truncate">
+                <span className="text-xs font-medium text-foreground">{it.name}</span>
+                <span className="ml-2 text-[10px] tabular-nums text-muted">{it.symbol}</span>
+              </span>
+              <span className="text-[11px] tabular-nums text-danger">+{it.gap_pct.toFixed(2)}%</span>
+              <span className="text-[11px] tabular-nums text-foreground/80">竞价强度 {it.intensity_pct.toFixed(0)}%</span>
+              <ChevronRight className="h-3 w-3 shrink-0 text-muted/40" />
+            </button>
+          ))}
+        </div>
+      )}
+      {runScan.isError && (
+        <p className="border-t border-border px-4 py-1.5 text-[10px] text-danger">
+          扫描失败: {(runScan.error as Error)?.message?.slice(0, 80) ?? '未知错误'}
+        </p>
       )}
     </div>
   )

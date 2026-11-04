@@ -95,7 +95,8 @@ class QuoteSubscriber:
     改为每连接独立订阅者后, 事件对所有客户端广播。
     """
 
-    def __init__(self, max_alerts: int = 1000, max_reviews: int = 200) -> None:
+    def __init__(self, uid: int | None = None, max_alerts: int = 1000, max_reviews: int = 200) -> None:
+        self._uid = uid  # 绑定用户 (None=全局/未登录会话): 告警按 uid 隔离推送
         self._event = threading.Event()
         self._lock = threading.Lock()
         self._max_alerts = max_alerts
@@ -240,9 +241,9 @@ class QuoteService:
         self._subscribers: set[QuoteSubscriber] = set()
         self._strategy_monitor = None            # 延迟注入
         self._app_state = None                   # 延迟注入 (FastAPI app.state)
-        # 异动边缘规则上次评估时间戳 (秒)。异动快照历史部分有 60s 缓存,
+        # 异动边缘规则上次评估时间戳 (秒, 按用户独立)。异动快照历史部分有 60s 缓存,
         # 但每次构建仍有全市场循环, 轮询线程里限频到 30s 一次。
-        self._abnormal_last_eval = 0.0
+        self._abnormal_last_eval: dict[int | None, float] = {}
 
         # 拉取元信息 (给 SSE / status 用)
         self._fetch_time: float = 0.0       # perf_counter (用于计算 quote_age_ms)
@@ -412,9 +413,9 @@ class QuoteService:
     # SSE 订阅管理 — 每个 /stream 连接一个订阅者, 事件广播
     # ================================================================
 
-    def subscribe(self) -> QuoteSubscriber:
-        """注册一个 SSE 订阅者 (连接建立时调用)。"""
-        sub = QuoteSubscriber()
+    def subscribe(self, uid: int | None = None) -> QuoteSubscriber:
+        """注册一个 SSE 订阅者 (连接建立时调用); uid=None 表示全局/未登录会话。"""
+        sub = QuoteSubscriber(uid=uid)
         with self._lock:
             self._subscribers.add(sub)
         return sub
@@ -453,8 +454,13 @@ class QuoteService:
             sub.notify_depth()
 
     def _broadcast_alerts(self, alerts: list[dict]) -> None:
+        """按订阅者 uid 隔离推送: 每条告警只送达归属用户 (uid=None 告警仅达全局会话)。"""
+        # 后台评估线程无请求上下文, 告警的 uid 已在事件里 (评估轮注入);
+        # 快照订阅者各自带 uid, 逐条路由避免把 A 用户告警推给 B 用户。
         for sub in self._snapshot_subscribers():
-            sub.push_alerts(alerts)
+            mine = [a for a in alerts if a.get("uid") == sub._uid]
+            if mine:
+                sub.push_alerts(mine)
 
     def push_alerts(self, alerts: list[dict]) -> None:
         self._broadcast_alerts(alerts)
@@ -627,6 +633,15 @@ class QuoteService:
                                 self._final_sync_done.add(key)
                                 self._final_sync_failed.pop(key, None)
                                 logger.info("%s 最终行情同步完成 (快照时间戳已达边界), 进入休盘态", label)
+                                # 收盘定版后: 绑定回测的模拟盘账户执行调仓
+                                # (T 收盘完整信号 → next_open → T+1 开盘成交)。
+                                # 挂在收盘定版确认后而非盘中评估轮 — 避免盘中 partial
+                                # 数据导致目标池波动, 与回测"收盘信号、次日开盘执行"对齐。
+                                if phase == "close_final":
+                                    try:
+                                        self._run_paper_rebalances()
+                                    except Exception as e:  # noqa: BLE001
+                                        logger.warning("收盘调仓执行失败 (不影响其他): %s", e)
                             elif key and self._past_final_deadline(phase):
                                 # 重试窗口结束仍未取得边界后快照: 接受现状停止轮询。
                                 # 实测有实时源收盘后长期返回竞价前旧价 (快照时间戳可信但价格不更新),
@@ -1195,206 +1210,336 @@ class QuoteService:
     # 策略监控
     # ================================================================
 
-    def _evaluate_monitors(self, daily_df: pl.DataFrame, quote_extra: pl.DataFrame | None) -> None:
-        """行情更新后评估统一监控规则引擎,并刷新策略结果缓存。"""
+    def _run_paper_rebalances(self) -> None:
+        """收盘定版后: 对所有绑定回测的模拟盘账户执行调仓。
+
+        每个账户的信号由绑定 run 的参数快照 + 频率决定; 当日完整 enriched
+        作为重放输入, 挂 next_open 订单 (T+1 盘后按开盘价结算成交)。
+        逐租户注入上下文 + 用租户策略引擎 (含用户自定义策略)。
+        """
+        if self._app_state is None or self._repo is None:
+            return
+        data_dir = self._repo.store.data_dir
+        enriched_today, enriched_date = self.get_enriched_today()
+        if enriched_today.is_empty() or enriched_date != cn_today():
+            logger.info("收盘调仓跳过: 收盘 enriched 未就绪 (date=%s)", enriched_date)
+            return
+        # 策略重放需要基础过滤/展示列: enriched 快照已 drop name/total_shares/
+        # float_shares, 从 instruments 维表补齐 (监控评估同源)。
         try:
-            # 仅在「交易日 + 连续竞价时段」评估监控 —— 避开集合竞价指示价、盘前/收盘后
-            # 缓冲。轮询窗口(_is_trading_hours)更宽是为盘前预热/收盘捕捉, 但告警不应
-            # 基于这些非连续竞价价格。
-            if not self._is_continuous_trading():
-                return
-            # 获取 enriched 数据 (刚算好的)
-            enriched_today, enriched_date = self.get_enriched_today()
-            # 股票快照就绪 = 非空 + 日期为当日。未就绪时仅跳过股票轮,
-            # ETF/指数轮有各自的空表+日期守卫, 不受影响 (纯指数行情/自选场景可独立评估)。
-            stock_ready = (not enriched_today.is_empty()) and (enriched_date == cn_today())
-            if not stock_ready:
-                logger.debug("股票快照未就绪(空=%s, 日期=%s), 跳过股票轮",
-                             enriched_today.is_empty(), enriched_date)
-
-            all_alerts: list[dict] = []
-            rule_events: list[dict] = []
-            engine = None
-
-            # 通用监控规则评估 (统一引擎: signal/price/market/strategy)
-            if self._app_state:
-                engine = getattr(self._app_state, "monitor_engine", None)
-                if engine and engine.rule_count > 0:
-                    # 预构建 symbol → name 映射 (enriched 已 drop name 列, 引擎触发时回填用)。
-                    # 股票 + ETF + 指数三表合并走 _monitor_name_map -> repo.get_name_map()
-                    # 的进程内 memo, 避免每轮监控对 ~7000 行维表 iter_rows 重建。
-                    try:
-                        name_map = _monitor_name_map(self._app_state.repo)
-                        if name_map:
-                            engine.set_name_map(name_map)
-                    except Exception as e:  # noqa: BLE001
-                        logger.debug("name_map 构建失败 (不影响监控): %s", e)
-                    # 股票轮: 快照未就绪时跳过 (ladder 封单也依赖股票快照日期, 一并跳过)
-                    if stock_ready:
-                        eval_df = enriched_today
-                        if engine.has_rule_type("ladder"):
-                            eval_df = self._inject_sealed_vol(enriched_today, enriched_date)
-                        if engine.has_rule_type("volume_delta"):
-                            eval_df = self._inject_volume_delta(eval_df)
-                        eval_df = self._inject_intraday_signals(eval_df, engine, "stock")
-                        rule_events = engine.evaluate(eval_df, asset_type="stock")
-                        if engine.consume_strategy_result_updates():
-                            self.notify_strategy_results_updated()
-                    if engine.has_rule_type("sector"):
-                        rule_events += engine.evaluate_sectors(
-                            enriched_today if stock_ready else pl.DataFrame(),
-                            self.get_index_quotes(),
-                        )
-                    # 异动边缘规则轮: 快照 (enriched 偏离列 + 实时叠加) 由
-                    # abnormal_moves.build_overview 统一构建, 引擎只做边缘触发判定。
-                    # 30s 限频 —— 快照历史部分 60s 缓存, 无需跟行情轮询同频重算。
-                    if engine.has_rule_type("abnormal") and self._repo is not None:
-                        _now_ts = time.time()
-                        if _now_ts - self._abnormal_last_eval >= 30.0:
-                            self._abnormal_last_eval = _now_ts
-                            try:
-                                from app.services import abnormal_moves
-                                _overview = abnormal_moves.build_overview(
-                                    self._repo, self,
-                                    min_closeness=engine.min_abnormal_closeness(),
-                                    limit=1000,
-                                )
-                                rule_events += engine.evaluate_abnormal(_overview.get("rows") or [])
-                            except Exception as e:  # noqa: BLE001
-                                logger.warning("异动监控规则评估失败 (不影响其他告警): %s", e)
-                    # 日期提醒轮: 纯日历、无行情, 已在盘中; 引擎内按天 cooldown 保证每天一次
-                    if engine.has_rule_type("date"):
-                        try:
-                            rule_events = rule_events + engine.evaluate_date_rules()
-                        except Exception as e:  # noqa: BLE001
-                            logger.warning("日期提醒评估失败 (不影响其他告警): %s", e)
-                    # ETF 规则轮: 股票快照不含 ETF, 用 ETF enriched 快照单独评估。
-                    # 独立 try —— ETF 轮任何异常都不得丢弃本轮已算出的股票告警。
-                    # refresh=False —— 不在轮询线程上触发 ETF 冷缓存的同步重算 (缓存由 ETF 实时
-                    # flush 焐热; 未焐热说明无 ETF 实时数据, 跳过本轮 ETF 评估)。
-                    # 日期守卫同指数轮: 自选/选股等页面会把磁盘上一交易日的 ETF 快照读进缓存,
-                    # ETF 实时拉取关闭 (默认) 或休市时它不会被当日数据替换, 不得当作当日评估。
-                    if engine.has_asset_rules("etf") and self._repo is not None:
-                        try:
-                            etf_enriched, etf_date = self._repo.get_enriched_latest_asset("etf", refresh=False)
-                            if not etf_enriched.is_empty() and etf_date == cn_today():
-                                etf_enriched = self._inject_intraday_signals(etf_enriched, engine, "etf")
-                                rule_events = rule_events + engine.evaluate(
-                                    etf_enriched, asset_type="etf", reset_strategy_results=False,
-                                )
-                        except Exception as e:  # noqa: BLE001
-                            logger.warning("ETF 监控评估失败 (不影响股票告警): %s", e)
-                    # 指数规则轮: 复刻 ETF 轮。快照由指数实时 flush 焐热;
-                    # refresh=False 冷缓存不同步重算; 显式日期守卫防陈旧 parquet 误告警
-                    # (与 ETF 轮同口径)。
-                    if engine.has_asset_rules("index") and self._repo is not None:
-                        try:
-                            index_enriched, index_date = self._repo.get_enriched_latest_asset("index", refresh=False)
-                            if not index_enriched.is_empty() and index_date == cn_today():
-                                index_enriched = self._inject_intraday_signals(index_enriched, engine, "index")
-                                rule_events = rule_events + engine.evaluate(
-                                    index_enriched, asset_type="index", reset_strategy_results=False,
-                                )
-                        except Exception as e:  # noqa: BLE001
-                            logger.warning("指数监控评估失败 (不影响股票/ETF 告警): %s", e)
-                    if rule_events:
-                        rule_events = self._format_extension_notifications(rule_events)
-                        # 落盘到 alerts.jsonl
-                        try:
-                            from app.services import alert_store
-                            alert_store.append_many(
-                                self._app_state.repo.store.data_dir, rule_events,
-                            )
-                        except Exception as e:  # noqa: BLE001
-                            logger.warning("告警落盘失败: %s", e)
-                        # 转为 SSE 推送格式 (兼容旧 alert schema)
-                        for ev in rule_events:
-                            alert = {
-                                "source": ev["source"],
-                                "type": ev["type"],
-                                "rule_id": ev.get("rule_id"),
-                                "strategy_id": ev.get("strategy_id") if ev["source"] == "strategy" else None,
-                                "symbol": ev["symbol"],
-                                "name": ev["name"],
-                                "message": ev["message"],
-                                "price": ev["price"],
-                                "change_pct": ev["change_pct"],
-                                "signals": ev["signals"],
-                                "severity": ev.get("severity", "info"),
-                                "conditions": ev.get("conditions") or [],
-                                "logic": ev.get("logic") or "and",
-                            }
-                            for key in (
-                                "sector_kind", "sector_key", "sector_name",
-                                "sector_source_field", "sector_value", "sector_level",
-                                "window_change_pct", "coverage_ratio", "valid_count",
-                                "total_count", "up_count", "down_count", "leader",
-                                "abnormal_window", "abnormal_value", "abnormal_threshold",
-                                "abnormal_closeness", "volume_delta", "volume_delta_span",
-                                "volume_delta_amount",
-                            ):
-                                if key in ev:
-                                    alert[key] = ev[key]
-                            all_alerts.append(alert)
-
-            # 策略页实时回显: 不写文件 (实时行情每轮更新 enriched, 写文件会被 read_cache
-            # 的 mtime 校验判过期, 反复读不到)。监控引擎本轮已算出的结果存在内存
-            # (latest_strategy_results), 由 /api/screener/cached 端点直接叠加读取。
-
-            # 广播到所有 SSE 订阅者 (背压保护在订阅者队列内做)
-            if all_alerts:
-                # 按 symbol 富化行业/概念 ext 字段, 使 toast + 触发记录统一展示板块标签。
-                self._enrich_alerts_ext(all_alerts)
-                self._broadcast_alerts(all_alerts)
-                logger.info("监控评估完成: %d 条通知", len(all_alerts))
-
-                # 系统通知 (可选通道, 由 preferences 开关控制)。
-                # cooldown 去重已在 MonitorRuleEngine 做过, 这里只负责转发。
-                self._maybe_send_system_notifications(all_alerts)
-
-            # Webhook 推送 (飞书等外部 IM, 由规则 webhook_channels 指定渠道)。
-            # 紧随系统通知, 同样静默降级不阻断主流程。
-            if rule_events:
-                self._maybe_send_webhook(rule_events, engine)
-
-            # 模拟盘钩子: 与监控评估同频 —— ① 用同一份实时快照撮合 pending 即时单;
-            # ② rule_events 喂给自动跟单规则触发自动下单。逐账户执行 (账户间规则与订单隔离)。
-            # 即时撮合仅股票 (ETF 即时单在下单时已转次日开盘); 独立 try ——
-            # 模拟盘任何异常只留痕, 不得影响监控告警链路。
-            if stock_ready and self._app_state is not None:
-                try:
-                    from app.strategy import paper as paper_trading
-                    from app.strategy import paper_auto
-                    data_dir = self._app_state.repo.store.data_dir
-                    snapshot = dict(zip(
-                        enriched_today["symbol"].to_list(),
-                        enriched_today["raw_close"].to_list(),
-                        strict=False,
-                    ))
-                    paper_events: list[dict] = []
-                    for acc_id in paper_trading.list_account_ids(data_dir):
-                        paper_events.extend(
-                            paper_trading.evaluate_intraday(data_dir, snapshot, account_id=acc_id))
-                        if rule_events:
-                            created = paper_auto.on_rule_events(data_dir, rule_events, account_id=acc_id)
-                            paper_events.extend(paper_auto.auto_order_events(created, account_id=acc_id))
-                    # 成交/自动跟单下单推送 (V3): 复用监控中心既有管道 —— SSE toast /
-                    # 语音 (前端按 source 拼文案) / 系统通知 / alert_store 留痕 /
-                    # Webhook。全部静默降级。
-                    if paper_events:
-                        self._broadcast_alerts(paper_events)
-                        try:
-                            from app.services import alert_store
-                            alert_store.append_many(data_dir, paper_events)
-                        except Exception as e:  # noqa: BLE001
-                            logger.warning("模拟盘成交留痕失败: %s", e)
-                        self._maybe_send_system_notifications(paper_events)
-                        self._maybe_send_paper_webhook(paper_events)
-                except Exception as e:
-                    logger.warning("模拟盘钩子失败 (不影响监控): %s", e)
-
+            inst = self._repo.get_instruments()
+            if not inst.is_empty() and "symbol" in inst.columns:
+                keep = [c for c in ("symbol", "name", "total_shares", "float_shares") if c in inst.columns]
+                inst2 = inst.select(keep).unique(subset=["symbol"])
+                enriched_today = enriched_today.join(inst2, on="symbol", how="left")
         except Exception as e:  # noqa: BLE001
-            logger.warning("监控评估失败: %s", e)
+            logger.debug("调仓输入 instruments 补齐失败 (策略可能缺列): %s", e)
+        from app.services import tenant as tenant_service
+        from app.strategy import paper as paper_trading
+        from app.strategy import paper_auto
+        from app.strategy import paper_rebalance
+        from app.services.strategy_engines import _build_engine
+
+        for uid in self._tenant_uids(data_dir):
+            if uid is None:
+                continue
+            tenant_service.set_current_user(uid)
+            engine = None
+            try:
+                pool = getattr(self._app_state, "tenant_strategy_engines", None)
+                if pool is not None:
+                    engine = pool.get(uid)
+                    if engine is None:
+                        engine = _build_engine(self._app_state, data_dir, uid)
+                        pool[uid] = engine
+                if engine is None:
+                    continue
+                paper_events: list[dict] = []
+                for acc_id in paper_trading.list_account_ids(data_dir):
+                    try:
+                        created = paper_rebalance.run_rebalance(
+                            data_dir, uid, acc_id, enriched_today, lambda e=engine: e,
+                        )
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning("账户 %s 收盘调仓失败: %s", acc_id, e)
+                        continue
+                    if created:
+                        paper_events.extend(paper_auto.auto_order_events(created, account_id=acc_id))
+                if paper_events:
+                    self._broadcast_alerts(paper_events)
+                    try:
+                        from app.services import alert_store
+                        alert_store.append_many(data_dir, paper_events)
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning("收盘调仓留痕失败: %s", e)
+                    self._maybe_send_system_notifications(paper_events)
+                    self._maybe_send_paper_webhook(paper_events)
+            finally:
+                tenant_service.set_current_user(None)
+
+    def _evaluate_monitors(self, daily_df: pl.DataFrame, quote_extra: pl.DataFrame | None) -> None:
+        """行情更新后评估统一监控规则引擎,并刷新策略结果缓存。
+
+        多租户: 监控规则 / 模拟盘账户 / 告警均按用户隔离 (users/{uid}/...)。
+        本方法运行于后台行情线程, 无请求级租户上下文 —— 按用户循环注入
+        租户上下文, 逐用户: 加载规则 → 评估 → 落盘/广播 → 模拟盘撮合+自动跟单。
+        """
+        # 仅在「交易日 + 连续竞价时段」评估监控 —— 避开集合竞价指示价、盘前/收盘后
+        # 缓冲。轮询窗口(_is_trading_hours)更宽是为盘前预热/收盘捕捉, 但告警不应
+        # 基于这些非连续竞价价格。
+        if not self._is_continuous_trading():
+            return
+        app_state = self._app_state
+        if app_state is None:
+            return
+        data_dir = app_state.repo.store.data_dir
+        from app.services import tenant as tenant_service
+        try:
+            enriched_today, enriched_date = self.get_enriched_today()
+        except Exception as e:  # noqa: BLE001
+            logger.warning("监控评估取数失败: %s", e)
+            return
+        # 股票快照就绪 = 非空 + 日期为当日。未就绪时仅跳过股票轮,
+        # ETF/指数轮有各自的空表+日期守卫, 不受影响 (纯指数行情/自选场景可独立评估)。
+        stock_ready = (not enriched_today.is_empty()) and (enriched_date == cn_today())
+        if not stock_ready:
+            logger.debug("股票快照未就绪(空=%s, 日期=%s), 跳过股票轮",
+                         enriched_today.is_empty(), enriched_date)
+        for uid in self._tenant_uids(data_dir):
+            tenant_service.set_current_user(uid)
+            try:
+                self._evaluate_user_round(enriched_today, stock_ready, enriched_date, data_dir, uid)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("监控评估失败 (uid=%s): %s", uid, e)
+        # 后台线程回归全局态 (避免影响其他全局路径)
+        tenant_service.set_current_user(None)
+
+    @staticmethod
+    def _tenant_uids(data_dir: Path) -> list[int | None]:
+        """后台线程需处理的数据视角: 全局 (None) + 全部租户用户 (数字 uid)。"""
+        from pathlib import Path as _Path
+        uids: list[int | None] = [None]
+        users_dir = _Path(data_dir) / "user_data" / "users"
+        if users_dir.is_dir():
+            for p in sorted(users_dir.iterdir()):
+                if p.is_dir() and p.name.isdigit():
+                    uids.append(int(p.name))
+        return uids
+
+    def _evaluate_user_round(
+        self,
+        enriched_today: pl.DataFrame,
+        stock_ready: bool,
+        enriched_date: date | None,
+        data_dir: Path,
+        uid: int | None,
+    ) -> None:
+        """单个用户的监控评估 + 模拟盘钩子 (租户上下文已注入)。
+
+        评估该用户监控规则 (含策略监控 → 策略信号事件), 落盘该用户
+        alerts.jsonl, 并对该用户全部模拟盘账户做即时撮合与自动跟单。
+        """
+        from app.strategy import monitor_rules as mr_store
+        all_alerts: list[dict] = []
+        rule_events: list[dict] = []
+        engine = None
+
+        # 通用监控规则评估 (统一引擎: signal/price/market/strategy)
+        if self._app_state:
+            engine = getattr(self._app_state, "monitor_engine", None)
+            if engine:
+                # 策略评估用引擎随租户切换: 用户自定义策略 (如 AI 生成的 Python 策略)
+                # 只在用户专属引擎中存在; 全局引擎只含内置+全局自定义策略, 用户策略
+                # 会被静默跳过 (monitor 对 get(sid)=None 的策略不发事件)。全局轮
+                # (uid=None) 显式还原全局引擎, 避免跨租户串用。
+                if uid is not None:
+                    pool = getattr(self._app_state, "tenant_strategy_engines", None)
+                    uid_engine = pool.get(uid) if pool else None
+                    if uid_engine is None and pool is not None:
+                        from app.services.strategy_engines import _build_engine
+                        uid_engine = _build_engine(self._app_state, data_dir, uid)
+                        pool[uid] = uid_engine
+                    if uid_engine is not None:
+                        engine.set_strategy_engine(uid_engine)
+                else:
+                    global_engine = getattr(self._app_state, "strategy_engine", None)
+                    if global_engine is not None:
+                        engine.set_strategy_engine(global_engine)
+                # 引擎内存规则 = 当前用户的规则集 (启动默认全局; 监控页保存后
+                # 同步的是该用户规则)。后台线程无请求上下文, 每轮按用户刷新,
+                # 保证重启后/多用户下事件归属正确。
+                engine.set_rules(mr_store.load_all(data_dir))
+            if engine and engine.rule_count > 0:
+                # 预构建 symbol → name 映射 (enriched 已 drop name 列, 引擎触发时回填用)。
+                # 股票 + ETF + 指数三表合并走 _monitor_name_map -> repo.get_name_map()
+                # 的进程内 memo, 避免每轮监控对 ~7000 行维表 iter_rows 重建。
+                try:
+                    name_map = _monitor_name_map(self._app_state.repo)
+                    if name_map:
+                        engine.set_name_map(name_map)
+                except Exception as e:  # noqa: BLE001
+                    logger.debug("name_map 构建失败 (不影响监控): %s", e)
+                # 股票轮: 快照未就绪时跳过 (ladder 封单也依赖股票快照日期, 一并跳过)
+                if stock_ready:
+                    eval_df = enriched_today
+                    if engine.has_rule_type("ladder"):
+                        eval_df = self._inject_sealed_vol(enriched_today, enriched_date)
+                    if engine.has_rule_type("volume_delta"):
+                        eval_df = self._inject_volume_delta(eval_df)
+                    eval_df = self._inject_intraday_signals(eval_df, engine, "stock")
+                    rule_events = engine.evaluate(eval_df, asset_type="stock")
+                    if engine.consume_strategy_result_updates():
+                        self.notify_strategy_results_updated()
+                if engine.has_rule_type("sector"):
+                    rule_events += engine.evaluate_sectors(
+                        enriched_today if stock_ready else pl.DataFrame(),
+                        self.get_index_quotes(),
+                    )
+                # 异动边缘规则轮: 快照 (enriched 偏离列 + 实时叠加) 由
+                # abnormal_moves.build_overview 统一构建, 引擎只做边缘触发判定。
+                # 30s 限频 (按用户独立计时) —— 快照历史部分 60s 缓存, 无需跟行情轮询同频重算。
+                if engine.has_rule_type("abnormal") and self._repo is not None:
+                    _now_ts = time.time()
+                    if _now_ts - self._abnormal_last_eval.get(uid, 0.0) >= 30.0:
+                        self._abnormal_last_eval[uid] = _now_ts
+                        try:
+                            from app.services import abnormal_moves
+                            _overview = abnormal_moves.build_overview(
+                                self._repo, self,
+                                min_closeness=engine.min_abnormal_closeness(),
+                                limit=1000,
+                            )
+                            rule_events += engine.evaluate_abnormal(_overview.get("rows") or [])
+                        except Exception as e:  # noqa: BLE001
+                            logger.warning("异动监控规则评估失败 (不影响其他告警): %s", e)
+                # 日期提醒轮: 纯日历、无行情, 已在盘中; 引擎内按天 cooldown 保证每天一次
+                if engine.has_rule_type("date"):
+                    try:
+                        rule_events = rule_events + engine.evaluate_date_rules()
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning("日期提醒评估失败 (不影响其他告警): %s", e)
+                # ETF 规则轮: 股票快照不含 ETF, 用 ETF enriched 快照单独评估。
+                # 独立 try —— ETF 轮任何异常都不得丢弃本轮已算出的股票告警。
+                # refresh=False —— 不在轮询线程上触发 ETF 冷缓存的同步重算 (缓存由 ETF 实时
+                # flush 焐热; 未焐热说明无 ETF 实时数据, 跳过本轮 ETF 评估)。
+                # 日期守卫同指数轮: 自选/选股等页面会把磁盘上一交易日的 ETF 快照读进缓存,
+                # ETF 实时拉取关闭 (默认) 或休市时它不会被当日数据替换, 不得当作当日评估。
+                if engine.has_asset_rules("etf") and self._repo is not None:
+                    try:
+                        etf_enriched, etf_date = self._repo.get_enriched_latest_asset("etf", refresh=False)
+                        if not etf_enriched.is_empty() and etf_date == cn_today():
+                            etf_enriched = self._inject_intraday_signals(etf_enriched, engine, "etf")
+                            rule_events = rule_events + engine.evaluate(
+                                etf_enriched, asset_type="etf", reset_strategy_results=False,
+                            )
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning("ETF 监控评估失败 (不影响股票告警): %s", e)
+                # 指数规则轮: 复刻 ETF 轮。快照由指数实时 flush 焐热;
+                # refresh=False 冷缓存不同步重算; 显式日期守卫防陈旧 parquet 误告警
+                # (与 ETF 轮同口径)。
+                if engine.has_asset_rules("index") and self._repo is not None:
+                    try:
+                        index_enriched, index_date = self._repo.get_enriched_latest_asset("index", refresh=False)
+                        if not index_enriched.is_empty() and index_date == cn_today():
+                            index_enriched = self._inject_intraday_signals(index_enriched, engine, "index")
+                            rule_events = rule_events + engine.evaluate(
+                                index_enriched, asset_type="index", reset_strategy_results=False,
+                            )
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning("指数监控评估失败 (不影响股票/ETF 告警): %s", e)
+                if rule_events:
+                    rule_events = self._format_extension_notifications(rule_events)
+                    # 落盘到该用户 alerts.jsonl (租户上下文已注入)
+                    try:
+                        from app.services import alert_store
+                        alert_store.append_many(data_dir, rule_events)
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning("告警落盘失败: %s", e)
+                    # 转为 SSE 推送格式 (兼容旧 alert schema)
+                    for ev in rule_events:
+                        alert = {
+                            "source": ev["source"],
+                            "type": ev["type"],
+                            "rule_id": ev.get("rule_id"),
+                            "strategy_id": ev.get("strategy_id") if ev["source"] == "strategy" else None,
+                            "symbol": ev["symbol"],
+                            "name": ev["name"],
+                            "message": ev["message"],
+                            "price": ev["price"],
+                            "change_pct": ev["change_pct"],
+                            "signals": ev["signals"],
+                            "severity": ev.get("severity", "info"),
+                            "conditions": ev.get("conditions") or [],
+                            "logic": ev.get("logic") or "and",
+                            "uid": uid,
+                        }
+                        for key in (
+                            "sector_kind", "sector_key", "sector_name",
+                            "sector_source_field", "sector_value", "sector_level",
+                            "window_change_pct", "coverage_ratio", "valid_count",
+                            "total_count", "up_count", "down_count", "leader",
+                            "abnormal_window", "abnormal_value", "abnormal_threshold",
+                            "abnormal_closeness", "volume_delta", "volume_delta_span",
+                            "volume_delta_amount",
+                        ):
+                            if key in ev:
+                                alert[key] = ev[key]
+                        all_alerts.append(alert)
+
+        # 策略页实时回显: 不写文件 (实时行情每轮更新 enriched, 写文件会被 read_cache
+        # 的 mtime 校验判过期, 反复读不到)。监控引擎本轮已算出的结果存在内存
+        # (latest_strategy_results), 由 /api/screener/cached 端点直接叠加读取。
+
+        # 广播到所有 SSE 订阅者 (背压保护在订阅者队列内做)
+        if all_alerts:
+            # 按 symbol 富化行业/概念 ext 字段, 使 toast + 触发记录统一展示板块标签。
+            self._enrich_alerts_ext(all_alerts)
+            self._broadcast_alerts(all_alerts)
+            logger.info("监控评估完成 (uid=%s): %d 条通知", uid, len(all_alerts))
+
+            # 系统通知 (可选通道, 由 preferences 开关控制)。
+            # cooldown 去重已在 MonitorRuleEngine 做过, 这里只负责转发。
+            self._maybe_send_system_notifications(all_alerts)
+
+        # Webhook 推送 (飞书等外部 IM, 由规则 webhook_channels 指定渠道)。
+        # 紧随系统通知, 同样静默降级不阻断主流程。
+        if rule_events:
+            self._maybe_send_webhook(rule_events, engine)
+
+        # 模拟盘钩子: 与监控评估同频 —— ① 用同一份实时快照撮合 pending 即时单;
+        # ② rule_events 喂给自动跟单规则触发自动下单。逐账户执行 (账户间规则与订单隔离)。
+        # 即时撮合仅股票 (ETF 即时单在下单时已转次日开盘); 独立 try ——
+        # 模拟盘任何异常只留痕, 不得影响监控告警链路。
+        if stock_ready and self._app_state is not None:
+            try:
+                from app.strategy import paper as paper_trading
+                from app.strategy import paper_auto
+                snapshot = dict(zip(
+                    enriched_today["symbol"].to_list(),
+                    enriched_today["raw_close"].to_list(),
+                    strict=False,
+                ))
+                paper_events: list[dict] = []
+                for acc_id in paper_trading.list_account_ids(data_dir):
+                    paper_events.extend(
+                        paper_trading.evaluate_intraday(data_dir, snapshot, account_id=acc_id))
+                    if rule_events:
+                        created = paper_auto.on_rule_events(data_dir, rule_events, account_id=acc_id)
+                        paper_events.extend(paper_auto.auto_order_events(created, account_id=acc_id))
+                # 成交/自动跟单下单推送 (V3): 复用监控中心既有管道 —— SSE toast /
+                # 语音 (前端按 source 拼文案) / 系统通知 / alert_store 留痕 /
+                # Webhook。全部静默降级。
+                if paper_events:
+                    self._broadcast_alerts(paper_events)
+                    try:
+                        from app.services import alert_store
+                        alert_store.append_many(data_dir, paper_events)
+                    except Exception as e:  # noqa: BLE001
+                        logger.warning("模拟盘成交留痕失败: %s", e)
+                    self._maybe_send_system_notifications(paper_events)
+                    self._maybe_send_paper_webhook(paper_events)
+            except Exception as e:
+                logger.warning("模拟盘钩子失败 (不影响监控): %s", e)
 
     def _format_extension_notifications(self, events: list[dict]) -> list[dict]:
         """Apply optional copy formatters after evaluation and before every output channel."""

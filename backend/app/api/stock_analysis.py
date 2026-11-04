@@ -160,6 +160,10 @@ async def analyze_stock(request: Request, req: AnalyzeRequest):
     组合 K 线(技术指标)+ 财务表 + 关键价位 → 客观技术分析提示词 →
     流式调用 LLM → 逐 chunk 以 NDJSON 推给前端(每行一个 JSON)。
     """
+    # P1-4: AI 生成消耗 ai_daily 配额(未登录/管理员不限), 超限 429 在流启动前返回
+    from app.api.quota import require_quota
+    require_quota(request, "ai_daily")
+
     if not req.symbol:
         raise HTTPException(400, "symbol 不能为空")
 

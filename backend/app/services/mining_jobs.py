@@ -191,6 +191,29 @@ class MiningRunStore:
             manifest = self._required_manifest(safe_run_id)
             return self._transition_locked(manifest, status, error=error)
 
+    def patch_request(self, run_id: str, patch: Mapping[str, Any]) -> dict[str, Any]:
+        """Merge fields into a run's persisted request, atomically replacing the manifest.
+
+        供 worker 在执行中回写 auto 任务的筛选结果 (auto_screening) 与筛选后因子池
+        (factor_names): 前端轮询 GET /runs/{id} 即可读到最新 request, 无需改前端。
+        """
+        if not isinstance(patch, Mapping):
+            raise MiningRunValidationError("request patch must be a mapping")
+        safe_run_id = self._validate_run_id(run_id)
+        clean_patch = cast(dict[str, Any], _canonicalize_json_value(dict(patch)))
+        with _STORE_LOCK:
+            manifest = self._required_manifest(safe_run_id)
+            raw_request = manifest.get("request")
+            if not isinstance(raw_request, dict):
+                raise MiningRunStoreError(f"run {safe_run_id} has no dict request to patch")
+            raw_request.update(clean_patch)
+            manifest["request"] = raw_request
+            manifest["updated_at"] = manifest.get("updated_at") or manifest.get("created_at")
+            _atomic_write_json(self._run_dir(safe_run_id) / "manifest.json", manifest)
+            return self._read_manifest_path(
+                self._run_dir(safe_run_id) / "manifest.json", safe_run_id
+            ) or manifest
+
     def write_summary(self, run_id: str, summary: Mapping[str, Any]) -> dict[str, Any]:
         """Atomically replace a run's scalar or compact aggregate summary."""
         if not isinstance(summary, Mapping):

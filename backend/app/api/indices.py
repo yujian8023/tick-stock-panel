@@ -1,4 +1,4 @@
-"""指数 API (核心四只固定清单, 浏览/搜索全量指数已下线; 仅保留详情读数与同步)。"""
+"""指数 API (核心四只固定清单 + 特色指数, 全指数搜索/浏览)。"""
 from __future__ import annotations
 
 import logging
@@ -8,8 +8,9 @@ from datetime import date, datetime, timedelta
 from typing import Optional
 
 import polars as pl
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from app.api.admin_users import require_admin
 from app.indicators.pipeline import compute_enriched
 from app.market_time import cn_today
 from app.services import index_sync, kline_sync, preferences, trading_day
@@ -35,6 +36,28 @@ def _index_info(repo, symbol: str) -> dict:
         return {}
     return hit.to_dicts()[0]
 
+
+@router.get("/list")
+def list_indexes(
+    request: Request,
+    q: str = Query("", max_length=32, description="按代码/名称模糊搜索, 留空返回前 N 条"),
+    limit: int = Query(60, ge=1, le=200),
+):
+    """全指数浏览/搜索: instruments_index 中按 symbol/name 模糊匹配, 登录用户只读可用。"""
+    repo = request.app.state.repo
+    df = repo.get_index_instruments()
+    if df.is_empty() or "symbol" not in df.columns:
+        return {"rows": [], "count": 0, "total": 0}
+    q = q.strip().upper()
+    if q:
+        hit = df.filter(
+            pl.col("symbol").str.to_uppercase().str.contains(q)
+            | pl.col("name").str.contains(q)
+        )
+    else:
+        hit = df
+    rows = hit.head(limit).select(["symbol", "name"]).to_dicts()
+    return {"rows": rows, "count": len(rows), "total": df.height}
 
 
 @router.get("/daily")
@@ -129,7 +152,7 @@ def get_index_minute(
 
 
 @router.post("/sync_instruments")
-def sync_index_instruments(request: Request):
+def sync_index_instruments(request: Request, _: dict = Depends(require_admin)):
     """同步 CN_Index 指数标的列表。"""
     repo = request.app.state.repo
     count = index_sync.sync_index_instruments(repo)
@@ -139,6 +162,7 @@ def sync_index_instruments(request: Request):
 @router.post("/sync_daily")
 def sync_index_daily(
     request: Request,
+    _: dict = Depends(require_admin),
     days: int = Query(365, ge=30, le=5000),
 ):
     """同步指数日K到独立 parquet。"""

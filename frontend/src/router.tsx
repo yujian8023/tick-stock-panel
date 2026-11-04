@@ -1,7 +1,9 @@
 import { lazy, Suspense } from 'react'
-import { createBrowserRouter, Navigate, useSearchParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { createBrowserRouter, Navigate, isRouteErrorResponse, useRouteError, useSearchParams } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { useSettings } from './lib/useSharedQueries'
+import { api } from './lib/api'
 import { Logo } from './components/Logo'
 import { ExtensionBoundary } from './extensions/ExtensionBoundary'
 import {
@@ -36,6 +38,7 @@ const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.S
 const Regime = lazy(() => import('./pages/Regime').then(m => ({ default: m.Regime })))
 const AbnormalMoves = lazy(() => import('./pages/AbnormalMoves').then(m => ({ default: m.AbnormalMoves })))
 const Dev = lazy(() => import('./pages/Dev').then(m => ({ default: m.Dev })))
+const AdminUsers = lazy(() => import('./pages/AdminUsers').then(m => ({ default: m.AdminUsers })))
 // Onboarding 只在首次使用时进入, Auth 只在登录页用到 — 均改按需加载
 const Onboarding = lazy(() => import('./pages/Onboarding').then(m => ({ default: m.Onboarding })))
 const Auth = lazy(() => import('./pages/Auth').then(m => ({ default: m.Auth })))
@@ -44,6 +47,7 @@ const CORE_ROUTE_PATHS = new Set([
   '/',
   '/onboarding',
   '/login',
+  '/register',
   '/overview',
   '/analysis',
   '/analysis/:menuId',
@@ -66,6 +70,7 @@ const CORE_ROUTE_PATHS = new Set([
   '/branding',
   '/settings',
   '/dev',
+  '/admin/users',
   '/settings/keys',
   '/settings/ai',
   '/settings/queries',
@@ -85,16 +90,23 @@ function MiningRedirect() {
   return <Navigate to={`/factors?tab=mining${search ? `&${search}` : ''}`} replace />
 }
 
-// 首次使用守卫 —— 未完成向导则重定向到 /onboarding
+// 首次使用守卫 —— 仅对「管理员」生效: 未完成向导则重定向到 /onboarding。
+// 向导内容是配置数据源/API Key, 属于管理员初始化环境; 普通用户(免费/专业)
+// 首次登录直接进入看板, 不经过向导。
 // 只挂在根路由上;/onboarding 本身不被守卫,避免循环重定向。
-// settings 由 Layout 预取,守卫判定不产生额外请求。
 function OnboardingGuard({ children }: { children: React.ReactNode }) {
   const settings = useSettings()
+  const me = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
 
   // 仅首次加载(本地无缓存)时显示占位。
   // 后台重取 (isFetching) 时本地已有上一份缓存可用, 直接放行, 避免切页时整屏 logo 闪烁。
   // 防误重定向已由 Onboarding/AI 等处 invalidate 前的 setQueryData 同步缓存兜底。
-  if (settings.isLoading) {
+  if (settings.isLoading && !settings.data) {
     return (
       <div className="min-h-full bg-base grid place-items-center">
         <div className="flex flex-col items-center gap-3 text-muted">
@@ -105,12 +117,38 @@ function OnboardingGuard({ children }: { children: React.ReactNode }) {
     )
   }
 
-  // 查询出错或字段缺失时不拦截 —— 宁可放行,也不把用户卡在空白页
-  if (settings.data && settings.data.onboarding_completed === false) {
+  // 非管理员: 一律直接放行进看板, 不展示数据源配置向导
+  if (me.data && me.data.role !== 'admin') return <>{children}</>
+
+  // 管理员且未完成首次配置: 进向导
+  if (me.data && me.data.role === 'admin' && settings.data && settings.data.onboarding_completed === false) {
     return <Navigate to="/onboarding" replace />
   }
 
   return <>{children}</>
+}
+
+// /onboarding 访问守卫: 只有管理员可进入, 普通用户访问直接回看板
+function OnboardingRouteGuard() {
+  const me = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
+  if (!me.data) {
+    return (
+      <div className="min-h-full bg-base grid place-items-center">
+        <Logo size={28} className="text-foreground" />
+      </div>
+    )
+  }
+  if (me.data.role !== 'admin') return <Navigate to="/" replace />
+  return (
+    <Suspense fallback={<RouteFallback />}>
+      <Onboarding />
+    </Suspense>
+  )
 }
 
 // 按需路由的加载占位 (与 OnboardingGuard 的加载态同风格)
@@ -122,17 +160,54 @@ function RouteFallback() {
   )
 }
 
+// 全局路由错误页 —— 覆盖 lazy chunk 加载失败(部署换版后旧 chunk 404)、
+// 渲染异常等场景; 对普通用户给出可执行的恢复指引, 而不是白屏/默认报错。
+function RouteErrorPage() {
+  const error = useRouteError()
+  const staleBuild = error instanceof Error
+    && /dynamically imported module|Failed to fetch/i.test(error.message ?? '')
+  return (
+    <div className="min-h-full bg-base grid place-items-center px-4">
+      <div className="max-w-md w-full rounded-card border border-border bg-card p-8 text-center">
+        <Logo size={32} className="mx-auto text-foreground mb-4" />
+        <h2 className="text-base font-semibold text-foreground mb-2">
+          {staleBuild ? '应用已更新，请刷新页面' : '页面加载失败'}
+        </h2>
+        <p className="text-xs text-muted leading-relaxed mb-6">
+          {staleBuild
+            ? '检测到本地缓存了旧版本资源，刷新一次即可正常使用。'
+            : isRouteErrorResponse(error)
+              ? `请求出错（${error.status}），请稍后重试。`
+              : '发生了意外错误，请刷新页面重试。'}
+        </p>
+        <div className="flex items-center justify-center gap-2">
+          <button
+            onClick={() => window.location.reload()}
+            className="rounded-btn bg-accent px-4 py-2 text-xs font-medium text-white hover:bg-accent/90"
+          >
+            刷新页面
+          </button>
+          <button
+            onClick={() => { window.location.href = '/' }}
+            className="rounded-btn border border-border px-4 py-2 text-xs font-medium text-foreground hover:bg-elevated"
+          >
+            返回首页
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export const router = createBrowserRouter([
   {
     path: '/onboarding',
-    element: (
-      <Suspense fallback={<RouteFallback />}>
-        <Onboarding />
-      </Suspense>
-    ),
+    errorElement: <RouteErrorPage />,
+    element: <OnboardingRouteGuard />,
   },
   {
     path: '/login',
+    errorElement: <RouteErrorPage />,
     element: (
       <Suspense fallback={<RouteFallback />}>
         <Auth />
@@ -140,7 +215,17 @@ export const router = createBrowserRouter([
     ),
   },
   {
+    path: '/register',
+    errorElement: <RouteErrorPage />,
+    element: (
+      <Suspense fallback={<RouteFallback />}>
+        <Auth initialMode="register" />
+      </Suspense>
+    ),
+  },
+  {
     path: '/',
+    errorElement: <RouteErrorPage />,
     element: (
       <OnboardingGuard>
         <Layout />
@@ -172,6 +257,8 @@ export const router = createBrowserRouter([
       { path: 'abnormal', element: <AbnormalMoves /> },
       { path: 'branding', element: <Branding /> },
       { path: 'settings', element: <Settings /> },
+      // 管理员用户管理（页面内做角色守卫, 后端 /api/admin/* 二次校验）
+      { path: 'admin/users', element: <AdminUsers /> },
       // 隐藏路由：开发者工具（不暴露在菜单，仅供调试）
       { path: 'dev', element: <Dev /> },
       // 旧路由兼容重定向

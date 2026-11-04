@@ -226,7 +226,7 @@ class StrategyMonitorService:
             price = row.get("close")
             pct = row.get("change_pct")
             hit_sigs = [orig for orig, col in resolved if row.get(col)]
-            results.append((sym, name, price, pct, hit_sigs))
+            results.append((sym, name, price, pct, hit_sigs, None))
         return results
 
 # ================================================================
@@ -1100,8 +1100,8 @@ class MonitorRuleEngine:
             return self._evaluate_volume_delta(scoped, rule, now)
         else:
             # signal / price / market: 通用条件匹配
-            for sym, name, price, pct, hit_sigs in self._match_conditions(scoped, rule):
-                hit_rows.append((rtype, sym, name, price, pct, hit_sigs))
+            for sym, name, price, pct, hit_sigs, _sym_list in self._match_conditions(scoped, rule):
+                hit_rows.append((rtype, sym, name, price, pct, hit_sigs, None))
 
         if not hit_rows:
             return []
@@ -1112,7 +1112,7 @@ class MonitorRuleEngine:
         source = rtype
 
         events: list[dict] = []
-        for ev_type, sym, name, price, pct, hit_sigs in hit_rows:
+        for ev_type, sym, name, price, pct, hit_sigs, sym_list in hit_rows:
             # cooldown 键包含事件类型, 同股不同策略事件互不压制。
             is_batch = sym == "_batch"
             key_symbol = f"_{ev_type}_batch" if is_batch else sym
@@ -1149,6 +1149,8 @@ class MonitorRuleEngine:
                 "change_pct": pct,
                 "signals": hit_sigs,
                 "severity": severity,
+                # 批量事件携带入选 symbol 列表 (供模拟盘自动跟单逐股下单)
+                "symbols": sym_list if is_batch else None,
                 # 触发条件快照 (signal/price/market 类型): 用于触发记录展示
                 # 「命中了什么条件」。strategy 类型靠策略选股池 diff, 不写条件。
                 "conditions": list(rule.get("conditions", [])) if rtype != "strategy" else [],
@@ -1364,15 +1366,27 @@ class MonitorRuleEngine:
                 hit for hit in entry_signal_hits
                 if str(hit.get("symbol", "")) in eligible_symbols
             ]
+        # 首次评估行为: 默认只建基线 (prev_pool/previous 为 None 时不触发, 防
+        # 全量误报); first_run_trigger=True (模拟盘 arena 跟单联动规则) 时首次
+        # 也把当前池/信号全部当作触发, 保证创建后首个交易日即开跑。
+        first_run = bool(rule.get("first_run_trigger"))
         changes: dict[str, set[str]] = {
             "buy_signal": self._new_strategy_signals(
                 pool_key, "buy_signal", result.as_of, entry_signal_hits,
+                first_run_trigger=first_run,
             ),
             "sell_signal": self._new_strategy_signals(
                 pool_key, "sell_signal", result.as_of, result.exit_signal_hits,
+                first_run_trigger=first_run,
             ),
-            "pool_entry": set() if prev_pool is None else current_pool - prev_pool,
-            "pool_exit": set() if prev_pool is None else prev_pool - current_pool,
+            "pool_entry": (
+                current_pool if first_run and prev_pool is None
+                else (current_pool - prev_pool) if prev_pool is not None else set()
+            ),
+            "pool_exit": (
+                set() if prev_pool is None
+                else prev_pool - current_pool
+            ),
         }
 
         results: list[tuple[str, str, Any, Any, Any, list[str]]] = []
@@ -1410,7 +1424,7 @@ class MonitorRuleEngine:
                     for symbol in symbol_list
                     for signal in signal_map.get(event_type, {}).get(symbol, [])
                 })
-                results.append((event_type, "_batch", message, None, None, hit_signals))
+                results.append((event_type, "_batch", message, None, None, hit_signals, symbol_list))
                 continue
             for symbol in symbol_list:
                 row = row_map.get(symbol, {})
@@ -1422,6 +1436,7 @@ class MonitorRuleEngine:
                     row.get("close"),
                     row.get("change_pct"),
                     signal_map.get(event_type, {}).get(symbol, []),
+                    None,
                 ))
 
         return results
@@ -1432,6 +1447,8 @@ class MonitorRuleEngine:
         event_type: str,
         as_of: Any,
         hits: list[dict],
+        *,
+        first_run_trigger: bool = False,
     ) -> set[str]:
         rule_id, strategy_id, asset_type = pool_key
         state_key = (rule_id, strategy_id, asset_type, event_type)
@@ -1443,7 +1460,8 @@ class MonitorRuleEngine:
         if previous is None:
             for symbol in current:
                 self._strategy_signal_seen[(*state_key, symbol)] = date_key
-            return set()
+            # 首次评估: 默认只建基线不触发 (防全量误报); 跟单联动规则首次也触发。
+            return current if first_run_trigger else set()
 
         previous_date, previous_symbols = previous
         candidates = current if previous_date != date_key else current - previous_symbols
@@ -1477,7 +1495,7 @@ class MonitorRuleEngine:
                 c["field"] for c in conditions
                 if c.get("op") == "truth" and row.get(c["field"])
             ]
-            results.append((sym, name, price, pct, hit_sigs))
+            results.append((sym, name, price, pct, hit_sigs, None))
         return results
 
     @staticmethod

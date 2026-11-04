@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Loader2, Lock, RefreshCw } from 'lucide-react'
+import { Activity, Loader2, Lock, RefreshCw, Search } from 'lucide-react'
 import { api, type IndexInstrument, type KlineRow, type MinuteKlineRow } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { useCapabilities } from '@/lib/useSharedQueries'
@@ -61,6 +61,30 @@ const PINNED_INDEXES = [
   { symbol: '000680.SH', name: '科创综指' },
 ]
 
+// 精选 20 只特色指数 (宽基/风格/行业代表, 全部在 instruments_index 中真实存在)
+const SPOTLIGHT_INDEXES = [
+  { symbol: '000300.SH', name: '沪深300' },
+  { symbol: '000905.SH', name: '中证500' },
+  { symbol: '000852.SH', name: '中证1000' },
+  { symbol: '932000.SH', name: '中证2000' },
+  { symbol: '000016.SH', name: '上证50' },
+  { symbol: '000688.SH', name: '科创50' },
+  { symbol: '000698.SH', name: '科创100' },
+  { symbol: '399673.SZ', name: '创业板50' },
+  { symbol: '399303.SZ', name: '国证2000' },
+  { symbol: '000510.SH', name: '中证A500' },
+  { symbol: '899050.BJ', name: '北证50' },
+  { symbol: '000906.SH', name: '中证800' },
+  { symbol: '399330.SZ', name: '深证100' },
+  { symbol: '000985.SH', name: '中证全指' },
+  { symbol: '399310.SZ', name: '国证A50' },
+  { symbol: '000922.SH', name: '中证红利' },
+  { symbol: '000058.SH', name: '全指价值' },
+  { symbol: '000057.SH', name: '全指成长' },
+  { symbol: '399997.SZ', name: '中证白酒' },
+  { symbol: '399975.SZ', name: '证券公司' },
+]
+
 export function Indices() {
   const qc = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -74,10 +98,11 @@ export function Indices() {
   const caps = useCapabilities()
   const hasMinuteCap = !!caps.data?.capabilities?.['kline.minute.batch']
 
-  // 指数标的固定核心四只 (产品契约, 不再提供全指数搜索/浏览)
-  const topRows: IndexInstrument[] = PINNED_INDEXES.map(p => ({
-    symbol: p.symbol, name: p.name, asset_type: 'index' as const,
-  }))
+  // 核心 + 特色共 24 只, 全指数用搜索框浏览 (instruments_index 共 599 只)
+  const topRows: IndexInstrument[] = [
+    ...PINNED_INDEXES.map(p => ({ symbol: p.symbol, name: p.name, asset_type: 'index' as const, group: 'core' as const })),
+    ...SPOTLIGHT_INDEXES.map(p => ({ symbol: p.symbol, name: p.name, asset_type: 'index' as const, group: 'spotlight' as const })),
+  ]
 
   const selectedSymbol = selected || topRows[0]?.symbol || ''
 
@@ -87,7 +112,30 @@ export function Indices() {
 
   const selectIndex = (symbol: string) => {
     setSelected(symbol)
-    setSearchParams({ symbol })
+    setSearchParams(symbol ? { symbol } : {})
+  }
+
+  // ── 全指数搜索 (instruments_index 599 只, 300ms 防抖) ──
+  const [searchQ, setSearchQ] = useState('')
+  const [searchResults, setSearchResults] = useState<{ symbol: string; name: string }[] | null>(null)
+  const [searching, setSearching] = useState(false)
+  useEffect(() => {
+    const q = searchQ.trim()
+    if (!q) { setSearchResults(null); setSearching(false); return }
+    setSearching(true)
+    const t = setTimeout(async () => {
+      try {
+        const r = await api.indexList(q)
+        setSearchResults(r.rows)
+      } catch { setSearchResults([]) }
+      setSearching(false)
+    }, 300)
+    return () => clearTimeout(t)
+  }, [searchQ])
+  const pickSearch = (symbol: string) => {
+    setSearchQ('')
+    setSearchResults(null)
+    selectIndex(symbol)
   }
 
   const quotes = useQuery({
@@ -108,6 +156,13 @@ export function Indices() {
     queryFn: () => api.indexMinute(selectedSymbol, selectedDate ?? undefined),
     enabled: !!selectedSymbol && !!selectedDate && hasMinuteCap,
   })
+
+  // 角色: 指数日K同步仅管理员可用
+  const me = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+  })
+  const isAdmin = me.data?.role === 'admin'
 
   const syncDaily = useMutation({
     mutationFn: () => api.syncIndexDaily(365),
@@ -181,22 +236,63 @@ export function Indices() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => syncDaily.mutate()}
-            disabled={syncDaily.isPending}
-            className="inline-flex items-center gap-1.5 rounded-btn bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-50"
-          >
-            {syncDaily.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            同步指数日K
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => syncDaily.mutate()}
+              disabled={syncDaily.isPending}
+              className="inline-flex items-center gap-1.5 rounded-btn bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+            >
+              {syncDaily.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              同步指数日K
+            </button>
+          )}
         </div>
       </div>
 
       <div className="grid grid-cols-[15rem_1fr] gap-4">
         <aside className="rounded-card border border-border bg-surface p-3">
+          {/* 全指数搜索 */}
+          <div className="relative mb-2">
+            <div className="flex items-center gap-1.5 rounded-btn border border-border bg-base px-2 py-1.5">
+              <Search className="h-3.5 w-3.5 shrink-0 text-muted" />
+              <input
+                value={searchQ}
+                onChange={e => setSearchQ(e.target.value)}
+                placeholder="搜索全量指数 (代码/名称)"
+                className="w-full bg-transparent text-xs text-secondary outline-none placeholder:text-muted/60"
+              />
+              {searching && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted" />}
+            </div>
+            {searchResults && (
+              <div className="absolute z-10 mt-1 max-h-80 w-full overflow-auto rounded-card border border-border bg-surface shadow-lg">
+                {searchResults.length === 0 ? (
+                  <div className="px-3 py-4 text-center text-xs text-muted">未找到匹配指数</div>
+                ) : (
+                  <>
+                    {searchResults.map(r => (
+                      <button
+                        key={r.symbol}
+                        onClick={() => pickSearch(r.symbol)}
+                        className={`flex w-full items-center justify-between px-3 py-2 text-left transition-colors hover:bg-elevated ${r.symbol === selectedSymbol ? 'bg-accent/10' : ''}`}
+                      >
+                        <span className="truncate text-xs text-foreground">{r.name}</span>
+                        <span className="ml-2 shrink-0 font-mono text-[10px] text-muted">{r.symbol}</span>
+                      </button>
+                    ))}
+                    <div className="border-t border-border px-3 py-1.5 text-[10px] text-muted">找到 {searchResults.length} 条</div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="mb-2 px-1 text-[11px] uppercase tracking-wider text-muted">核心指数</div>
           <div className="space-y-1">
-            {topRows.map(renderIndexItem)}
+            {topRows.filter(r => r.group === 'core').map(renderIndexItem)}
+          </div>
+          <div className="mb-2 mt-3 px-1 text-[11px] uppercase tracking-wider text-muted">特色指数 · 20</div>
+          <div className="space-y-1">
+            {topRows.filter(r => r.group === 'spotlight').map(renderIndexItem)}
           </div>
         </aside>
 
@@ -237,7 +333,7 @@ export function Indices() {
           {daily.isError && <div className="py-4 text-sm text-danger">指数日K加载失败</div>}
           {!daily.isLoading && !daily.isError && chartRows.length === 0 && (
             <div className="rounded-card bg-elevated p-6 text-center text-sm text-muted">
-              暂无日K数据。可以先同步指数日K，或选择其他指数。
+              暂无日K数据。{isAdmin ? '可以先同步指数日K，或' : '数据由管理员维护，请'}选择其他指数。
             </div>
           )}
           {chartRows.length > 0 && (

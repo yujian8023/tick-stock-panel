@@ -622,7 +622,10 @@ class KlineRepository:
                 df_hist = guarded_collect(lf.select(read_cols), priority="background")
                 logger.info("enriched refresh step done: collect history rows=%d (%.2fs)", len(df_hist), time.perf_counter() - step)
                 if not df_hist.is_empty():
-                    instruments = self._instruments_cache if self._instruments_cache is not None else pl.DataFrame()
+                    # 必须用 get_instruments() 懒加载确保非空: 启动时 enriched 预热
+                    # 可能早于 instruments 缓存加载, 若传空表则 compute_limit_signals 被跳过,
+                    # 缓存缺失 signal_limit_up/consecutive_limit_ups → regime 情绪指标全 0。
+                    instruments = self.get_instruments()
 
                     # 分批计算并关联元数据, 保留完整历史, 限制宽表临时副本。
                     step = time.perf_counter()

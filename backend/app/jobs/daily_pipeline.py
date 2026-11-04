@@ -460,7 +460,10 @@ def run_now(
     forward_incremental = False
     backward_extension = False
 
-    if daily_days > prev_enriched_days and enriched_exists:
+    # 按"日期差集"判定而非分区数比较: enriched 可能残留 daily 不存在的
+    # 异常分区(如非交易日盘中自选提前落盘), 用数量比较会永远不成立,
+    # 导致 daily 有而 enriched 缺/覆盖不全的日期永远走不到 forward 补算。
+    if enriched_exists:
         daily_dates = sorted(d.stem.split("=")[1] for d in daily_dir.glob("date=*"))
         enriched_dates = sorted(d.stem.split("=")[1] for d in enriched_dir.glob("date=*"))
         earliest_enriched = enriched_dates[0]
@@ -732,28 +735,47 @@ def run_now(
     try:
         emit("paper_settle", 94, "模拟盘结算…")
         from app.strategy import paper as paper_trading
-        # 逐账户结算 (账户间订单/台账隔离), 汇总合并供日志与结果展示
+        from app.services import tenant as tenant_service
+        # 多租户: 模拟盘账户按用户隔离 (users/{uid}/paper/accounts)。盘后管道
+        # 无请求级租户上下文, 按用户循环注入后逐账户结算 (账户间订单/台账隔离),
+        # 汇总合并供日志与结果展示。全局视角 (uid=None) 兼容旧数据。
+        def _tenant_uids() -> list[int | None]:
+            uids: list[int | None] = [None]
+            users_dir = repo.store.data_dir / "user_data" / "users"
+            if users_dir.is_dir():
+                for p in sorted(users_dir.iterdir()):
+                    if p.is_dir() and p.name.isdigit():
+                        uids.append(int(p.name))
+            return uids
+
         totals = {"filled": 0, "expired": 0, "corp_actions": 0, "nav": None, "accounts": []}
-        for acc_id in paper_trading.list_account_ids(repo.store.data_dir):
-            s = paper_trading.settle_day(repo.store.data_dir, today.isoformat(), account_id=acc_id)
-            totals["filled"] += s.get("filled", 0)
-            totals["expired"] += s.get("expired", 0)
-            totals["corp_actions"] += s.get("corp_actions", 0)
-            if s.get("nav") is not None:
-                totals["nav"] = s["nav"]
-            totals["accounts"].append({"account": acc_id, **{k: s.get(k) for k in ("filled", "expired", "corp_actions")}})
+        for uid in _tenant_uids():
+            tenant_service.set_current_user(uid)
+            for acc_id in paper_trading.list_account_ids(repo.store.data_dir):
+                s = paper_trading.settle_day(repo.store.data_dir, today.isoformat(), account_id=acc_id)
+                totals["filled"] += s.get("filled", 0)
+                totals["expired"] += s.get("expired", 0)
+                totals["corp_actions"] += s.get("corp_actions", 0)
+                if s.get("nav") is not None:
+                    totals["nav"] = s["nav"]
+                totals["accounts"].append({"account": acc_id, **{k: s.get(k) for k in ("filled", "expired", "corp_actions")}})
+        tenant_service.set_current_user(None)
         paper_summary = totals
         if paper_summary.get("filled") or paper_summary.get("corp_actions"):
             logger.info("paper_settle: %s", paper_summary)
         # 结算成交留痕 (V3): next_open/close 单的成交发生在盘后管道内, 盘中钩子
         # 覆盖不到; 管道无 SSE 广播器, 这里补 alert_store 留痕进监控中心即可见。
+        # 留痕需在用户上下文中写入对应用户 alerts.jsonl, 故按用户再走一遍。
         if totals["filled"]:
             try:
                 from app.services import alert_store
                 settle_events = []
-                for acc_id in paper_trading.list_account_ids(repo.store.data_dir):
-                    settle_events.extend(paper_trading.day_fill_events(
-                        repo.store.data_dir, today.isoformat(), account_id=acc_id))
+                for uid in _tenant_uids():
+                    tenant_service.set_current_user(uid)
+                    for acc_id in paper_trading.list_account_ids(repo.store.data_dir):
+                        settle_events.extend(paper_trading.day_fill_events(
+                            repo.store.data_dir, today.isoformat(), account_id=acc_id))
+                tenant_service.set_current_user(None)
                 if settle_events:
                     alert_store.append_many(repo.store.data_dir, settle_events)
             except Exception as e:
@@ -1207,6 +1229,31 @@ def start_scheduler(repo: KlineRepository, capset: CapabilitySet) -> AsyncIOSche
                             timezone="Asia/Shanghai"),
         id="pre_market_instruments",
         misfire_grace_time=1800,
+        replace_existing=True,
+    )
+
+    # 盘前: 全市场竞价扫描 (9:25 竞价终态后采集, 按日落盘)。
+    # misfire_grace_time 设小: 9:31 后 volume 混入连续竞价, 竞价量比口径失效, 宁可跳过本日。
+    def _auction_scan_task():
+        from app.services import auction_scan
+
+        app_state = _get_app_state()
+        repo_live = getattr(app_state, "repo", None) or repo
+        capset_live = getattr(app_state, "capabilities", None) or capset
+        result = auction_scan.run_auction_scan(repo_live, capset_live)
+        logger.info(
+            "scheduled auction_scan: state=%s hits=%d",
+            result.get("state"), result.get("count", 0),
+        )
+        return result
+
+    scheduler.add_job(
+        _auction_scan_task,
+        trigger=CronTrigger(day_of_week="mon-fri",
+                            hour=9, minute=26,
+                            timezone="Asia/Shanghai"),
+        id="auction_scan",
+        misfire_grace_time=180,
         replace_existing=True,
     )
 

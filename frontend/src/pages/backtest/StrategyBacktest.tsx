@@ -1,7 +1,8 @@
 import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Play, FlaskConical, Clock, Loader2, Square, Search, Plus, X, SlidersHorizontal, BarChart3, Gauge, Zap, ListPlus, HelpCircle, ChevronRight, AlertTriangle, Layers, BookmarkPlus, Download } from 'lucide-react'
+import { Play, FlaskConical, Clock, Loader2, Square, Search, Plus, X, SlidersHorizontal, BarChart3, Gauge, Zap, ListPlus, HelpCircle, ChevronRight, AlertTriangle, Layers, BookmarkPlus, Download, Link2 } from 'lucide-react'
+import { BindRunDialog } from '@/components/BindRunDialog'
 import {
   api,
   type StrategyBacktestResult,
@@ -998,6 +999,7 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed }: {
   // 跨会话/拉新代码后自动渲染一个可能对应已失效策略的旧结果会造成困惑
   // (切页不卸载组件,内存中的 result 仍保留,无需靠 localStorage 恢复)。
   const [result, setResult] = useState<StrategyBacktestResult | null>(null)
+  const [bindOpen, setBindOpen] = useState(false)
 
   // 候选方案「载入复测」: 把保存的 23 项回测配置回填到表单 (字段缺失时保留当前值)
   useEffect(() => {
@@ -2059,6 +2061,17 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed }: {
             {result && !result.error && (
               <button
                 type="button"
+                onClick={() => setBindOpen(true)}
+                title="把本次回测（策略+参数快照+频率）绑定到模拟盘账户，模拟盘按快照每日调仓"
+                className="inline-flex h-8 items-center gap-1.5 rounded-btn border border-border bg-surface px-2.5 text-[11px] text-secondary transition-colors hover:border-accent/40 hover:text-accent"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                绑定到模拟盘
+              </button>
+            )}
+            {result && !result.error && (
+              <button
+                type="button"
                 onClick={() => saveCandidate.mutate()}
                 disabled={saveCandidate.isPending}
                 className="inline-flex h-8 items-center gap-1.5 rounded-btn border border-border bg-surface px-2.5 text-[11px] text-secondary transition-colors hover:border-accent/40 hover:text-accent disabled:opacity-50"
@@ -2069,6 +2082,13 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed }: {
             )}
           </div>
         </div>
+        {bindOpen && result && !result.error && result.run_id && (
+          <BindRunDialog
+            runId={result.run_id}
+            strategyName={result.strategy_info?.name}
+            onClose={() => setBindOpen(false)}
+          />
+        )}
 
         {/* 市场环境过滤: 只在指定环境的交易日入场(强制 T-1, 用前一日环境判定) */}
         <div className="rounded-btn border border-border bg-surface/50 px-3 py-2 space-y-1.5">

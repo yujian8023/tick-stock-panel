@@ -184,12 +184,29 @@ def get_auction_benchmark(data_dir: Path, target: date_cls | None = None) -> dic
 
     state: ok (正常) | fallback_prev (目标日拉取失败, 已回退上一期)
           | source_unavailable (未配置 fuyao) | no_data (拉取失败)
+
+    目标日缺省策略: 盘前风向标是「当日盘前名单」, 目标日优先取真实日历今天
+    (fuyao 交易日历确认今天是交易日时), 而不是本地日K最新分区 —— 盘中当日日K
+    尚未落盘(盘后才有分区), 若按本地分区会永远回退昨日, 当日名单展示不出。
     """
     days = _local_trading_days(data_dir)
+    today = cn_today()
+    provider = _provider()
+
+    if target is None and provider is not None:
+        try:
+            if today in provider.trading_days():
+                target = today
+        except Exception:  # noqa: BLE001 交易日历不可得 → 回退本地分区兜底
+            target = None
     if target is None:
         target = max(days) if days else None
-    trade_date = resolve_trade_date(data_dir, target)
-    today = cn_today()
+
+    # 目标日=真实日历今天: 直接使用, 不走本地分区回退 (今天不在本地分区属正常)
+    if target == today:
+        trade_date = today
+    else:
+        trade_date = resolve_trade_date(data_dir, target)
 
     # 历史日缓存优先 (纯本地, 不触发插件注册表加载)
     if trade_date is not None and trade_date < today:
@@ -197,7 +214,6 @@ def get_auction_benchmark(data_dir: Path, target: date_cls | None = None) -> dic
         if cached is not None:
             return _respond(data_dir, trade_date, cached, cached.get("state") or "ok")
 
-    provider = _provider()
     if provider is None:
         return {"state": "source_unavailable"}
 

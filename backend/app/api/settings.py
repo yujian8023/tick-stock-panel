@@ -8,9 +8,10 @@ import logging
 import time
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.api.admin_users import require_admin
 from app import secrets_store
 from app.data_providers.custom.config import MAX_TIMEOUT
 from app.tickflow import client as tf_client
@@ -21,6 +22,7 @@ from app.tickflow.policy import (
     probe_log,
     tier_label,
 )
+from app.services.strategy_engines import get_strategy_engine
 
 logger = logging.getLogger(__name__)
 
@@ -51,10 +53,15 @@ class TickflowKeyIn(BaseModel):
 
 
 @router.get("")
-def get_settings() -> dict:
-    """返回当前配置概况(Key 脱敏)。"""
+def get_settings(request: Request) -> dict:
+    """返回当前配置概况(Key 脱敏)。
+
+    onboarding_completed 按角色兜底: 首次使用向导是管理员初始化数据源环境用的,
+    非管理员(免费/专业)语义上恒为已跳过, 防止旧数据/异常状态把普通用户拉进向导。
+    """
     from app.config import settings
     from app.services import preferences
+    from app.services import user_store
     from app.services.ai_provider import (
         ai_configured,
         current_ai_model,
@@ -70,6 +77,9 @@ def get_settings() -> dict:
 
     key = secrets_store.get_tickflow_key()
     ai_provider = secrets_store.get_ai_config("ai_provider", settings.ai_provider)
+    me = getattr(request.state, "user", None)
+    is_admin = bool(me and user_store.effective_role(me) == user_store.ROLE_ADMIN)
+    onboarding_completed = True if not is_admin else preferences.get_onboarding_completed()
     return {
         "mode": tf_client.current_mode(),
         "tickflow_api_key_masked": secrets_store.mask(key),
@@ -79,8 +89,8 @@ def get_settings() -> dict:
         "probe_log": probe_log(),
         "missing_caps": missing_caps(),
         "extras_caps": extras_caps(),
-        # 首次使用引导
-        "onboarding_completed": preferences.get_onboarding_completed(),
+        # 首次使用引导 (非管理员恒视为已跳过)
+        "onboarding_completed": onboarding_completed,
         # AI 配置
         "ai_provider": ai_provider,
         "ai_base_url": secrets_store.get_ai_config("ai_base_url", settings.ai_base_url),
@@ -684,7 +694,7 @@ def clear_plugin_key(name: str) -> dict:
 
 
 @router.post("/data-sources/reload")
-def reload_data_sources() -> dict:
+def reload_data_sources(_: dict = Depends(require_admin)) -> dict:
     """重新加载 data_sources/*.yaml。"""
     from app.data_providers import custom as custom_sources
     custom_sources.load_all()
@@ -995,6 +1005,20 @@ def update_realtime_quotes(req: RealtimeQuotesPrefs, request: Request) -> dict:
     starter+ 或自定义实时源(如 fuyao)为全市场实时。前端据此把开关置灰 / 回弹。
     """
     from app.services import preferences
+
+    def _save_global(**kv: object) -> None:
+        """实时行情为全局(系统级)开关, 必须落全局 preferences —
+        否则用户会话下 save 会写到 users/{uid}/preferences.json, 而 QuoteService
+        启动时 boot_check 读全局文件, 容器重建后开关状态"丢失"(实际是存错层级)。
+        """
+        from app.services import tenant as tenant_service
+        _prev = tenant_service.current_user_id()
+        tenant_service.set_current_user(None)
+        try:
+            preferences.save(kv)
+        finally:
+            tenant_service.set_current_user(_prev)
+
     qs = getattr(request.app.state, "quote_service", None)
     depth_svc = getattr(request.app.state, "depth_service", None)
 
@@ -1013,7 +1037,7 @@ def update_realtime_quotes(req: RealtimeQuotesPrefs, request: Request) -> dict:
     allowed = qs.is_realtime_allowed() if qs else True
     if req.realtime_quotes_enabled and not allowed:
         # 当前档位不允许开启实时行情 — 强制关闭
-        preferences.save({"realtime_quotes_enabled": False})
+        _save_global(realtime_quotes_enabled=False)
         if qs:
             qs.disable()
         _sync_depth_polling(False)
@@ -1057,7 +1081,7 @@ def update_realtime_quotes(req: RealtimeQuotesPrefs, request: Request) -> dict:
                     )
                     raise HTTPException(status_code=409, detail=detail)
 
-    preferences.save({"realtime_quotes_enabled": req.realtime_quotes_enabled})
+    _save_global(realtime_quotes_enabled=req.realtime_quotes_enabled)
     if qs:
         if req.realtime_quotes_enabled:
             qs.enable()
@@ -1112,7 +1136,7 @@ def update_realtime_monitor_config(req: RealtimeMonitorConfigIn, request: Reques
     # 策略监控开关/池变化 → 同步迁移为 type=strategy 规则 + reload 引擎
     if req.strategy_monitor_ids is not None or req.strategy_monitor_enabled is not None:
         monitor_engine = getattr(request.app.state, "monitor_engine", None)
-        strategy_engine = getattr(request.app.state, "strategy_engine", None)
+        strategy_engine = get_strategy_engine(request)
         data_dir = request.app.state.repo.store.data_dir
         if monitor_engine is not None and strategy_engine is not None:
             from app.strategy import monitor_rules as mr_store
@@ -2021,3 +2045,56 @@ def api_tokens_revoke(token_id: str, request: Request) -> dict:
     if not svc.revoke_token(request.app.state.repo.store.data_dir, token_id):
         raise HTTPException(status_code=404, detail=f"Token '{token_id}' 不存在")
     return {"status": "revoked", "id": token_id}
+
+
+# ───────────────────── 做T分时信号 (A档) 参数 ─────────────────────
+
+class TSignalPrefs(BaseModel):
+    t_signal_style: str | None = None
+    t_signal_base_pct: float | None = None
+    t_signal_right_confirm: bool | None = None
+    t_signal_cooldown_min: int | None = None
+    t_signal_max_per_day: int | None = None
+    t_signal_open_filter: bool | None = None
+    t_signal_tail_filter: bool | None = None
+
+
+def _t_signal_defaults() -> dict:
+    from app.services.intraday_t_signal import DEFAULTS
+
+    return DEFAULTS
+
+
+@router.get("/preferences/t-signals")
+def get_t_signals_prefs() -> dict:
+    """做T分时信号参数 (全局 preferences, t_signal_* 前缀)。"""
+    from app.services import preferences
+
+    d = _t_signal_defaults()
+    p = preferences.load()
+    return {k: p.get(k, d[k]) for k in d}
+
+
+@router.put("/preferences/t-signals")
+def update_t_signals_prefs(req: TSignalPrefs) -> dict:
+    """保存做T分时信号参数 (仅提交的字段)。"""
+    from app.services import preferences
+
+    updates: dict[str, object] = {}
+    if req.t_signal_style is not None:
+        updates["t_signal_style"] = req.t_signal_style
+    if req.t_signal_base_pct is not None:
+        updates["t_signal_base_pct"] = req.t_signal_base_pct
+    if req.t_signal_right_confirm is not None:
+        updates["t_signal_right_confirm"] = req.t_signal_right_confirm
+    if req.t_signal_cooldown_min is not None:
+        updates["t_signal_cooldown_min"] = req.t_signal_cooldown_min
+    if req.t_signal_max_per_day is not None:
+        updates["t_signal_max_per_day"] = req.t_signal_max_per_day
+    if req.t_signal_open_filter is not None:
+        updates["t_signal_open_filter"] = req.t_signal_open_filter
+    if req.t_signal_tail_filter is not None:
+        updates["t_signal_tail_filter"] = req.t_signal_tail_filter
+    if updates:
+        preferences.save(updates)
+    return get_t_signals_prefs()

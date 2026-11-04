@@ -846,6 +846,11 @@ def compute_limit_signals(
     # 生效涨跌停价: 维表日期与行情日期一致时使用权威值, 否则使用理论价。
     # 旧版维表没有 as_of, 保持仅在最新行情日使用权威值的兼容行为。
     _SENTINEL = 10000.0
+    # 权威价合理性容差: 权威涨停/跌停价应≈理论价(板块 pct 整数算术)。数据源脏值
+    # (如昨收/参考价被误填进 limit_up、复权错位) 会偏离 >2%, 此时回退理论价——
+    # 否则 effective 权威价=昨收会让 raw_close >= 昨收-0.005 恒成立, 红盘股全被判涨停
+    # (连板梯队虚增)。与 0/哨兵占位守卫同精神: 只有可信的权威价才采用。
+    _AUTHORITATIVE_TOLERANCE = 0.02
     if "_instrument_as_of" in df.columns:
         authoritative_date = (
             pl.col("_instrument_as_of") == pl.col("date").cast(pl.Date, strict=False)
@@ -861,6 +866,8 @@ def compute_limit_signals(
             & pl.col("limit_up").is_not_null()
             & (pl.col("limit_up") > 0)
             & (pl.col("limit_up") < _SENTINEL)
+            & ((pl.col("limit_up") - pl.col("_theoretical_limit_up")).abs()
+               <= pl.col("_theoretical_limit_up") * _AUTHORITATIVE_TOLERANCE)
         ).then(pl.col("limit_up")).otherwise(pl.col("_theoretical_limit_up"))
     else:
         effective_limit_up = pl.col("_theoretical_limit_up")
@@ -870,6 +877,8 @@ def compute_limit_signals(
             & pl.col("limit_down").is_not_null()
             & (pl.col("limit_down") > 0)
             & (pl.col("limit_down") < _SENTINEL)
+            & ((pl.col("limit_down") - pl.col("_theoretical_limit_down")).abs()
+               <= pl.col("_theoretical_limit_down") * _AUTHORITATIVE_TOLERANCE)
         ).then(pl.col("limit_down")).otherwise(pl.col("_theoretical_limit_down"))
     else:
         effective_limit_down = pl.col("_theoretical_limit_down")
@@ -2365,6 +2374,10 @@ def _compute_limit_signals_today(df: pl.DataFrame, instruments: pl.DataFrame) ->
     # 维表过期或价格缺失时回退自算理论价。旧版无 as_of 维表保持兼容。
     # 哨兵阈值 10000 用于识别 "新股无涨跌停限制" 的占位值 (实际涨停价不可能上万)。
     _SENTINEL = 10000.0
+    # 权威价合理性容差(与历史路径 _compute_limit_signals 同守卫): 权威涨停/跌停价
+    # 应≈理论价(板块 pct 整数算术)。数据源脏值(昨收/参考价被误填进 limit_up) 会偏离
+    # >2%, 此时不视为权威价、回退理论价——否则 effective=昨收 → 红盘股全被判涨停。
+    _AUTHORITATIVE_TOLERANCE = 0.02
     authoritative_date = (
         pl.col("_instrument_as_of") == trade_date.cast(pl.Date, strict=False)
         if "_instrument_as_of" in df.columns
@@ -2379,6 +2392,8 @@ def _compute_limit_signals_today(df: pl.DataFrame, instruments: pl.DataFrame) ->
             & pl.col("limit_up").is_not_null()
             & (pl.col("limit_up") > 0)
             & (pl.col("limit_up") < _SENTINEL)
+            & ((pl.col("limit_up") - limit_up_price).abs()
+               <= limit_up_price * _AUTHORITATIVE_TOLERANCE)
         )
         no_price_limit = (
             authoritative_date
@@ -2396,6 +2411,8 @@ def _compute_limit_signals_today(df: pl.DataFrame, instruments: pl.DataFrame) ->
             & pl.col("limit_down").is_not_null()
             & (pl.col("limit_down") > 0)
             & (pl.col("limit_down") < _SENTINEL)
+            & ((pl.col("limit_down") - limit_down_price).abs()
+               <= limit_down_price * _AUTHORITATIVE_TOLERANCE)
         )
         effective_limit_down = pl.when(
             has_authoritative_down

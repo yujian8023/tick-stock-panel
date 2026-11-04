@@ -127,6 +127,26 @@ def _matches(rule: dict, ev: dict) -> bool:
     return ev.get("rule_id") == rule["match_id"]
 
 
+def _rule_fire_days(data_dir: Path, account_id: str) -> dict:
+    """各 auto_rule 最近一次成功触发跟单的日期 (rule_id -> YYYY-MM-DD)。
+
+    用于规则级日去重: 对比/跟单账户按策略日度信号跟单, 盘中行情每轮刷新时
+    池变化会产生大量新入选, 若不做日去重会在同一交易日内反复追单, 订单失控。
+    """
+    p = paper._root(data_dir, account_id) / "auto_rule_fire_days.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _mark_rule_fired(data_dir: Path, account_id: str, rule_id: str, day: str) -> None:
+    p = paper._root(data_dir, account_id) / "auto_rule_fire_days.json"
+    days = _rule_fire_days(data_dir, account_id)
+    days[rule_id] = day
+    atomic_write_text(p, json.dumps(days, ensure_ascii=False, indent=2))
+
+
 def _in_cooldown(data_dir: Path, rule: dict, symbol: str, cooldown_days: int, account_id: str) -> bool:
     """同规则同 symbol 最近一次自动下单是否仍在冷却期 (按日历日, 含当日)。"""
     if cooldown_days <= 0:
@@ -160,11 +180,39 @@ def _sizing_qty(data_dir: Path, rule: dict, ref_price: float, account_id: str) -
     return paper.qty_from_amount(amount, ref_price)
 
 
+def _latest_close_map(data_dir: Path) -> dict[str, float]:
+    """enriched 最新日期分区的 close 映射 (批量策略事件跟单的价格回填)。
+
+    策略监控批量事件 (pool_entry/buy_signal >5 只) 不带逐股价格, 下单 ref_price
+    回填最近收盘价 (盘中钩子即时撮合时仍按实时快照成交, 此处仅为股数/涨跌停
+    校验的参考价)。读取失败返回空 dict, 调用方跳过价格缺失的标的。
+    """
+    try:
+        import polars as pl
+        base = Path(data_dir) / "kline_daily_enriched"
+        if not base.is_dir():
+            return {}
+        dates = sorted((d.name for d in base.glob("date=*")), reverse=True)
+        if not dates:
+            return {}
+        paths = list((base / dates[0]).glob("*.parquet"))
+        if not paths:
+            return {}
+        df = pl.scan_parquet(paths).select(["symbol", "close"]).collect()
+        return {str(r["symbol"]): float(r["close"]) for r in df.iter_rows(named=True)}
+    except Exception as e:  # noqa: BLE001
+        logger.warning("paper auto 最新收盘价读取失败: %s", e)
+        return {}
+
+
 def on_rule_events(data_dir: Path, events: list[dict], account_id: str = paper.DEFAULT_ACCOUNT_ID) -> list[dict]:
     """监控事件 → 自动下单。返回本次创建的订单列表 (被拒订单只记日志)。
 
     触发条件: 事件带 symbol 与价格、有规则匹配、未冷却; 下单复用 paper.create_order
     (冻结/资金/T+1/涨跌停等校验自动生效), ref_price 用事件价格 (当前快照价)。
+
+    批量事件 (策略监控 pool_entry/buy_signal >5 只, ev.symbols 携带列表) 逐股跟单,
+    ref_price 回填最近收盘价; 个股事件按 ev.symbol + ev.price。
     """
     created: list[dict] = []
     if not events:
@@ -172,34 +220,64 @@ def on_rule_events(data_dir: Path, events: list[dict], account_id: str = paper.D
     rules = load_auto_rules(data_dir, account_id, enabled_only=True)
     if not rules:
         return created
+    fire_days = _rule_fire_days(data_dir, account_id)
+    today = cn_now().date().isoformat()
     with paper.PAPER_LOCK:
         for ev in events:
-            symbol = (ev.get("symbol") or "").strip()
             price = ev.get("price")
-            if not symbol or price is None or price <= 0:
+            symbols: list[str] = []
+            batch_symbols = ev.get("symbols") or []
+            if batch_symbols:
+                symbols = [str(s).strip() for s in batch_symbols if str(s).strip()]
+            else:
+                symbol = (ev.get("symbol") or "").strip()
+                if symbol:
+                    symbols = [symbol]
+            if not symbols:
                 continue
+            # 批量事件无逐股价格: 回填最近收盘价 (仅本次用)
+            close_map: dict[str, float] = {}
+            if price is None or price <= 0:
+                close_map = _latest_close_map(data_dir)
             for rule in rules:
                 if not _matches(rule, ev):
                     continue
-                if _in_cooldown(data_dir, rule, symbol, int(rule.get("cooldown_days", 0)), account_id):
+                # 规则级日去重: 同一 auto_rule 当日只跟单一次 (策略信号为日度粒度,
+                # 盘中行情每轮池变化会产生新入选, 无此守卫会在日内反复追单)。
+                if fire_days.get(rule["id"]) == today:
                     continue
-                qty = _sizing_qty(data_dir, rule, float(price), account_id)
-                if qty <= 0:
-                    logger.info("paper auto %s: %s 金额不足以一手 (价 %s)", rule["name"], symbol, price)
-                    continue
-                order, err = paper.create_order(
-                    data_dir, symbol, rule["side"],
-                    account_id=account_id,
-                    qty=qty,
-                    order_type=rule["order_type"],
-                    ref_price=float(price),
-                    source=f"auto:{rule['id']}",
-                )
-                if err:
-                    logger.info("paper auto %s: %s 下单被拒: %s", rule["name"], symbol, err)
-                    continue
-                created.append(order)
-                logger.info("paper auto %s: %s 触发 %s %d 股 (%s)", rule["name"], symbol, rule["side"], qty, order["id"])
+                fired = False
+                for symbol in symbols:
+                    ref_price = float(price) if (price is not None and price > 0) else close_map.get(symbol, 0.0)
+                    if ref_price <= 0:
+                        logger.info("paper auto: %s 无可用参考价, 跳过", symbol)
+                        continue
+                    if _in_cooldown(data_dir, rule, symbol, int(rule.get("cooldown_days", 0)), account_id):
+                        continue
+                    qty = _sizing_qty(data_dir, rule, ref_price, account_id)
+                    if qty <= 0:
+                        logger.info("paper auto %s: %s 金额不足以一手 (价 %s)", rule["name"], symbol, ref_price)
+                        continue
+                    order, err = paper.create_order(
+                        data_dir, symbol, rule["side"],
+                        account_id=account_id,
+                        qty=qty,
+                        order_type=rule["order_type"],
+                        ref_price=ref_price,
+                        source=f"auto:{rule['id']}",
+                    )
+                    if err:
+                        logger.info("paper auto %s: %s 下单被拒: %s", rule["name"], symbol, err)
+                        continue
+                    created.append(order)
+                    fired = True
+                    logger.info("paper auto %s: %s 触发 %s %d 股 (%s)", rule["name"], symbol, rule["side"], qty, order["id"])
+                # 该规则对当前事件全部候选处理完毕 (含被拒) 后标记当日已触发,
+                # 防止盘中下一轮评估的池变化再次追单; 标记必须在整个事件处理完后,
+                # 否则同事件内首个 symbol 成功后后续 symbol 会被日去重误跳过。
+                if fired:
+                    _mark_rule_fired(data_dir, account_id, rule["id"], today)
+                    fire_days[rule["id"]] = today
     return created
 
 

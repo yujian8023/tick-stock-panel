@@ -1,23 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  DndContext,
-  closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core'
-import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from '@dnd-kit/sortable'
-import { CSS } from '@dnd-kit/utilities'
-import { Eye, EyeOff, ExternalLink, GripVertical, Settings, Bell } from 'lucide-react'
+import { Eye, EyeOff, ExternalLink, Settings, Bell } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { api } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
@@ -28,29 +11,32 @@ interface NavEntry {
   label: string
   type: 'builtin' | 'analysis'
   visible: boolean
+  group: string
 }
 
-// 与 Layout 侧边栏默认顺序保持一致 (nav_order 未保存时的默认展示顺序)
+// 与 Layout 侧边栏分组保持一致 — 菜单按场景分类固定展示
+const NAV_GROUP_ORDER = ['总览', '行情分析', '量化策略', '盯盘监控', '系统管理'] as const
+
 const BUILTIN_PAGES: NavEntry[] = [
-  { id: '/', label: '看板', type: 'builtin', visible: true },
-  { id: '/watchlist', label: '自选', type: 'builtin', visible: true },
-  { id: '/screener', label: '策略', type: 'builtin', visible: true },
-  { id: '/factors', label: '因子', type: 'builtin', visible: true },
-  { id: '/backtest', label: '回测', type: 'builtin', visible: true },
-  { id: '/stock-analysis', label: '个股分析', type: 'builtin', visible: true },
-  { id: '/limit-ladder', label: '连板梯队', type: 'builtin', visible: true },
-  { id: '/concept-analysis', label: '概念分析', type: 'builtin', visible: true },
-  { id: '/industry-analysis', label: '行业分析', type: 'builtin', visible: true },
-  { id: '/financials', label: '财务分析', type: 'builtin', visible: true },
-  { id: '/monitor', label: '监控中心', type: 'builtin', visible: true },
-  { id: '/regime', label: '市场环境', type: 'builtin', visible: true },
-  { id: '/abnormal', label: '异动监控', type: 'builtin', visible: true },
-  { id: '/lots', label: '持仓提醒', type: 'builtin', visible: true },
-  { id: '/paper', label: '模拟盘', type: 'builtin', visible: true },
-  { id: '/signals', label: '信号库', type: 'builtin', visible: true },
-  { id: '/review', label: '复盘', type: 'builtin', visible: true },
-  { id: '/indices', label: '指数', type: 'builtin', visible: true },
-  { id: '/data', label: '数据', type: 'builtin', visible: true },
+  { id: '/', label: '看板', type: 'builtin', visible: true, group: '总览' },
+  { id: '/regime', label: '市场环境', type: 'builtin', visible: true, group: '总览' },
+  { id: '/indices', label: '指数', type: 'builtin', visible: true, group: '总览' },
+  { id: '/review', label: '复盘', type: 'builtin', visible: true, group: '总览' },
+  { id: '/stock-analysis', label: '个股分析', type: 'builtin', visible: true, group: '行情分析' },
+  { id: '/concept-analysis', label: '概念分析', type: 'builtin', visible: true, group: '行情分析' },
+  { id: '/industry-analysis', label: '行业分析', type: 'builtin', visible: true, group: '行情分析' },
+  { id: '/financials', label: '财务分析', type: 'builtin', visible: true, group: '行情分析' },
+  { id: '/limit-ladder', label: '连板梯队', type: 'builtin', visible: true, group: '行情分析' },
+  { id: '/screener', label: '策略', type: 'builtin', visible: true, group: '量化策略' },
+  { id: '/factors', label: '因子', type: 'builtin', visible: true, group: '量化策略' },
+  { id: '/backtest', label: '回测', type: 'builtin', visible: true, group: '量化策略' },
+  { id: '/signals', label: '信号库', type: 'builtin', visible: true, group: '量化策略' },
+  { id: '/paper', label: '模拟盘', type: 'builtin', visible: true, group: '量化策略' },
+  { id: '/watchlist', label: '自选', type: 'builtin', visible: true, group: '盯盘监控' },
+  { id: '/monitor', label: '监控中心', type: 'builtin', visible: true, group: '盯盘监控' },
+  { id: '/abnormal', label: '异动监控', type: 'builtin', visible: true, group: '盯盘监控' },
+  { id: '/lots', label: '持仓提醒', type: 'builtin', visible: true, group: '盯盘监控' },
+  { id: '/data', label: '数据', type: 'builtin', visible: true, group: '系统管理' },
 ]
 
 // ── 架构归属标注 (docs/open-platform-plan.md §2 核心域/扩展域边界) ──
@@ -83,46 +69,21 @@ const ARCH_CLASS: Record<string, { kind: ArchKind; reason: string }> = {
 const archOf = (entry: NavEntry): { kind: ArchKind; reason: string } =>
   ARCH_CLASS[entry.id] ?? { kind: 'ext', reason: '自定义分析页 — 扩展域' }
 
-// ── Sortable row ──
+// ── Menu row (无拖拽 — 菜单按分组固定展示, 仅控制显示/隐藏) ──
 
-function SortableItem({ entry, hidden, onToggleHidden, badgeEnabled, onToggleBadge }: {
+function MenuRow({ entry, hidden, onToggleHidden, badgeEnabled, onToggleBadge }: {
   entry: NavEntry
   hidden: boolean
   onToggleHidden: (id: string) => void
   badgeEnabled?: boolean
   onToggleBadge?: (id: string) => void
 }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: entry.id })
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.6 : 1,
-    zIndex: isDragging ? 10 : undefined,
-  }
-
   return (
     <div
-      ref={setNodeRef}
-      style={style}
-      className={`grid grid-cols-[2.5rem_1fr_4.5rem_3rem_3rem_3rem] items-center border-b border-border/70 px-4 py-3 last:border-b-0 ${
-        isDragging ? 'bg-elevated rounded-lg shadow-lg' : ''
-      } ${hidden ? 'opacity-50' : ''}`}
+      className={`grid grid-cols-[1fr_4.5rem_3rem_3rem_3rem] items-center border-b border-border/70 px-4 py-3 last:border-b-0 ${
+        hidden ? 'opacity-50' : ''
+      }`}
     >
-      <div
-        {...attributes}
-        {...listeners}
-        className="cursor-grab active:cursor-grabbing text-muted hover:text-foreground transition-colors"
-      >
-        <GripVertical className="h-4 w-4" />
-      </div>
       <div className="min-w-0 flex items-center gap-2">
         <span className={`truncate text-sm font-medium ${!hidden ? 'text-foreground' : 'text-muted line-through'}`}>
           {entry.label}
@@ -186,7 +147,7 @@ function SortableItem({ entry, hidden, onToggleHidden, badgeEnabled, onToggleBad
           </Link>
         )}
       </div>
-      {/* 第 6 列: 徽标开关 (仅监控中心) */}
+      {/* 第 5 列: 徽标开关 (仅监控中心) */}
       <div className="flex justify-center">
         {onToggleBadge && (
           <button
@@ -218,102 +179,23 @@ export function SettingsMenuSettingsPanel() {
     label: m.label,
     type: 'analysis' as const,
     visible: m.visible,
+    group: '行情分析', // 与 Layout 一致: 自定义分析页归入行情分析组
   }))
 
-  const allEntries = useMemo(() => {
-    const saved = prefs?.nav_order ?? []
-    const entryMap = new Map<string, NavEntry>()
-    for (const e of BUILTIN_PAGES) entryMap.set(e.id, e)
-    for (const e of analysisEntries) entryMap.set(e.id, e)
-
-    if (saved.length === 0) return [...BUILTIN_PAGES, ...analysisEntries]
-
-    const ordered: NavEntry[] = []
-    const seen = new Set<string>()
-    for (const id of saved) {
-      const entry = entryMap.get(id)
-      if (entry) {
-        ordered.push(entry)
-        seen.add(id)
-      }
-    }
-    for (const e of [...BUILTIN_PAGES, ...analysisEntries]) {
-      if (seen.has(e.id)) continue
-      // 未保存过排序的新条目: 内置页插回默认位置, 分析菜单追加到末尾
-      const defaultIndex = BUILTIN_PAGES.findIndex(p => p.id === e.id)
-      let anchor = -1
-      if (defaultIndex > 0) {
-        for (let i = defaultIndex - 1; i >= 0 && anchor < 0; i -= 1) {
-          anchor = ordered.findIndex(o => o.id === BUILTIN_PAGES[i].id)
-        }
-      }
-      if (anchor >= 0) ordered.splice(anchor + 1, 0, e)
-      else if (defaultIndex >= 0) ordered.unshift(e)
-      else ordered.push(e)
-    }
-    return ordered
-  }, [prefs?.nav_order, analysisEntries])
+  // 菜单按分组固定展示 (整体拖拽排序已由分组取代; nav_hidden 仍生效)
+  const groups = useMemo(() => {
+    const all = [...BUILTIN_PAGES, ...analysisEntries]
+    return NAV_GROUP_ORDER
+      .map(g => ({ group: g, entries: all.filter(e => e.group === g) }))
+      .filter(g => g.entries.length > 0)
+  }, [analysisEntries])
 
   const hiddenSet = useMemo(() => new Set(prefs?.nav_hidden ?? []), [prefs?.nav_hidden])
-
-  // Local order state for optimistic drag updates
-  const [localOrder, setLocalOrder] = useState<string[] | null>(null)
-  const orderedEntries = useMemo(() => {
-    const order = localOrder ?? prefs?.nav_order ?? []
-    if (!order.length) return allEntries
-    const byId = new Map(allEntries.map(e => [e.id, e]))
-    const result: NavEntry[] = []
-    const seen = new Set<string>()
-    for (const id of order) {
-      const e = byId.get(id)
-      if (e) { result.push(e); seen.add(id) }
-    }
-    for (const e of allEntries) {
-      if (seen.has(e.id)) continue
-      // 与 allEntries 同一语义: 未保存的新内置页插回默认位置而非追加到末尾
-      const defaultIndex = BUILTIN_PAGES.findIndex(p => p.id === e.id)
-      let anchor = -1
-      if (defaultIndex > 0) {
-        for (let i = defaultIndex - 1; i >= 0 && anchor < 0; i -= 1) {
-          anchor = result.findIndex(o => o.id === BUILTIN_PAGES[i].id)
-        }
-      }
-      if (anchor >= 0) result.splice(anchor + 1, 0, e)
-      else if (defaultIndex >= 0) result.unshift(e)
-      else result.push(e)
-    }
-    return result
-  }, [localOrder, prefs?.nav_order, allEntries])
-
-  const saveNavOrder = useMutation({
-    mutationFn: (order: string[]) => api.saveNavOrder(order),
-    onSuccess: () => {
-      setLocalOrder(null)
-      qc.invalidateQueries({ queryKey: QK.preferences })
-    },
-  })
 
   const saveNavHidden = useMutation({
     mutationFn: (hidden: string[]) => api.saveNavHidden(hidden),
     onSuccess: () => qc.invalidateQueries({ queryKey: QK.preferences }),
   })
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  )
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event
-    if (!over || active.id === over.id) return
-
-    const ids = orderedEntries.map(e => e.id)
-    const oldIdx = ids.indexOf(active.id as string)
-    const newIdx = ids.indexOf(over.id as string)
-    const reordered = arrayMove(ids, oldIdx, newIdx)
-    setLocalOrder(reordered)
-    saveNavOrder.mutate(reordered)
-  }
 
   const toggleHidden = (id: string) => {
     const next = new Set(hiddenSet)
@@ -337,9 +219,10 @@ export function SettingsMenuSettingsPanel() {
     <div className="max-w-5xl space-y-6">
       <section className="rounded-2xl border border-border bg-surface p-6 bg-[radial-gradient(circle_at_top_right,rgba(59,130,246,0.12),transparent_38%)]">
         <div className="text-[11px] uppercase tracking-[0.2em] text-accent/80">菜单设置</div>
-        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-foreground">调整左侧菜单顺序</h2>
+        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-foreground">左侧菜单分类管理</h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-secondary">
-          拖动左侧手柄调整菜单排列顺序，点击眼睛图标控制菜单在侧边栏中的显示或隐藏。
+          菜单已按使用场景分为「总览 / 行情分析 / 量化策略 / 盯盘监控 / 系统管理」五组固定展示，
+          点击眼睛图标控制菜单在侧边栏中的显示或隐藏。
         </p>
         <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
           <span>架构归属 (悬停看原因):</span>
@@ -354,42 +237,36 @@ export function SettingsMenuSettingsPanel() {
         </p>
       </section>
 
-      <section className="rounded-card border border-border bg-surface overflow-hidden">
-        <div className="grid grid-cols-[2.5rem_1fr_4.5rem_3rem_3rem_3rem] items-center border-b border-border px-4 py-2 text-[11px] text-muted">
-          <div />
-          <div>菜单</div>
-          <div>类型</div>
-          <div className="text-center">显示</div>
-          <div className="text-center">设置</div>
-          <div className="text-center">数字</div>
-        </div>
-
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragEnd={handleDragEnd}
-        >
-          <SortableContext
-            items={orderedEntries.map(e => e.id)}
-            strategy={verticalListSortingStrategy}
-          >
-            {orderedEntries.map((entry) => (
-              <SortableItem
-                key={entry.id}
-                entry={entry}
-                hidden={hiddenSet.has(entry.id)}
-                onToggleHidden={toggleHidden}
-                badgeEnabled={entry.id === '/monitor' ? badgeEnabled : undefined}
-                onToggleBadge={entry.id === '/monitor' ? toggleBadge : undefined}
-              />
-            ))}
-          </SortableContext>
-        </DndContext>
-
-        {menus.isLoading && (
-          <div className="px-5 py-10 text-center text-sm text-muted">正在加载菜单...</div>
-        )}
-      </section>
+      {groups.map(g => (
+        <section key={g.group} className="rounded-card border border-border bg-surface overflow-hidden">
+          <div className="flex items-center gap-2 border-b border-border px-4 py-2 text-[11px] font-medium uppercase tracking-wider text-muted">
+            <span>{g.group}</span>
+            <span className="text-[10px] font-normal normal-case tracking-normal text-muted/60">
+              {g.entries.length} 项
+            </span>
+          </div>
+          <div className="grid grid-cols-[1fr_4.5rem_3rem_3rem_3rem] items-center border-b border-border px-4 py-2 text-[11px] text-muted">
+            <div>菜单</div>
+            <div>类型</div>
+            <div className="text-center">显示</div>
+            <div className="text-center">设置</div>
+            <div className="text-center">数字</div>
+          </div>
+          {g.entries.map((entry) => (
+            <MenuRow
+              key={entry.id}
+              entry={entry}
+              hidden={hiddenSet.has(entry.id)}
+              onToggleHidden={toggleHidden}
+              badgeEnabled={entry.id === '/monitor' ? badgeEnabled : undefined}
+              onToggleBadge={entry.id === '/monitor' ? toggleBadge : undefined}
+            />
+          ))}
+          {menus.isLoading && g.group === '行情分析' && (
+            <div className="px-5 py-10 text-center text-sm text-muted">正在加载菜单...</div>
+          )}
+        </section>
+      ))}
     </div>
   )
 }

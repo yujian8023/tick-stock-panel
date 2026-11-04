@@ -16,9 +16,10 @@ import {
   SlidersHorizontal,
   AlertTriangle,
   Info,
+  ShieldOff,
   WandSparkles,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { EndpointTestDialog } from '@/components/EndpointTestDialog'
 import { api, type ExtDataConfig } from '@/lib/api'
 import {
@@ -58,7 +59,57 @@ import { ExtDataStatCard } from '@/components/ext-data/ExtDataStatCard'
 import { CreateExtDialog } from '@/components/ext-data/CreateExtDialog'
 import { EditExtDialog } from '@/components/ext-data/EditExtDialog'
 
+/** 数据页（仅管理员）— 数据源管理 / 同步任务 / 扩展数据。
+ * 页面内先校验角色; 非管理员显示无权限提示（后端数据运维 API 已二次校验）。
+ */
 export function Data() {
+  return (
+    <AdminGate>
+      <DataPanel />
+    </AdminGate>
+  )
+}
+
+/** 管理员守卫：非 admin 显示无权限提示 */
+function AdminGate({ children }: { children: React.ReactNode }) {
+  const navigate = useNavigate()
+  const meQuery = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const me = meQuery.data
+  if (meQuery.isLoading || !me) {
+    return (
+      <div className="min-h-[50vh] grid place-items-center bg-base">
+        <Loader2 className="h-5 w-5 animate-spin text-muted" />
+      </div>
+    )
+  }
+  if (me.role !== 'admin') {
+    return (
+      <div className="min-h-[50vh] grid place-items-center bg-base">
+        <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+          <div className="grid h-12 w-12 place-items-center rounded-full bg-danger/10 text-danger">
+            <ShieldOff className="h-6 w-6" />
+          </div>
+          <div className="text-sm font-medium text-foreground">无管理员权限</div>
+          <p className="text-xs text-muted">数据页（数据源管理 / 同步 / 扩展数据）仅对管理员开放，用于保护行情原始数据不被普通用户改动。</p>
+          <button
+            onClick={() => navigate('/')}
+            className="inline-flex h-8 items-center rounded-btn bg-accent px-3 text-xs font-medium text-white transition-colors hover:bg-accent/90 cursor-pointer"
+          >
+            返回看板
+          </button>
+        </div>
+      </div>
+    )
+  }
+  return <>{children}</>
+}
+
+function DataPanel() {
   const qc = useQueryClient()
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
   const startTime = useRef<number | null>(null)

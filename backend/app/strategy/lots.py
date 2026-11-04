@@ -5,6 +5,7 @@
 不做 API、不做引擎重载。
 """
 from __future__ import annotations
+from app.services import tenant
 
 import json
 import logging
@@ -24,7 +25,7 @@ _MAX_ID_LEN = 40 - 2  # 派生规则 id 后缀 "_p" / "_d"
 
 
 def _dir(data_dir: Path) -> Path:
-    d = data_dir / "user_data" / "lots"
+    d = tenant.priv_base() / "lots"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

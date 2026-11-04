@@ -14,6 +14,7 @@
   - 第一版只支持 AND（多条件同时满足）。
 """
 from __future__ import annotations
+from app.services import tenant
 
 import json
 import logging
@@ -131,7 +132,7 @@ def materialize_factor_columns(
 
 # ── 持久化（镜像 strategy/config.py 的写法）──────────────
 def _dir(data_dir: Path) -> Path:
-    d = data_dir / "user_data" / "custom_signals"
+    d = tenant.priv_base() / "custom_signals"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

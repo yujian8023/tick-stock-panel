@@ -95,6 +95,13 @@ export function Dashboard() {
     && (ds.enriched?.trading_days ?? 0) === 0
     && (ds.daily?.trading_days ?? 0) === 0
 
+  // 角色: 数据获取/管道仅管理员可用, 普通用户只读展示
+  const me = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+  })
+  const isAdmin = me.data?.role === 'admin'
+
   // ===== 盘后管道触发(看板内一键获取数据) =====
   const [fetchJobId, setFetchJobId] = useState<string | null>(null)
   const fetchStatus = useQuery({
@@ -120,12 +127,12 @@ export function Dashboard() {
   // 「开始获取」前若无除权因子能力, 先弹前置确认 (adjGate.guard)
   const adjGate = useAdjFactorSyncGate()
   useEffect(() => {
-    if (!hasNoData) return
+    if (!hasNoData || !isAdmin) return
     if (settings.data?.onboarding_completed === false) return  // 还在引导流程中,不重复弹
     if (sessionStorage.getItem('tf_welcome_shown')) return
     sessionStorage.setItem('tf_welcome_shown', '1')
     setShowWelcomeModal(true)
-  }, [hasNoData, settings.data?.onboarding_completed])
+  }, [hasNoData, isAdmin, settings.data?.onboarding_completed])
 
   // 同步完成后刷新看板数据
   useEffect(() => {
@@ -150,9 +157,11 @@ export function Dashboard() {
   }, [hasNoData, fetchJobId])
 
   // 手动刷新: 先重建后端 Polars 缓存(解决跨天残留), 再重新拉看板数据
+  // 缓存重建对全部登录用户开放(11-03 口径): refreshCache 不再 403, 全角色可触发
   const handleRefresh = () => {
     setManualFetching(true)
     api.refreshCache()
+      .catch(() => {})
       .then(() => qc.invalidateQueries({ queryKey: ['overview-market'] }))
       .finally(() => {
         overview.refetch().finally(() => setManualFetching(false))
@@ -206,8 +215,8 @@ export function Dashboard() {
 
   return (
     <div className="min-h-full bg-base p-1.5">
-      {/* 无本地数据常驻引导卡片 —— 一键触发盘后管道获取数据(无 Key 也可) */}
-      {hasNoData && (
+      {/* 无本地数据常驻引导卡片 —— 一键触发盘后管道获取数据(仅管理员) */}
+      {hasNoData && isAdmin && (
         <FetchDataCard
           isFetching={isFetching}
           isStarting={startFetch.isPending}
@@ -218,6 +227,11 @@ export function Dashboard() {
           isTickflowProvider={isTickflowProvider}
           providerLabel={providerLabel}
         />
+      )}
+      {hasNoData && !isAdmin && (
+        <div className="mb-2 rounded-btn border border-border bg-card p-3 text-xs text-muted">
+          本地数据尚未就绪。数据由管理员统一获取与维护，如有疑问请联系管理员。
+        </div>
       )}
       {/* 首次使用自动弹窗(同会话仅一次) */}
       <AnimatePresence>

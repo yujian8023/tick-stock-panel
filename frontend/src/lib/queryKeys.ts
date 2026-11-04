@@ -117,6 +117,8 @@ export const QK = {
   paperStats:           (acc: string) => ['paper', 'stats', acc] as const,
   paperCompare:         ['paper', 'compare'] as const,
   paperAutoRules:       (acc: string) => ['paper', 'auto-rules', acc] as const,
+  paperBoundRun:        (acc: string) => ['paper', 'bound-run', acc] as const,
+  paperBacktestRuns:    ['paper', 'backtest-runs'] as const,
   alerts:               (source?: string) => ['alerts', source ?? ''] as const,
 
   // AI 大盘复盘

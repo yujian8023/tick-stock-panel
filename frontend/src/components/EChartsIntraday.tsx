@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as echarts from 'echarts'
 import type { ECharts, EChartsOption } from 'echarts'
-import type { MinuteKlineRow, PriceLimitInfo } from '@/lib/api'
+import type { MinuteKlineRow, PriceLimitInfo, TSignalCoefficients, TSignalRow } from '@/lib/api'
 import { computeIntradayAverage, formatMinuteTime, FULL_DAY_TIMES, summarizeMinutes, type DailySummary } from '@/lib/intraday-chart'
 import { useChartTheme, type ChartTheme } from '@/lib/theme'
 
@@ -29,6 +29,10 @@ interface Props {
   priceLines?: { value: number; label?: string; color?: string }[]
   showLimitLines?: boolean
   showAvgLine?: boolean
+  /** 做T分时信号 (A档): B红买点 / S蓝卖点 */
+  tSignals?: TSignalRow[]
+  /** 做T动态阈值快照 (用于边界线与图例) */
+  tCoefficients?: TSignalCoefficients
 }
 
 function fmtAmt(v: number | null | undefined): string {
@@ -64,7 +68,7 @@ function getLimitPrices(prevClose: number, priceLimit?: PriceLimitInfo): {
   return { limitUp, limitDown, upPct, downPct }
 }
 
-function buildOption(data: MinuteKlineRow[], prevClose: number | undefined, avgPrices: (number | null)[], lineColor: string, areaColor: string, yMode: YMode, ct: ChartTheme, priceLimit?: PriceLimitInfo, showLimitLines = true, showAvgLine = true, priceLines: Props['priceLines'] = []): EChartsOption {
+function buildOption(data: MinuteKlineRow[], prevClose: number | undefined, avgPrices: (number | null)[], lineColor: string, areaColor: string, yMode: YMode, ct: ChartTheme, priceLimit?: PriceLimitInfo, showLimitLines = true, showAvgLine = true, priceLines: Props['priceLines'] = [], tSignals: TSignalRow[] = [], tCoefficients: TSignalCoefficients = {}): EChartsOption {
   // 无涨跌幅标的 (注册制新股上市初期窗口, 后端 no_limit 标记): 不存在可信
   // 涨跌停带, 自适应/涨跌停两类模式都退化为纯数据对称范围, 也不画涨跌停虚线
   const limitLinesActive = showLimitLines && !priceLimit?.no_limit
@@ -144,6 +148,76 @@ function buildOption(data: MinuteKlineRow[], prevClose: number | undefined, avgP
     })
   }
 
+  // ── 做T信号 (A档): B红买点 / S蓝卖点 + 动态低吸/高抛边界线 ──
+  const tMarkPoints = tSignals
+    .map((s) => {
+      const ti = timeIndexMap.get(s.time)
+      if (ti === undefined) return null
+      const isBuy = s.side === 'buy'
+      return {
+        name: isBuy ? 'B' : 'S',
+        coord: [ti, s.price] as [number, number],
+        value: isBuy ? 'B' : 'S',
+        symbol: 'circle',
+        symbolSize: 27,
+        itemStyle: {
+          color: isBuy ? '#C74040' : '#2563EB',
+          borderColor: '#ffffff',
+          borderWidth: 1.5,
+          shadowBlur: 4,
+          shadowColor: 'rgba(0,0,0,0.25)',
+        },
+        label: { show: true, color: '#fff', fontSize: 11, fontWeight: 700 },
+        tooltip: { formatter: () => `${isBuy ? '做T买点 B' : '做T卖点 S'} @${s.time}<br/>${s.reason}` },
+      }
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+
+  // 动态边界线: 用最新分时均价 × (1 ∓ 动态阈值%) 画低吸/高抛虚线
+  if (tCoefficients && (tCoefficients.buy_threshold_pct || tCoefficients.sell_threshold_pct)) {
+    const lastAvgVal = [...avgData].reverse().find((v): v is number => isValidPrice(v))
+    if (lastAvgVal != null) {
+      const buyTh = tCoefficients.buy_threshold_pct ?? 0
+      const sellTh = tCoefficients.sell_threshold_pct ?? 0
+      if (buyTh > 0) {
+        markLineData.push({
+          yAxis: lastAvgVal * (1 - buyTh / 100),
+          lineStyle: { color: 'rgba(45,155,101,0.55)', type: 'dashed', width: 1 },
+          label: {
+            show: true,
+            formatter: `低吸 ${buyTh.toFixed(1)}%`,
+            position: 'insideEndTop',
+            color: '#2D9B65',
+            backgroundColor: ct.tooltipBg,
+            borderRadius: 4,
+            padding: [2, 6],
+            fontSize: 10,
+            fontFamily: 'JetBrains Mono, monospace',
+          },
+          symbol: 'none',
+        })
+      }
+      if (sellTh > 0) {
+        markLineData.push({
+          yAxis: lastAvgVal * (1 + sellTh / 100),
+          lineStyle: { color: 'rgba(199,64,64,0.55)', type: 'dashed', width: 1 },
+          label: {
+            show: true,
+            formatter: `高抛 ${sellTh.toFixed(1)}%`,
+            position: 'insideEndTop',
+            color: '#C74040',
+            backgroundColor: ct.tooltipBg,
+            borderRadius: 4,
+            padding: [2, 6],
+            fontSize: 10,
+            fontFamily: 'JetBrains Mono, monospace',
+          },
+          symbol: 'none',
+        })
+      }
+    }
+  }
+
   let yMin: number | undefined
   let yMax: number | undefined
   let maxDiff = 0
@@ -201,6 +275,32 @@ function buildOption(data: MinuteKlineRow[], prevClose: number | undefined, avgP
       maxDiff = Math.max(maxDiff, monitoredDiff)
       yMin = prevClose - maxDiff
       yMax = prevClose + maxDiff
+    }
+  }
+
+  // 做T markArea 淡带: 最新动态边界 × 已有数据区间 (低吸带/高抛带)
+  let lastIdx = -1
+  for (let i = 0; i < closes.length; i++) {
+    if (isValidPrice(closes[i])) lastIdx = i
+  }
+  const tMarkArea: any[] = []
+  if (lastIdx >= 0 && tCoefficients) {
+    const buyTh = tCoefficients.buy_threshold_pct ?? 0
+    const sellTh = tCoefficients.sell_threshold_pct ?? 0
+    const lastAvgVal = [...avgData].reverse().find((v): v is number => isValidPrice(v))
+    if (lastAvgVal != null) {
+      if (buyTh > 0 && yMin != null) {
+        tMarkArea.push([
+          { xAxis: 0, yAxis: yMin, itemStyle: { color: 'rgba(45,155,101,0.05)' } },
+          { xAxis: lastIdx, yAxis: lastAvgVal * (1 - buyTh / 100) },
+        ])
+      }
+      if (sellTh > 0 && yMax != null) {
+        tMarkArea.push([
+          { xAxis: 0, yAxis: lastAvgVal * (1 + sellTh / 100), itemStyle: { color: 'rgba(199,64,64,0.05)' } },
+          { xAxis: lastIdx, yAxis: yMax },
+        ])
+      }
     }
   }
 
@@ -381,6 +481,10 @@ function buildOption(data: MinuteKlineRow[], prevClose: number | undefined, avgP
         areaStyle,
         connectNulls: true,
         markLine: markLineData.length > 0 ? { symbol: 'none', data: markLineData, animation: false, silent: true } : undefined,
+        markPoint: tMarkPoints.length > 0
+          ? { symbol: 'none', data: tMarkPoints, animation: false, silent: false }
+          : undefined,
+        markArea: tMarkArea.length > 0 ? { silent: true, data: tMarkArea } : undefined,
       },
       ...(showAvgLine ? [{
         name: '均价',
@@ -417,6 +521,8 @@ export function EChartsIntraday({
   priceLines,
   showLimitLines = true,
   showAvgLine = true,
+  tSignals = [],
+  tCoefficients = {},
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const chartRef = useRef<ECharts | null>(null)
@@ -529,12 +635,12 @@ export function EChartsIntraday({
       }
       fullDayToDataIdx.current = mapping
 
-      chart.setOption(buildOption(data, prevClose, avgPrices, lineColor, areaFill, yMode, ct, priceLimit, showLimitLines, showAvgLine, priceLines), true)
+      chart.setOption(buildOption(data, prevClose, avgPrices, lineColor, areaFill, yMode, ct, priceLimit, showLimitLines, showAvgLine, priceLines, tSignals, tCoefficients), true)
     } else {
       fullDayToDataIdx.current = new Map()
       chart.clear()
     }
-  }, [data, prevClose, height, lineColor, areaFill, yMode, ct, priceLimit, showLimitLines, showAvgLine, priceLines])
+  }, [data, prevClose, height, lineColor, areaFill, yMode, ct, priceLimit, showLimitLines, showAvgLine, priceLines, tSignals, tCoefficients])
 
   useEffect(() => {
     return () => {

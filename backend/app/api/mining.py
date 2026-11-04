@@ -39,6 +39,7 @@ from app.services.mining_schedule import (
     MINING_ALGORITHM_VERSION,
     build_data_fingerprint,
 )
+from app.services.strategy_engines import get_strategy_engine
 
 router = APIRouter(prefix="/api/backtest/mining", tags=["backtest"])
 # 校验时动态读取 (含运行期注册的自定义/复合因子)
@@ -200,11 +201,14 @@ def list_runs(
 
 @router.post("/runs")
 def start_run(payload: MiningStartRequest, request: Request) -> dict[str, Any]:
+    # P1-4: 因子挖掘(重计算)消耗 backtest_monthly 配额(未登录/管理员不限)
+    from app.api.quota import require_quota
+    require_quota(request, "backtest_monthly")
     manager = _manager(request)
     worker_request = payload.model_dump(mode="json", exclude={"force"})
     try:
         _validate_selected_strategies(
-            request.app.state.strategy_engine,
+            get_strategy_engine(request),
             payload.strategy_ids,
             payload.asset_type,
         )
@@ -274,13 +278,16 @@ def cancel_run(run_id: str, request: Request) -> dict[str, Any]:
 
 @router.post("/auto")
 def start_auto_run(payload: MiningAutoStartRequest, request: Request) -> dict[str, Any]:
-    """自动挖掘: L1 统计筛选全量因子 → 达标池 → 复用挖掘任务管理启动嵌套样本外验证。
+    """自动挖掘: L1 全量筛选 → 达标池 → 复用挖掘任务管理启动嵌套样本外验证。
 
-    筛选结果随请求持久化 (request.auto_screening), 供结果页展示达标因子清单与
-    失败原因分布; 无达标因子时返回 started=false 而不是报错。
+    异步化: L1 全量因子筛选 (数十秒~分钟) 移至 mining worker 首阶段执行, API 秒级
+    返回 run_id, 前端经 SSE/轮询跟踪; 筛选结果由 worker 回写 request.auto_screening
+    (前端结果页零改动), 无达标因子时 run 正常结束、结果页展示 0 达标原因分布。
+    旧同步实现会触发前端 30s fetch abort, 报"请求超时 (30s)"。
     """
-    from app.services.auto_mining import screen_all_factors
-
+    # P1-4: 因子挖掘(重计算)消耗 backtest_monthly 配额(未登录/管理员不限)
+    from app.api.quota import require_quota
+    require_quota(request, "backtest_monthly")
     manager = _manager(request)
     data_dir = request.app.state.repo.store.data_dir
     try:
@@ -291,21 +298,6 @@ def start_auto_run(payload: MiningAutoStartRequest, request: Request) -> dict[st
             start=payload.start,
             end=payload.end,
         )
-        engine = getattr(request.app.state, "backtest_engine", None)
-        if engine is None:
-            from app.backtest.engine import BacktestEngine
-
-            engine = BacktestEngine(request.app.state.repo)
-            request.app.state.backtest_engine = engine
-        all_dates = enriched_partition_dates(data_dir, payload.asset_type)
-        screen_end = payload.end or (all_dates[-1] if all_dates else date.today())
-        screening = screen_all_factors(
-            engine,
-            asset_type=payload.asset_type,
-            start=payload.start,
-            end=screen_end,
-            profile=payload.budget_profile,
-        )
     except (MiningRunValidationError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except EnrichedGenerationUnavailableError as exc:
@@ -314,11 +306,8 @@ def start_auto_run(payload: MiningAutoStartRequest, request: Request) -> dict[st
             detail="行情数据正在更新(enriched 发布中), 请等数据更新完成后再开始挖掘",
         ) from exc
 
-    if not screening["pool"]:
-        return {"started": False, "reason": "no_qualified_factors", "screening": screening}
-
     worker_request = {
-        "factor_names": screening["pool"],
+        "factor_names": [],  # auto: 由 worker 首阶段全量筛选注入
         "strategy_ids": [],
         "symbols": None,
         "asset_type": payload.asset_type,
@@ -333,7 +322,6 @@ def start_auto_run(payload: MiningAutoStartRequest, request: Request) -> dict[st
         "beam_width": 12,
         "max_finalists": MAX_FINALISTS,
         "auto": True,
-        "auto_screening": screening,
     }
     try:
         fingerprint = build_data_fingerprint(
@@ -356,7 +344,7 @@ def start_auto_run(payload: MiningAutoStartRequest, request: Request) -> dict[st
         ) from exc
     except MiningRunStoreError as exc:
         raise HTTPException(status_code=500, detail="failed to persist mining run") from exc
-    return {"started": True, "run": _project_run(manager.store, manifest), "screening": screening}
+    return {"started": True, "run": _project_run(manager.store, manifest)}
 
 
 @router.get("/runs/{run_id}/result")
@@ -526,7 +514,7 @@ def _candidate_service(request: Request):
         data_dir,
         manager.store,
         CandidateStore(data_dir),
-        request.app.state.strategy_engine,
+        get_strategy_engine(request),
         monitor_state_invalidator=(
             monitor_engine.invalidate_strategy_state
             if monitor_engine is not None

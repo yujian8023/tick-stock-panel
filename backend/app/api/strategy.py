@@ -38,7 +38,9 @@ logger = logging.getLogger(__name__)
 
 
 def _get_engine(request: Request) -> StrategyEngine:
-    engine = getattr(request.app.state, "strategy_engine", None)
+    from app.services.strategy_engines import get_strategy_engine
+
+    engine = get_strategy_engine(request)
     if not engine:
         raise HTTPException(status_code=503, detail="策略引擎未初始化")
     return engine
@@ -699,7 +701,11 @@ def _validate_strategy_id(strategy_id: str) -> str:
 def _target_dir(data_dir: Path, source: str) -> Path:
     if source not in {"ai", "custom", "composite"}:
         raise ValueError("target_source 必须是 ai、custom 或 composite")
-    return data_dir / "strategies" / source
+    from app.services import tenant
+
+    priv = tenant.user_priv_dir()
+    base = priv if priv is not None else data_dir
+    return base / "strategies" / source
 
 
 def _prepare_strategy_code(req: StrategyCodeValidateRequest | StrategyCodeSaveRequest) -> dict:
@@ -1219,13 +1225,41 @@ def delete_strategy(strategy_id: str, request: Request):
             detail=f"该策略被叠加策略 {dependents} 引用，请先解除引用后再删除",
         )
 
+    # 模拟盘绑定检查: 删除被绑定策略会令对应账户调仓静默失效, 提示先解绑 (与 dependents 同级 fail-closed)
+    try:
+        from app.strategy import paper as _paper_mod
+        from app.strategy.paper_rebalance import get_bound as _get_bound
+
+        bound_accs: list[str] = []
+        for _acc in _paper_mod.list_accounts(_data_dir(request)):
+            _b = _get_bound(_data_dir(request), _acc["id"])
+            if _b and _b.get("strategy_id") == strategy_id:
+                bound_accs.append(_acc["name"] or _acc["id"])
+    except Exception:  # noqa: BLE001
+        bound_accs = []
+    if bound_accs:
+        raise HTTPException(
+            status_code=409,
+            detail=f"该策略已被模拟盘账户 {bound_accs} 绑定，请先在模拟盘解绑后再删除",
+        )
+
     path = s.file_path
     data_dir = _data_dir(request)
     if path is None or s.source not in {"custom", "ai", "composite"}:
         raise HTTPException(status_code=400, detail="策略源文件路径无效, 无法删除")
 
+    # 允许目录须与引擎加载视角一致: 租户 → user_data/users/{uid}/strategies/{source};
+    # 无租户(面板密码/后台) → 全局 strategies/{source} (兼容旧数据)
+    from app.services import tenant as _tenant
+
+    _uid = _tenant.current_user_id()
+    strategy_root = (
+        data_dir / "user_data" / "users" / str(_uid) / "strategies"
+        if _uid is not None
+        else data_dir / "strategies"
+    )
     try:
-        allowed_dir = (data_dir / "strategies" / s.source).resolve()
+        allowed_dir = (strategy_root / s.source).resolve()
         resolved_path = path.resolve()
     except (OSError, RuntimeError) as e:
         raise HTTPException(status_code=409, detail=f"无法访问策略文件: {e}") from e

@@ -12,6 +12,7 @@
 文件路径: data/user_data/strategy_cache.json
 """
 from __future__ import annotations
+from app.services import tenant
 
 import json
 import logging
@@ -43,7 +44,7 @@ _file_lock = threading.Lock()
 
 
 def _cache_path(data_dir: Path) -> Path:
-    return data_dir / "user_data" / _CACHE_FILENAME
+    return tenant.priv_base() / _CACHE_FILENAME
 
 
 def _enriched_parquet_path(data_dir: Path, as_of: str) -> Path:

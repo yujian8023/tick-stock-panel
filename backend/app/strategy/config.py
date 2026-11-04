@@ -29,7 +29,9 @@ def _invalidate_override_cache(path: Path) -> None:
 
 
 def _overrides_dir(data_dir: Path) -> Path:
-    d = data_dir / "user_data" / "strategy_overrides"
+    from app.services import tenant
+
+    d = tenant.priv_base() / "strategy_overrides"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -40,7 +42,9 @@ def _path(data_dir: Path, strategy_id: str, *, ensure_dir: bool = True) -> Path:
     if ensure_dir:
         d = _overrides_dir(data_dir)
     else:
-        d = data_dir / "user_data" / "strategy_overrides"
+        from app.services import tenant
+
+        d = tenant.priv_base() / "strategy_overrides"
     return d / f"{strategy_id}.json"
 
 

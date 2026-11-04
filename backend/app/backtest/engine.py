@@ -757,6 +757,13 @@ class BacktestEngine:
                             exit_triggered = True
                             exit_reason = "stop_loss"
 
+                    # 止盈 — 用当日 close 检测 (止损之后, 信号/max_hold 之前)
+                    if not exit_triggered and config.take_profit_pct is not None:
+                        pnl_tp = (float(sym_close[i]) - entry_price) / entry_price
+                        if pnl_tp >= abs(config.take_profit_pct):
+                            exit_triggered = True
+                            exit_reason = "take_profit"
+
                     # 信号退出 (优先于 max_hold: 卖点信号是策略主动离场)
                     if not exit_triggered and sym_ext[i]:
                         exit_triggered = True

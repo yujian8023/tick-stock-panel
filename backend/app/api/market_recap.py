@@ -15,13 +15,14 @@ from __future__ import annotations
 import logging
 from datetime import date as date_cls
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.services import auction_benchmark, dragon_tiger, market_recap_reports, preferences
+from app.services import auction_benchmark, auction_scan, dragon_tiger, market_recap_reports, preferences
 from app.services.market_recap import recap_market_stream
 from app.services.ndjson_heartbeat import with_heartbeat
+from app.api.admin_users import require_admin
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,32 @@ def get_auction_benchmark(
     )
 
 
+@router.get("/auction-scan")
+def get_auction_scan(
+    request: Request,
+    date: str | None = Query(default=None, description="目标日 YYYY-MM-DD, 缺省取最近一次扫描"),
+):
+    """全市场竞价扫描结果 (9:25 竞价终态后自动采集, 按日落盘)。
+
+    口径: 高开 ≥5% 且竞价量比 ≥10。登录用户可读; 无数据时 state=no_data。
+    """
+    target = None
+    if date:
+        try:
+            target = date_cls.fromisoformat(date)
+        except ValueError:
+            raise HTTPException(400, f"date 格式应为 YYYY-MM-DD, 收到: {date}")
+    return auction_scan.get_scan(request.app.state.repo.store.data_dir, target)
+
+
+@router.post("/auction-scan/run")
+def run_auction_scan(request: Request, _: dict = Depends(require_admin)):
+    """管理员手动触发全市场竞价扫描 (force 绕过时间窗, 用于补扫/测试)。"""
+    repo = request.app.state.repo
+    capset = getattr(request.app.state, "capabilities", None)
+    return auction_scan.run_auction_scan(repo, capset, force=True)
+
+
 @router.post("/analyze")
 async def analyze_market(request: Request, req: AnalyzeRequest):
     """AI 大盘复盘 — NDJSON 流式返回。
@@ -87,6 +114,11 @@ async def analyze_market(request: Request, req: AnalyzeRequest):
       {"type":"error","message":"..."}
       {"type":"done"}
     """
+    # P1-4: AI 生成消耗 ai_daily 配额(未登录/管理员不限), 超限 429 在流启动前返回
+    from app.api.quota import require_quota
+    require_quota(request, "ai_daily")
+
+    from datetime import date as date_cls
     from datetime import date as date_cls
 
     repo = request.app.state.repo

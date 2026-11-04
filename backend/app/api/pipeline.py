@@ -5,8 +5,9 @@ import asyncio
 import concurrent.futures as _cf
 import logging
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.admin_users import require_admin
 from app.jobs import daily_pipeline
 from app.services.pipeline_jobs import (
     JobCancelledError,
@@ -26,7 +27,7 @@ router = APIRouter(prefix="/api/pipeline", tags=["pipeline"])
 
 
 @router.post("/run")
-async def run_now(request: Request) -> dict:
+async def run_now(request: Request, _: dict = Depends(require_admin)) -> dict:
     """异步触发盘后管道,立即返回 job_id。客户端轮询 /jobs/{id} 拿进度。"""
     return await trigger_pipeline_job(
         request.app.state.repo,
@@ -104,7 +105,7 @@ def get_job(job_id: str) -> dict:
 
 
 @router.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: str) -> dict:
+def cancel_job(job_id: str, _: dict = Depends(require_admin)) -> dict:
     """手动取消一个 running 的 job(协作式: 拉取线程在当前分块完成后自行退出)。"""
     j = job_store.get(job_id)
     if not j:
