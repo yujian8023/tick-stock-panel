@@ -202,6 +202,23 @@ ENRICHED_COLUMNS: dict[str, dict[str, str]] = {
     "signal_limit_down":       "跌停",
     "signal_limit_down_recovery": "跌停翘板(跌停后回升)",
     "signal_broken_limit_up":  "炸板(最高触及涨停但收盘未封住)",
+    # ── 缠论结构列 (czsc 识别引擎输出, 见 indicators/chan; 按日快照 JOIN) ──
+    "chan_fx_mark":            "缠论最新分型方向 (G顶/D底)",
+    "chan_fx_dt":              "缠论最新分型日期",
+    "chan_fx_price":           "缠论最新分型价格",
+    "chan_bi_direction":       "缠论末笔方向 (up/down)",
+    "chan_bi_a_dt":            "缠论末笔起点日期",
+    "chan_bi_b_dt":            "缠论末笔终点日期",
+    "chan_bi_a_price":         "缠论末笔起点价格",
+    "chan_bi_b_price":         "缠论末笔终点价格",
+    "chan_bi_len":             "缠论末笔构成K线数",
+    "chan_zs_count":           "缠论已确认中枢数量",
+    "chan_last_zs_high":       "缠论最新中枢上沿",
+    "chan_last_zs_low":        "缠论最新中枢下沿",
+    "chan_low_60d":            "识别窗口60日最低价(底部判定基准)",
+    "signal_chan_buy_1":       "缠论简化1买: 最新分型为底分型且末笔向下",
+    "signal_chan_zs_breakout": "缠论中枢突破: 收盘突破最新中枢上沿",
+    "signal_chan_bottom_bi":   "缠论底部笔起跳: 末笔向上且起点贴近60日最低(±2%)",
     # ── JOIN 列 (由 repository 从 instruments 表补充) ───
     "name":                    "股票名称 (来自 instruments)",
     "total_shares":            "总股本 (来自 instruments)",
@@ -225,6 +242,11 @@ ENRICHED_COLUMNS_BY_CATEGORY: dict[str, list[str]] = {
     "volatility": ["annual_vol_20d"],
     "rsi":      ["rsi_6", "rsi_14", "rsi_24"],
     "signals":  [k for k in ENRICHED_COLUMNS if k.startswith("signal_")],
+    "chan":     ["chan_fx_mark", "chan_fx_dt", "chan_fx_price", "chan_bi_direction",
+                 "chan_bi_a_dt", "chan_bi_b_dt", "chan_bi_a_price", "chan_bi_b_price",
+                 "chan_bi_len", "chan_zs_count", "chan_last_zs_high", "chan_last_zs_low",
+                 "chan_low_60d", "signal_chan_buy_1", "signal_chan_zs_breakout",
+                 "signal_chan_bottom_bi"],
     "join":     ["name", "total_shares", "float_shares"],
 }
 
@@ -846,6 +868,11 @@ def compute_limit_signals(
     # 生效涨跌停价: 维表日期与行情日期一致时使用权威值, 否则使用理论价。
     # 旧版维表没有 as_of, 保持仅在最新行情日使用权威值的兼容行为。
     _SENTINEL = 10000.0
+    # 权威价合理性容差: 权威涨停/跌停价应≈理论价(板块 pct 整数算术)。数据源脏值
+    # (如昨收/参考价被误填进 limit_up、复权错位) 会偏离 >2%, 此时回退理论价——
+    # 否则 effective 权威价=昨收会让 raw_close >= 昨收-0.005 恒成立, 红盘股全被判涨停
+    # (连板梯队虚增)。与 0/哨兵占位守卫同精神: 只有可信的权威价才采用。
+    _AUTHORITATIVE_TOLERANCE = 0.02
     if "_instrument_as_of" in df.columns:
         authoritative_date = (
             pl.col("_instrument_as_of") == pl.col("date").cast(pl.Date, strict=False)
@@ -861,6 +888,8 @@ def compute_limit_signals(
             & pl.col("limit_up").is_not_null()
             & (pl.col("limit_up") > 0)
             & (pl.col("limit_up") < _SENTINEL)
+            & ((pl.col("limit_up") - pl.col("_theoretical_limit_up")).abs()
+               <= pl.col("_theoretical_limit_up") * _AUTHORITATIVE_TOLERANCE)
         ).then(pl.col("limit_up")).otherwise(pl.col("_theoretical_limit_up"))
     else:
         effective_limit_up = pl.col("_theoretical_limit_up")
@@ -870,6 +899,8 @@ def compute_limit_signals(
             & pl.col("limit_down").is_not_null()
             & (pl.col("limit_down") > 0)
             & (pl.col("limit_down") < _SENTINEL)
+            & ((pl.col("limit_down") - pl.col("_theoretical_limit_down")).abs()
+               <= pl.col("_theoretical_limit_down") * _AUTHORITATIVE_TOLERANCE)
         ).then(pl.col("limit_down")).otherwise(pl.col("_theoretical_limit_down"))
     else:
         effective_limit_down = pl.col("_theoretical_limit_down")
@@ -1552,6 +1583,28 @@ def _compute_storage_batches(
     return pl.concat(parts, how="diagonal_relaxed", rechunk=False)
 
 
+def _publish_chan_follow_pipeline(d: Path) -> None:
+    """缠论快照跟随 enriched 管道重算（失败不阻断管道；czsc 未装时跳过）。"""
+    try:
+        from app.indicators import chan as chan_mod
+
+        if not chan_mod.available():
+            return
+        daily_dir = d / "kline_daily"
+        dates = [p.stem.split("=")[1] for p in daily_dir.glob("date=*") if p.stem.startswith("date=")]
+        if not dates:
+            return
+        from datetime import date as _date
+
+        latest = _date.fromisoformat(max(dates))
+        t0 = _t.perf_counter()
+        out = chan_mod.publish_chan(d, latest)
+        if out is not None:
+            logger.info("缠论快照: %s (%.1fs)", out, _t.perf_counter() - t0)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("缠论快照重算失败(不影响 enriched): %s", e)
+
+
 def run_pipeline(data_dir: Path | None = None,
                  symbols: list[str] | None = None,
                  new_dates_only: bool = False,
@@ -1712,6 +1765,7 @@ def run_pipeline(data_dir: Path | None = None,
         publication.commit()
         t_done = _t.perf_counter()
         logger.info("增量管道完成: %.2fs, %d 行", t_done - t0, written)
+        _publish_chan_follow_pipeline(d)
         return written
 
     # ── 全量 或 除权因子增量 模式 ──
@@ -1891,6 +1945,7 @@ def run_pipeline(data_dir: Path | None = None,
     adj_label = "含复权" if not factors.is_empty() else "无复权"
     logger.info("enriched 完成 [%s]: %.2fs, 共 %d 行, %s",
                 mode, t_done - t0, written, adj_label)
+    _publish_chan_follow_pipeline(d)
     return written
 
 
@@ -2365,6 +2420,10 @@ def _compute_limit_signals_today(df: pl.DataFrame, instruments: pl.DataFrame) ->
     # 维表过期或价格缺失时回退自算理论价。旧版无 as_of 维表保持兼容。
     # 哨兵阈值 10000 用于识别 "新股无涨跌停限制" 的占位值 (实际涨停价不可能上万)。
     _SENTINEL = 10000.0
+    # 权威价合理性容差(与历史路径 _compute_limit_signals 同守卫): 权威涨停/跌停价
+    # 应≈理论价(板块 pct 整数算术)。数据源脏值(昨收/参考价被误填进 limit_up) 会偏离
+    # >2%, 此时不视为权威价、回退理论价——否则 effective=昨收 → 红盘股全被判涨停。
+    _AUTHORITATIVE_TOLERANCE = 0.02
     authoritative_date = (
         pl.col("_instrument_as_of") == trade_date.cast(pl.Date, strict=False)
         if "_instrument_as_of" in df.columns
@@ -2379,6 +2438,8 @@ def _compute_limit_signals_today(df: pl.DataFrame, instruments: pl.DataFrame) ->
             & pl.col("limit_up").is_not_null()
             & (pl.col("limit_up") > 0)
             & (pl.col("limit_up") < _SENTINEL)
+            & ((pl.col("limit_up") - limit_up_price).abs()
+               <= limit_up_price * _AUTHORITATIVE_TOLERANCE)
         )
         no_price_limit = (
             authoritative_date
@@ -2396,6 +2457,8 @@ def _compute_limit_signals_today(df: pl.DataFrame, instruments: pl.DataFrame) ->
             & pl.col("limit_down").is_not_null()
             & (pl.col("limit_down") > 0)
             & (pl.col("limit_down") < _SENTINEL)
+            & ((pl.col("limit_down") - limit_down_price).abs()
+               <= limit_down_price * _AUTHORITATIVE_TOLERANCE)
         )
         effective_limit_down = pl.when(
             has_authoritative_down

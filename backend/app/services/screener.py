@@ -252,6 +252,19 @@ class ScreenerService:
             if "name" not in df_result.columns:
                 df_result = df_result.join(instruments.select(inst_cols), on="symbol", how="left")
 
+        # JOIN 缠论快照 (czsc 识别引擎输出; 缺失时补空列保证列恒存在,
+        # 使 signal_chan_* SQL 条件不因 Binder Error 被吞成空结果)
+        from app.indicators import chan as chan_mod
+
+        if self.asset_type == "stock":
+            snap = chan_mod.load_chan_snapshot(self.repo.store.data_dir, target_date)
+            if not snap.is_empty():
+                keep = [c for c in chan_mod.CHAN_ALL_COLS if c in snap.columns] + ["symbol"]
+                df_result = df_result.join(snap.select(keep), on="symbol", how="left")
+            for col in chan_mod.CHAN_ALL_COLS:
+                if col not in df_result.columns:
+                    df_result = df_result.with_columns(pl.lit(None).alias(col))
+
         return df_result
 
     def _load_enriched_history(self, target_date: date, lookback_days: int) -> pl.DataFrame:
