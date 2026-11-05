@@ -961,3 +961,19 @@ python -m pytest tests/test_accounts.py tests/test_tenant.py -v   # 16 passed
 - `indicators/chan/recognizer.py` `load_chan_snapshot`：指定日期分区缺失时原直接返回空（页面 as_of 2026-11-05 领先快照 2026-11-04 → chan 列整体置空）。修复：回退 ≤ target_date 的最近可用分区。
 
 **部署+验证**：前端 `npx tsc -b && npx vite build`（13.55s）→ `docker cp dist/assets/. + index.html` → 容器 `/app/static`（**注意：懒加载 chunk primitives-*/Screener-*.js 必须一并 cp，只拷主 bundle 会 404 回落旧渲染**）→ `docker restart tsp`；后端 screener.py/recognizer.py docker cp + restart。浏览器强刷验证：布林突破 67 只，勾选「末笔方向」→「向下/向上」真实值、「缠论一买」→ 002086.SZ/600261.SH/002773.SZ「命中」徽标、其余「—」，与后端 run_preset 返回（chan_fx_mark/chan_bi_direction/chan_zs_count/signal_chan_buy_1）一致。
+
+## 阶段 4：AI 个股分析加入缠论维度（11-05 完成，已部署+实测）
+
+用户「ai个股分析中加入缠论分析」→ 后端 AI 分析提示词注入缠论结构维度，报告自动新增「缠论结构」小节。
+
+**改动（backend/app/services/stock_analyzer.py）**：
+- 新增 `_chan_state_part(data_dir, symbol, last_date)`：读该标的 chan 快照（`load_chan_snapshot`，内置回退最近分区）生成一行式结构摘要——最新分型（类型/日期/价格）、当前末笔（方向/起止日/根数/价幅）、中枢（数量/最近区间）、缠论信号命中（一买/中枢突破/底分笔起跳）；无数据/异常返回空串不阻塞分析。
+- `_build_user_prompt` 增加 `chan_state` 参数（空串时跳过该段）。
+- `_SYSTEM_PROMPT` 技术面维度新增「缠论结构」小节规范：仅当用户消息含缠论数据时输出，客观陈述分型/笔/中枢/价格相对中枢位置/信号是否出现，不下买卖结论（与既有红线一致）。
+- `analyze_stock_stream` 取 K 线最后日期调 `_chan_state_part` 注入。
+
+**实测**：`docker cp` + restart；curl POST `/api/stock-analysis/analyze` `{"symbol":"600261.SH"}` → 137 events / 2544 字正文，报告含「缠论结构」小节：底分型 2026-10-28@3.22、向下笔 10-23→10-28（6 根，3.61→3.22）、中枢 1 个 3.08–3.25（当前价 4.91 高于上沿 1.66 元）、缠论一买命中——客观陈述无操作指令。
+
+**前端**：报告 Markdown 渲染通用，无需改动；「缠论结构」小节自动出现在技术面维度下。
+
+**遗留**：回测 chan 支持、行情浏览页叠加按阶段 3 方案声名本次不做。

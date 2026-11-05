@@ -138,6 +138,10 @@ _SYSTEM_PROMPT = """你是一位拥有 15 年 A 股一线研究经验的技术�
 - **形态结构**:近期是否出现突破/破位/双底/双顶/旗形等关键形态
 - **指标信号**:MACD 金叉/死叉/背离、KDJ 超买超卖、RSI 强弱、布林通道位置
 - **量价配合**:放量上涨/缩量回调/量价背离/换手率异动
+- **缠论结构**(仅当用户消息含「缠论结构状态」数据时,新增本小节,标注「缠论」):
+  - 客观陈述最新分型(顶/底分型及位置)、当前末笔(方向、区间与幅度)、中枢数量与最近中枢区间
+  - 客观判断当前价格相对最近中枢的位置(中枢上方/内部/下方)、中枢突破/一买/底分笔起跳等信号是否出现
+  - 只陈述结构事实(如"价格处于最近中枢区间中部,中枢突破信号未触发"),不下买卖结论
 每条结论必须引用具体数值(如"MACD 在 6/12 出现金叉,DIF 0.32 上穿 DEA 0.18"),客观陈述,不下买卖定性。
 
 ### 3. 💰 关键价位(客观价位结构)
@@ -224,6 +228,79 @@ def _paper_position_part(positions: list[dict], close: float | None, raw_close: 
     )
 
 
+# ================================================================
+# 缠论结构摘要(注入 AI 个股分析的提示词,阶段 4)
+# ================================================================
+
+def _chan_state_part(data_dir: Path, symbol: str, last_date) -> str:
+    """读该标的最新缠论快照,生成一行式结构摘要;无数据返回空串。
+
+    只取客观结构状态(分型/末笔/中枢区间/信号命中),不注入任何倾向性判断,
+    由 AI 在系统提示词的缠论维度中客观陈述。快照按 last_date 读取,
+    load_chan_snapshot 已内置回退最近分区, 页面/分析口径领先快照一天也能命中。
+    """
+    try:
+        from app.indicators.chan.recognizer import load_chan_snapshot
+
+        if isinstance(last_date, str):
+            from datetime import date as _date
+            try:
+                last_date = _date.fromisoformat(last_date[:10])
+            except ValueError:
+                return ""
+        snap = load_chan_snapshot(data_dir, last_date)
+        if snap.is_empty():
+            return ""
+        row = snap.filter(snap["symbol"] == symbol)
+        if row.is_empty():
+            return ""
+
+        r = row.row(0, named=True)
+
+        def _v(key):
+            return r.get(key)
+
+        lines = [f"该标的缠论结构状态(数据来自不晚于 {last_date} 的最近可用快照):"]
+        fx = _v("chan_fx_mark")
+        fx_dt, fx_px = _v("chan_fx_dt"), _v("chan_fx_price")
+        if fx:
+            tail = f"@{fx_dt}" if fx_dt else ""
+            tail += f" 价格{fx_px}" if fx_px is not None else ""
+            lines.append(f"- 最新分型: {fx}{tail}")
+        bi_dir = _v("chan_bi_direction")
+        if bi_dir:
+            bi_len = _v("chan_bi_len")
+            tail = f" ({bi_len} 根K线)" if bi_len else ""
+            a_dt, b_dt = _v("chan_bi_a_dt"), _v("chan_bi_b_dt")
+            a_px, b_px = _v("chan_bi_a_price"), _v("chan_bi_b_price")
+            seg = f"{a_dt or '?'}→{b_dt or '?'}{tail}"
+            if a_px is not None and b_px is not None:
+                seg += f", 价幅 {a_px}→{b_px}"
+            lines.append(f"- 当前末笔: {bi_dir} {seg}")
+        zs_count = _v("chan_zs_count")
+        if zs_count:
+            zs_h, zs_l = _v("chan_last_zs_high"), _v("chan_last_zs_low")
+            tail = f" 区间 {zs_l}–{zs_h}" if (zs_h is not None and zs_l is not None) else ""
+            lines.append(f"- 中枢: {zs_count} 个{tail}")
+        sig_hits = [
+            ("缠论一买", _v("signal_chan_buy_1")),
+            ("中枢突破", _v("signal_chan_zs_breakout")),
+            ("底分笔起跳", _v("signal_chan_bottom_bi")),
+        ]
+        hit_names = [n for n, v in sig_hits if v is True]
+        if hit_names:
+            lines.append(f"- 缠论信号: 命中 {' / '.join(hit_names)}")
+        lines.append(
+            "- 请在报告「技术面分析」中新增「缠论结构」小节,客观陈述以上结构状态"
+            "(分型位置/笔的方向与幅度/当前处于中枢的哪个位置/信号是否出现),"
+            "不下买卖结论。"
+        )
+        return "\n".join(lines)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("构建缠论摘要失败(跳过注入): %s", e)
+        return ""
+
+
 def _build_user_prompt(
     kline_tail: list[dict],
     fins: dict[str, list[dict]],
@@ -234,10 +311,12 @@ def _build_user_prompt(
     asset_type: str = "stock",
     paper_positions: list[dict] | None = None,
     raw_close: float | None = None,
+    chan_state: str = "",
 ) -> str:
-    """构建用户消息:标的 + 价位摘要 + 技术指标 JSON + 财务摘要 + 关注点 (+ 虚拟持仓)。
+    """构建用户消息:标的 + 价位摘要 + 技术指标 JSON + 财务摘要 + 关注点 (+ 虚拟持仓 + 缠论状态)。
 
     asset_type 用于区分无财务数据时的文案:指数/ETF 无财务是常态,不走 Free 文案。
+    chan_state 为缠论结构摘要(分型/笔/中枢/信号),czsc 未装或快照缺失时为空串。
     """
     parts: list[str] = [
         f"标的标准代码: {symbol}",
@@ -249,6 +328,9 @@ def _build_user_prompt(
         json.dumps(kline_tail, ensure_ascii=False),
         "```",
     ]
+
+    if chan_state:
+        parts.extend(["", chan_state])
 
     has_fin = any(fins.values())
     if has_fin:
@@ -374,9 +456,11 @@ async def analyze_stock_stream(
         raw_close = float(df.tail(1)["raw_close"][0]) if "raw_close" in df.columns else None
 
         kline_tail = _clean_rows(df, _KLINE_KEEP_COLS)
+        last_date = df.tail(1)["date"][0] if "date" in df.columns else None
+        chan_state = _chan_state_part(data_dir, symbol, last_date)
         user_prompt = _build_user_prompt(kline_tail, fins, levels, close, symbol, focus,
                                          asset_type=asset_type, paper_positions=paper_positions,
-                                         raw_close=raw_close)
+                                         raw_close=raw_close, chan_state=chan_state)
         got_content = False
         async for delta in stream_ai_text(
             [
