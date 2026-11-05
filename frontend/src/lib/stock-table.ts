@@ -33,6 +33,10 @@ export const SIGNAL_FIELDS: [string, string, SignalType][] = [
   ['signal_n_day_low', '60日新低', 'bear'],
   ['signal_boll_breakout_upper', '布林突破', 'bull'],
   ['signal_boll_breakdown_lower', '布林下破', 'bear'],
+  // 缠论信号 (阶段 3; 命中时在信号列展示)
+  ['signal_chan_buy_1', '缠论一买', 'bull'],
+  ['signal_chan_zs_breakout', '中枢突破', 'bull'],
+  ['signal_chan_bottom_bi', '底分笔起跳', 'bull'],
 ]
 
 /** 从一行数据中提取已命中的信号列表 */

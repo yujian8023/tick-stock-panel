@@ -226,10 +226,30 @@ def publish_chan(
 
 
 def load_chan_snapshot(data_dir: Path | str, target_date: date) -> pl.DataFrame:
-    """读指定日期的缠论快照（无则空 DataFrame）。"""
+    """读指定日期的缠论快照（无则回退 ≤ target_date 的最近分区；再无可返回空 DataFrame）。
+
+    盘后管道在最新交易日生成快照; 页面 as_of 可能领先快照一个交易日 (当日未收盘),
+    此时回退最近可用分区, 保证 chan 状态列不因日期错位整体置空。
+    """
     p = Path(data_dir) / CHAN_DIRNAME / f"date={target_date.isoformat()}" / "part.parquet"
     if not p.exists():
-        return pl.DataFrame()
+        parts_dir = Path(data_dir) / CHAN_DIRNAME
+        if parts_dir.exists():
+            candidates = []
+            for d in parts_dir.iterdir():
+                name = d.name
+                if not name.startswith("date="):
+                    continue
+                try:
+                    candidates.append((date.fromisoformat(name[5:]), d))
+                except ValueError:
+                    continue
+            if candidates:
+                latest = max((d for d, _ in candidates if d <= target_date), default=None)
+                if latest is not None:
+                    p = Path(data_dir) / CHAN_DIRNAME / f"date={latest.isoformat()}" / "part.parquet"
+        if not p.exists():
+            return pl.DataFrame()
     try:
         return pl.read_parquet(p)
     except Exception as e:  # noqa: BLE001

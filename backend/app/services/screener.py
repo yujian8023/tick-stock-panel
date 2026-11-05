@@ -288,6 +288,8 @@ class ScreenerService:
                     inst_cols = [c for c in ["symbol", "name", "total_shares", "float_shares"]
                                  if c in instruments.columns]
                     cached = cached.join(instruments.select(inst_cols), on="symbol", how="left")
+                # JOIN 缠论快照 (阶段3: chan 状态列供 matrix/polars 历史策略结果展示; 仅 stock)
+                cached = self._join_chan_snapshot(cached, target_date)
                 elapsed = (time.perf_counter() - t0) * 1000
                 logger.info("_load_enriched_history(%s, %d): repo cache hit, %.1fms, %d rows",
                             target_date, lookback_days, elapsed, len(cached))
@@ -364,6 +366,8 @@ class ScreenerService:
             df_full = df_full.filter(pl.col("date") >= lookback_start)
 
         df_full = df_full.sort(["symbol", "date"])
+        # JOIN 缠论快照 (阶段3: 历史窗口帧带 chan 状态列, matrix 策略结果可展示)
+        df_full = self._join_chan_snapshot(df_full, target_date)
 
         elapsed = (time.perf_counter() - t0) * 1000
         logger.info("_load_enriched_history(%s, %d): computed in %.1fms, %d rows",

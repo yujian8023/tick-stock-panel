@@ -251,7 +251,7 @@ export function AnalysisKChart({
         if (!dateIndex.has(z.start) || !dateIndex.has(z.end)) continue
         markAreaData.push([{
           xAxis: z.start, name: z.label ?? '中枢',
-          itemStyle: { color: z.color ?? 'rgba(139,92,246,0.08)' },
+          itemStyle: { color: z.color ?? 'rgba(139,92,246,0.18)', borderColor: 'rgba(139,92,246,0.5)', borderWidth: 1 },
           label: z.label ? { show: true, position: 'insideTop', distance: 6, color: '#8B5CF6', fontSize: 10 } : undefined,
         }, { xAxis: z.end }])
       }

@@ -945,3 +945,19 @@ python -m pytest tests/test_accounts.py tests/test_tenant.py -v   # 16 passed
 **镜像固化**：阶段 3 代码已 `docker cp` 部署 + `docker restart tsp` 生效（uvicorn 无热加载）；`tsp-secondary:dev` 镜像重建固化见下节。
 
 **遗留**：① buy_1 状态信号偏宽（2833/5564），选股建议主用 zs_breakout/bottom_bi；② 回测 chan 支持、行情浏览页（EChartsCandlestick）叠加按方案声名本次不做；③ 页面 as_of 为 2026-11-05（交易日）时布林突破结果 45 只含 chan 列数据（一买多 false，因命中标的均为涨停高位股，与快照一致）。
+
+### 阶段 3 收尾·样式评估与 chan 列渲染修复（11-05 浏览器实测后，已部署+验证）
+
+用户「浏览器里找下能不能看到 + 看下样式需不需要调整」→ 三处可见性已逐处实测；发现并修复 2 个真实问题 + 1 处样式加强：
+
+**① 分析页中枢矩形可见性（样式）**：`AnalysisKChart.tsx` 中枢 markArea 原 `rgba(139,92,246,0.08)` 在深色底下几乎不可见（canvas 采样对比无显著差异）→ 改为 `color: rgba(139,92,246,0.18) + borderColor: rgba(139,92,246,0.5) + borderWidth: 1`（250-256 行）。验证：截图边缘紫像素 +118 / 填充 +8。
+
+**② 选股器 chan 列值全「—」（真 bug，前端渲染缺失）**：勾选 chan 列后表头出现但值全「—」。根因：`components/stock-table/primitives.tsx` `renderBuiltinDataCell` switch 无 chan 系 case → 全部落 default「—」，即使后端行含 chan 字段。修复：switch 尾部（debt_ratio 后）+9 case——`chan_fx_mark`（顶分型红/底分型绿 badge）、`chan_bi_direction`（向上红/向下绿）、`chan_zs_count`（数字）、`chan_last_zs_high/low`、`chan_low_60d`（fmtPrice）、`signal_chan_buy_1/chan_zs_breakout/chan_bottom_bi`（命中→accent「命中」badge）。
+
+**③ 信号列补缠论 tag**：`lib/stock-table.ts` SIGNAL_FIELDS 尾部 +3（缠论一买/中枢突破/底分笔起跳，bull）——缠论信号命中时结果表「信号」列也展示。
+
+**后端联动修复（否则布林突破等 matrix 策略 chan 列仍空）**：
+- `services/screener.py` `_load_enriched_history`：历史窗口帧原不 join chan 快照 → matrix_native 策略（布林突破等）结果行 chan 全 None。修复：缓存命中与慢路径两个返回点统一 `_join_chan_snapshot(df, target_date)`。
+- `indicators/chan/recognizer.py` `load_chan_snapshot`：指定日期分区缺失时原直接返回空（页面 as_of 2026-11-05 领先快照 2026-11-04 → chan 列整体置空）。修复：回退 ≤ target_date 的最近可用分区。
+
+**部署+验证**：前端 `npx tsc -b && npx vite build`（13.55s）→ `docker cp dist/assets/. + index.html` → 容器 `/app/static`（**注意：懒加载 chunk primitives-*/Screener-*.js 必须一并 cp，只拷主 bundle 会 404 回落旧渲染**）→ `docker restart tsp`；后端 screener.py/recognizer.py docker cp + restart。浏览器强刷验证：布林突破 67 只，勾选「末笔方向」→「向下/向上」真实值、「缠论一买」→ 002086.SZ/600261.SH/002773.SZ「命中」徽标、其余「—」，与后端 run_preset 返回（chan_fx_mark/chan_bi_direction/chan_zs_count/signal_chan_buy_1）一致。

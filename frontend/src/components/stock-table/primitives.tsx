@@ -173,6 +173,59 @@ export function renderBuiltinDataCell(r: any, col: ColumnConfig): ReactNode | nu
     case 'revenue_yoy':   return <td key={col.id} className={numCls}>{r.revenue_yoy != null ? fmtPct(r.revenue_yoy) : '—'}</td>
     case 'net_income_yoy':return <td key={col.id} className={numCls}>{r.net_income_yoy != null ? fmtPct(r.net_income_yoy) : '—'}</td>
     case 'debt_ratio':    return <td key={col.id} className={numCls}>{r.debt_ratio != null ? fmtPct(r.debt_ratio) : '—'}</td>
+    // 缠论 (chan 快照列; 与后端 ENRICHED_COLUMNS chan 类对齐)
+    case 'chan_fx_mark':
+      return (
+        <td key={col.id} className={`${alignTdClass(col.align)}`}>
+          {r.chan_fx_mark ? (
+            <span className={`inline-flex items-center h-5 px-1.5 rounded text-xs font-medium ${r.chan_fx_mark === '顶分型' ? 'text-danger bg-danger/12' : 'text-bear bg-bear/12'}`}>
+              {r.chan_fx_mark}
+            </span>
+          ) : (
+            <span className="text-muted">—</span>
+          )}
+        </td>
+      )
+    case 'chan_bi_direction':
+      return (
+        <td key={col.id} className={`${alignTdClass(col.align)}`}>
+          {r.chan_bi_direction ? (
+            <span className={`text-xs font-medium ${r.chan_bi_direction === '向上' ? 'text-danger' : 'text-bear'}`}>
+              {r.chan_bi_direction}
+            </span>
+          ) : (
+            <span className="text-muted">—</span>
+          )}
+        </td>
+      )
+    case 'chan_zs_count':
+      return (
+        <td key={col.id} className={`${alignTdClass(col.align)}`}>
+          {r.chan_zs_count != null ? (
+            <span className="tabular-nums text-secondary">{r.chan_zs_count}</span>
+          ) : (
+            <span className="text-muted">—</span>
+          )}
+        </td>
+      )
+    case 'chan_last_zs_high':
+      return <td key={col.id} className={numCls}>{r.chan_last_zs_high != null ? fmtPrice(r.chan_last_zs_high) : '—'}</td>
+    case 'chan_last_zs_low':
+      return <td key={col.id} className={numCls}>{r.chan_last_zs_low != null ? fmtPrice(r.chan_last_zs_low) : '—'}</td>
+    case 'chan_low_60d':
+      return <td key={col.id} className={numCls}>{r.chan_low_60d != null ? fmtPrice(r.chan_low_60d) : '—'}</td>
+    case 'signal_chan_buy_1':
+    case 'signal_chan_zs_breakout':
+    case 'signal_chan_bottom_bi':
+      return (
+        <td key={col.id} className={`${alignTdClass(col.align)}`}>
+          {r[key] ? (
+            <span className="inline-flex items-center h-5 px-1.5 rounded bg-accent/12 text-accent text-xs font-medium">命中</span>
+          ) : (
+            <span className="text-muted">—</span>
+          )}
+        </td>
+      )
     default:
       return <td key={col.id} className={`${alignTdClass(col.align)} text-muted`}>—</td>
   }
