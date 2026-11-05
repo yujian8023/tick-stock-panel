@@ -262,6 +262,44 @@ export interface MinuteKlineSession {
   rows: MinuteKlineRow[]
 }
 
+// ===== 做T分时信号 (A档) =====
+export interface TSignalRow {
+  time: string
+  side: 'buy' | 'sell'
+  price: number
+  reason: string
+  coefficients: Record<string, number | string>
+}
+
+export interface TSignalCoefficients {
+  style?: string
+  base_pct?: number
+  volatility_coef?: number
+  market_coef?: number
+  auction_coef_buy?: number
+  auction_coef_sell?: number
+  volume_ratio_coef?: number
+  buy_threshold_pct?: number
+  sell_threshold_pct?: number
+}
+
+export interface TSignalResponse {
+  symbol: string
+  date: string
+  signals: TSignalRow[]
+  coefficients: TSignalCoefficients
+}
+
+export interface TSignalPrefsState {
+  t_signal_style: 'conservative' | 'standard' | 'aggressive'
+  t_signal_base_pct: number
+  t_signal_right_confirm: boolean
+  t_signal_cooldown_min: number
+  t_signal_max_per_day: number
+  t_signal_open_filter: boolean
+  t_signal_tail_filter: boolean
+}
+
 export interface PriceLimitInfo {
   rate: number
   limit_up: number | null
@@ -303,6 +341,20 @@ export interface KlineDailyLatestResponse {
   symbol: string
   row: KlineRow | null
   source: 'live' | 'none'
+}
+
+// ===== 缠论 (阶段3) =====
+export interface ChanFx { dt: string; type: string; price: number }
+export interface ChanBi { a_dt: string; a_price: number; b_dt: string; b_price: number; direction: string }
+export interface ChanZs { start: string; end: string; zg: number; zd: number }
+export interface ChanSeriesResponse {
+  symbol: string
+  end_date: string
+  dates: string[]
+  fx: ChanFx[]
+  bi: ChanBi[]
+  zs: ChanZs[]
+  snapshot?: Record<string, unknown> | null
 }
 
 // ===== Watchlist =====
@@ -753,6 +805,25 @@ export interface AuctionBenchmarkPayload {
   count?: number
   message?: string
   items?: AuctionBenchmarkItem[]
+}
+
+export interface AuctionScanItem {
+  symbol: string
+  name: string
+  open: number
+  prev_close: number
+  gap_pct: number
+  intensity_pct: number
+  volume_hands: number
+}
+
+export interface AuctionScanPayload {
+  state: 'ok' | 'no_data' | 'source_unavailable' | 'window_closed'
+  date?: string | null
+  count?: number
+  scanned?: number
+  message?: string
+  items?: AuctionScanItem[]
 }
 
 // ===== Strategy Engine =====
@@ -1977,6 +2048,38 @@ export interface AuthConfig {
   param?: string
 }
 
+/** 多用户账号体系用户信息（后端 /api/accounts 返回，不含任何密码字段） */
+export interface AccountUser {
+  id: number
+  email: string
+  role: 'admin' | 'pro' | 'free'
+  is_active: boolean
+  email_verified: boolean
+  subscription_expires_at: number | null
+  created_at: number
+  is_admin: boolean
+  quotas: {
+    ai_daily: { limit: number; used: number; unlimited: boolean }
+    backtest_monthly: { limit: number; used: number; unlimited: boolean }
+  }
+}
+
+/** 管理员运营看板聚合（/api/admin/ops/summary, P2-1） */
+export interface AdminOpsSummary {
+  total_users: number
+  new_users: { today: number; week: number; month: number }
+  role_counts: { admin: number; pro: number; free: number }
+  pro_ratio: number
+  active_7d: number
+  quota_usage: {
+    ai_daily_used: number
+    ai_daily_limit: number
+    backtest_monthly_used: number
+    backtest_monthly_limit: number
+  }
+  expiring_30d: { id: number; email: string; expires_at: number }[]
+}
+
 export interface CustomSourceConfig {
   name: string
   display_name: string
@@ -2202,6 +2305,69 @@ export const api = {
       body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
     }),
 
+  // ===== Accounts (多用户账号体系: 邮箱注册 + 三级权限) =====
+  accountStatus: () =>
+    request<{ initialized: boolean; authenticated: boolean; user: AccountUser | null }>('/api/accounts/status'),
+  accountRegister: (email: string, password: string) =>
+    request<{ user: AccountUser }>('/api/accounts/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  accountLogin: (email: string, password: string) =>
+    request<{ user: AccountUser }>('/api/accounts/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  accountLogout: () =>
+    request<{ ok: boolean }>('/api/accounts/logout', { method: 'POST' }),
+  accountMe: () =>
+    request<{ user: AccountUser }>('/api/accounts/me'),
+  accountChangePassword: (oldPassword: string, newPassword: string) =>
+    request<{ ok: boolean }>('/api/accounts/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+    }),
+  /** 发送邮箱验证码（需登录）。SMTP 未配置时返回 dev_code（开发模式） */
+  accountSendVerify: () =>
+    request<{ ok: boolean; already_verified?: boolean; sent?: boolean; dev_code?: string }>(
+      '/api/accounts/send-verify',
+      { method: 'POST' },
+    ),
+  /** 提交邮箱验证码完成验证（需登录） */
+  accountVerifyEmail: (code: string) =>
+    request<{ ok: boolean }>('/api/accounts/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  /** 忘记密码：向已验证邮箱发送重置验证码（统一返回 ok 防枚举） */
+  accountForgotPassword: (email: string) =>
+    request<{ ok: boolean; dev_code?: string | null }>('/api/accounts/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  /** 验证码 + 新密码完成重置 */
+  accountResetPassword: (email: string, code: string, newPassword: string) =>
+    request<{ ok: boolean }>('/api/accounts/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, code, new_password: newPassword }),
+    }),
+
+  // ===== Admin (管理员用户管理) =====
+  adminListUsers: () =>
+    request<{ users: AccountUser[] }>('/api/admin/users'),
+  adminUpdateUser: (id: number, patch: { role?: 'admin' | 'pro' | 'free'; is_active?: boolean }) =>
+    request<{ user: AccountUser }>(`/api/admin/users/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  adminGrantPro: (id: number, days: number) =>
+    request<{ user: AccountUser }>(`/api/admin/users/${id}/grant-pro`, {
+      method: 'POST',
+      body: JSON.stringify({ days }),
+    }),
+  // ===== Admin 运营看板 (P2-1) =====
+  adminOpsSummary: () => request<AdminOpsSummary>('/api/admin/ops/summary'),
+
   settings: () => request<SettingsState>('/api/settings'),
   saveTickflowKey: (api_key: string) =>
     request<SaveTickflowKeyResult>('/api/settings/tickflow-key', {
@@ -2216,6 +2382,14 @@ export const api = {
     request<{ ok: boolean; onboarding_completed: boolean }>(
       '/api/settings/onboarding/complete', { method: 'POST' },
     ),
+
+  // ===== 做T分时信号 (A档) 参数 =====
+  tSignalsPrefs: () => request<TSignalPrefsState>('/api/settings/preferences/t-signals'),
+  updateTSignalsPrefs: (body: Partial<TSignalPrefsState>) =>
+    request<TSignalPrefsState>('/api/settings/preferences/t-signals', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
 
   /** 保存 AI 配置 */
   saveAiSettings: (ai: { provider?: string; base_url?: string; api_key?: string; model?: string; reasoning_effort?: string; codex_command?: string; codex_reasoning_effort?: string; user_agent?: string; max_output_tokens?: number; context_window?: number; round_checkpoint?: number }) =>
@@ -2606,6 +2780,11 @@ export const api = {
         : `/api/kline/daily?symbol=${encodeURIComponent(symbol)}&days=${days}`)
       + (extColumns ? `&ext_columns=${encodeURIComponent(extColumns)}` : ''),
     ),
+  /** 缠论逐日结构序列(分型/笔/中枢) —— 阶段3 个股 K 线叠加 */
+  chanSeries: (symbol: string, days = 150) =>
+    request<ChanSeriesResponse>(
+      `/api/chan/series?symbol=${encodeURIComponent(symbol)}&days=${days}`,
+    ),
   klineDailyLatest: (symbol: string) =>
     request<KlineDailyLatestResponse>(
       `/api/kline/daily/latest?symbol=${encodeURIComponent(symbol)}`,
@@ -2655,6 +2834,14 @@ export const api = {
       source: 'local' | 'none'
     }>(
       `/api/kline/minute-range?symbol=${encodeURIComponent(symbol)}&days=${days}`,
+    ),
+  intradayTSignals: (symbol: string, date?: string) =>
+    request<TSignalResponse>(
+      `/api/intraday/t-signals?symbol=${encodeURIComponent(symbol)}${date ? `&date=${date}` : ''}`,
+    ),
+  indexList: (q: string, limit = 60) =>
+    request<{ rows: { symbol: string; name: string }[]; count: number; total: number }>(
+      `/api/index/list?q=${encodeURIComponent(q)}&limit=${limit}`,
     ),
   indexDaily: (symbol: string, days = 120, dateRange?: { start: string; end: string }) =>
     request<{
@@ -3597,6 +3784,14 @@ export const api = {
       `/api/market-recap/auction-benchmark${date ? `?date=${encodeURIComponent(date)}` : ''}`,
     ),
 
+  auctionScan: (date?: string) =>
+    request<AuctionScanPayload>(
+      `/api/market-recap/auction-scan${date ? `?date=${encodeURIComponent(date)}` : ''}`,
+    ),
+
+  auctionScanRun: () =>
+    request<AuctionScanPayload>(`/api/market-recap/auction-scan/run`, { method: 'POST' }),
+
   reviewReportSave: (r: {
     as_of: string; focus?: string; content: string
     summary?: string; emotion_score?: number | null; emotion_label?: string
@@ -3825,6 +4020,9 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  paperAccountDelete: (account?: string) =>
+    request<{ ok: boolean }>(accUrl('/api/paper/account', account), { method: 'DELETE' }),
+
   paperSettings: (body: { queue_limit_orders?: boolean; commission_pct?: number; stamp_tax_pct?: number; slippage_bps?: number }, account?: string) =>
     request<{ account: PaperAccount }>(accUrl('/api/paper/settings', account), {
       method: 'POST',
@@ -3877,6 +4075,22 @@ export const api = {
 
   paperAutoRuleDelete: (id: string, account?: string) =>
     request<{ ok: boolean }>(accUrl(`/api/paper/auto_rules/${encodeURIComponent(id)}`, account), { method: 'DELETE' }),
+
+  /** 绑定回测实例 (V4): 模拟盘按回测参数快照向前实盘模拟 */
+  paperBacktestRuns: () =>
+    request<{ runs: Array<{ run_id: string; strategy_id: string | null; strategy_name?: string | null; frequency?: string; created_at?: string; stats?: Record<string, unknown> }> }>('/api/paper/backtest-runs'),
+
+  paperBoundRun: (account?: string) =>
+    request<{ bound: { run_id: string; strategy_id: string | null; strategy_name?: string | null; frequency: string; bound_at?: string; last_rebalance_date?: string | null } | null }>(accUrl('/api/paper/bound-run', account)),
+
+  paperBoundRunSet: (body: { run_id: string; frequency: string }, account?: string) =>
+    request<{ bound: { run_id: string; frequency: string } }>(accUrl('/api/paper/bound-run', account), {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+
+  paperBoundRunUnset: (account?: string) =>
+    request<{ ok: boolean }>(accUrl('/api/paper/bound-run', account), { method: 'DELETE' }),
 
   /** 对比批量创建: 同本金/同费率一次开 N 个账户, 各绑一条自动跟单规则 */
   paperArenaCreate: (body: { initial_cash: number; sources: PaperArenaSource[]; name_prefix?: string; commission_pct?: number; stamp_tax_pct?: number; slippage_bps?: number }) =>
@@ -3934,6 +4148,13 @@ export const api = {
 
   alertDelete: (ts: number) =>
     request<{ ok: boolean }>(`/api/alerts/${ts}`, { method: 'DELETE' }),
+
+  /** 批量删除: ts 集合多选 或 rule_id 按规则清空 (P2-3) */
+  alertsBatchDelete: (body: { ts_list?: number[]; rule_id?: string }) =>
+    request<{ ok: boolean; deleted: number }>('/api/alerts/batch-delete', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   /** 生成演示触发记录 (Dev 页用) */
   alertSeed: (count = 12, recent = true) =>

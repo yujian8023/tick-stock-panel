@@ -157,6 +157,27 @@ export const BUILTIN_SIGNAL_DEFINITIONS: BuiltinSignalDefinition[] = [
     category: '涨跌停',
     description: '盘中触及涨停但收盘未封住，用于强转弱或分歧监控。',
   },
+  {
+    id: 'signal_chan_buy_1',
+    name: '缠论一买',
+    kind: 'entry',
+    category: '缠论',
+    description: '简化一买：最新分型为底分型且末笔向下，下跌笔在底部确认结束。',
+  },
+  {
+    id: 'signal_chan_zs_breakout',
+    name: '缠论中枢突破',
+    kind: 'entry',
+    category: '缠论',
+    description: '收盘价向上突破最新中枢上沿且前收未破，中枢震荡后首次突破。',
+  },
+  {
+    id: 'signal_chan_bottom_bi',
+    name: '缠论底分笔起跳',
+    kind: 'entry',
+    category: '缠论',
+    description: '末笔向上且笔起点接近 60 日最低（±2%），底部区域笔启动。',
+  },
 ]
 
 export const MONITOR_INTRADAY_SIGNAL_LABELS: Record<string, string> = {
@@ -194,6 +215,11 @@ const FIELD_LABELS: Record<string, string> = {
   momentum_5d: '5日动量', momentum_20d: '20日动量', momentum_60d: '60日动量',
   atr_14: 'ATR14', annual_vol_20d: '20日年化波动',
   consecutive_limit_ups: '连板数', consecutive_limit_downs: '跌停连板',
+  chan_fx_mark: '最新分型', chan_fx_dt: '分型日期', chan_fx_price: '分型价格',
+  chan_bi_direction: '末笔方向', chan_bi_a_dt: '笔起点日期', chan_bi_b_dt: '笔终点日期',
+  chan_bi_a_price: '笔起点价', chan_bi_b_price: '笔终点价', chan_bi_len: '笔长度',
+  chan_zs_count: '中枢数', chan_last_zs_high: '中枢上沿', chan_last_zs_low: '中枢下沿',
+  chan_low_60d: '60日最低',
 }
 
 /**

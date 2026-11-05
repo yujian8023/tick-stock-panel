@@ -6,7 +6,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { StockFinancialSearch } from '@/components/financials/StockFinancialSearch'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import { LastStockChip } from '@/components/LastStockChip'
-import { AnalysisKChart, type PriceLevel, type LevelType } from '@/components/stock-analysis/AnalysisKChart'
+import { AnalysisKChart, type ChanOverlay, type PriceLevel, type LevelType } from '@/components/stock-analysis/AnalysisKChart'
 import { PriceAlertDialog } from '@/components/stock-analysis/PriceAlertDialog'
 import { api } from '@/lib/api'
 import { useLastStock } from '@/lib/useLastStock'
@@ -189,6 +189,15 @@ function StockAnalysisBoard({ symbol }: { symbol: string }) {
     staleTime: 60_000,
   })
 
+  // 缠论逐日结构序列(分型/笔/中枢) —— K 线叠加层; 后端无数据时静默降级(不阻塞主图)
+  const chanQ = useQuery({
+    queryKey: ['chan-series', symbol],
+    queryFn: () => api.chanSeries(symbol, 150),
+    enabled: !!symbol,
+    staleTime: 5 * 60_000,
+    retry: 1,
+  })
+
   if (kline.isLoading) {
     return <div className="flex items-center justify-center py-20"><Loader2 className="h-5 w-5 animate-spin text-muted" /></div>
   }
@@ -209,6 +218,33 @@ function StockAnalysisBoard({ symbol }: { symbol: string }) {
   }
 
   const levels = (levelsQ.data?.levels ?? {}) as Record<LevelType, PriceLevel[]>
+
+  // 缠论序列 → AnalysisKChart 叠加层: 分型箭头(markPoint) / 中枢区间(markArea) / 笔折线
+  // 笔折线按 rows 日期对齐: 每笔端点日期填价格, 其余 null(线段断开)
+  const chanOverlay: ChanOverlay | undefined = (() => {
+    const cd = chanQ.data
+    if (!cd || !cd.fx || cd.fx.length === 0) return undefined
+    const idx = new Map(cd.dates.map((d, i) => [d, i]))
+    const pointMap = new Map<string, number>()
+    for (const b of cd.bi) {
+      pointMap.set(b.a_dt, b.a_price)
+      pointMap.set(b.b_dt, b.b_price)
+    }
+    const bi = rows.map(r => {
+      const d = String(r.date).slice(0, 10)
+      return idx.has(d) ? (pointMap.get(d) ?? null) : null
+    })
+    return {
+      fx: cd.fx.map(f => ({
+        date: f.dt,
+        label: f.type,
+        color: f.type === '顶分型' ? '#EF4444' : '#22C55E',
+        above: f.type === '顶分型',
+      })),
+      zs: cd.zs.map(z => ({ start: z.start, end: z.end, label: '中枢', color: 'rgba(139,92,246,0.10)' })),
+      bi,
+    }
+  })()
 
   // 涨跌色:最后一根 K 线收 vs 前一根收(无前日则按开收判断)
   const last = rows[rows.length - 1]
@@ -241,6 +277,7 @@ function StockAnalysisBoard({ symbol }: { symbol: string }) {
           series={levelsQ.data?.series}
           seriesDates={levelsQ.data?.dates}
           defaultLevelTypes={['sr', 'pivot', 'keltner_s']}
+          chan={chanOverlay}
           height={480}
         />
       </div>

@@ -19,6 +19,7 @@ from .recognizer import (
     load_chan_snapshot,
     publish_chan,
     recognize_all,
+    series_for_symbol,
 )
 
 __all__ = [
@@ -31,4 +32,5 @@ __all__ = [
     "load_chan_snapshot",
     "publish_chan",
     "recognize_all",
+    "series_for_symbol",
 ]

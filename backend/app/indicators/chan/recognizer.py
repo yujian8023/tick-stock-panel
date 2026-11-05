@@ -235,3 +235,62 @@ def load_chan_snapshot(data_dir: Path | str, target_date: date) -> pl.DataFrame:
     except Exception as e:  # noqa: BLE001
         logger.warning("读 chan 快照失败 %s: %s", p, e)
         return pl.DataFrame()
+
+
+def series_for_symbol(
+    data_dir: Path | str,
+    symbol: str,
+    end_date: date,
+    days: int = WARMUP_DAYS,
+) -> dict | None:
+    """单标的逐日缠论结构序列（阶段 3 前端 K 线叠加用）。
+
+    返回窗口内全部 分型(fx)/笔(bi)/中枢(zs) 的扁平结构 + 最新日状态快照；
+    数据不足(<30 根)或 czsc 未装时返回 None。
+    """
+    if not _CZSC_AVAILABLE:
+        logger.warning("czsc 未安装，缠论序列降级为空")
+        return None
+
+    import czsc
+
+    std = _read_daily_window(data_dir, end_date, days).filter(pl.col("symbol") == symbol).sort("dt")
+    if std.height < 30:
+        return None
+
+    c = CZSC(format_standard_kline(std.to_pandas(), freq=czsc.Freq.D))
+
+    def _d(v) -> str:
+        """Timestamp/datetime/date → 'YYYY-MM-DD'（K 线轴按日期对齐，非 0 时刻归一）。"""
+        if hasattr(v, "date"):
+            d = v.date()
+            return d.isoformat() if hasattr(d, "isoformat") else str(d)
+        return str(v)[:10]
+
+    fx = [
+        {"dt": _d(f.dt), "type": f.mark.value if hasattr(f.mark, "value") else str(f.mark), "price": float(f.fx)}
+        for f in c.fx_list
+    ]
+    bi = [
+        {
+            "a_dt": _d(b.fx_a.dt), "a_price": float(b.fx_a.fx),
+            "b_dt": _d(b.fx_b.dt), "b_price": float(b.fx_b.fx),
+            "direction": b.direction.value if hasattr(b.direction, "value") else str(b.direction),
+        }
+        for b in c.bi_list
+    ]
+    zs = [
+        {"start": _d(z.sdt), "end": _d(z.edt), "zg": float(z.zg), "zd": float(z.zd)}
+        for z in c.zs_list
+    ]
+
+    snap = _snapshot_for_symbol(std)
+    return {
+        "symbol": symbol,
+        "end_date": end_date.isoformat(),
+        "dates": [str(x)[:10] for x in std["dt"]],
+        "fx": fx,
+        "bi": bi,
+        "zs": zs,
+        "snapshot": snap.to_dicts()[0] if snap is not None else None,
+    }

@@ -76,6 +76,16 @@ export const SCREENER_BUILTIN_COLUMNS: ColumnConfig[] = [
   { id: 'builtin:signals', source: { type: 'builtin', key: 'signals' }, label: '信号', visible: true, align: 'left' },
   { id: 'builtin:candle', source: { type: 'builtin', key: 'candle' }, label: '日k', visible: false, align: 'center' },
   { id: 'builtin:intraday', source: { type: 'builtin', key: 'intraday' }, label: '分时', visible: false, align: 'center' },
+  // 缠论 (chan 快照列; 与后端 ENRICHED_COLUMNS chan 类对齐, 默认隐藏)
+  { id: 'builtin:chan_fx_mark', source: { type: 'builtin', key: 'chan_fx_mark' }, label: '最新分型', visible: false, align: 'center' },
+  { id: 'builtin:chan_bi_direction', source: { type: 'builtin', key: 'chan_bi_direction' }, label: '末笔方向', visible: false, align: 'center' },
+  { id: 'builtin:chan_zs_count', source: { type: 'builtin', key: 'chan_zs_count' }, label: '中枢数', visible: false, align: 'center' },
+  { id: 'builtin:chan_last_zs_high', source: { type: 'builtin', key: 'chan_last_zs_high' }, label: '中枢上沿', visible: false, align: 'right' },
+  { id: 'builtin:chan_last_zs_low', source: { type: 'builtin', key: 'chan_last_zs_low' }, label: '中枢下沿', visible: false, align: 'right' },
+  { id: 'builtin:chan_low_60d', source: { type: 'builtin', key: 'chan_low_60d' }, label: '60日最低', visible: false, align: 'right' },
+  { id: 'builtin:signal_chan_buy_1', source: { type: 'builtin', key: 'signal_chan_buy_1' }, label: '缠论一买', visible: false, align: 'center' },
+  { id: 'builtin:signal_chan_zs_breakout', source: { type: 'builtin', key: 'signal_chan_zs_breakout' }, label: '中枢突破', visible: false, align: 'center' },
+  { id: 'builtin:signal_chan_bottom_bi', source: { type: 'builtin', key: 'signal_chan_bottom_bi' }, label: '底分笔起跳', visible: false, align: 'center' },
   // 财务指标 (与自选页对齐; 当前后端 enriched 未返回这些字段，默认隐藏)
   { id: 'builtin:eps', source: { type: 'builtin', key: 'eps' }, label: 'EPS', visible: false, align: 'right' },
   { id: 'builtin:bps', source: { type: 'builtin', key: 'bps' }, label: 'BPS', visible: false, align: 'right' },
@@ -100,6 +110,7 @@ export const SCREENER_COLUMN_GROUPS: ColumnGroup[] = [
   { id: 'abnormal', label: '异动', icon: '⚡', keys: ['deviate_3d', 'deviate_10d', 'deviate_30d'] },
   { id: 'limit', label: '连板', icon: '🔥', keys: ['limit_ups', 'limit_downs'] },
   { id: 'signal', label: '信号', icon: '📡', keys: ['signals', 'candle', 'intraday'] },
+  { id: 'chan', label: '缠论', icon: '🌀', keys: ['chan_fx_mark', 'chan_bi_direction', 'chan_zs_count', 'chan_last_zs_high', 'chan_last_zs_low', 'chan_low_60d', 'signal_chan_buy_1', 'signal_chan_zs_breakout', 'signal_chan_bottom_bi'] },
   { id: 'finance', label: '财务', icon: '📋', keys: ['eps', 'bps', 'roe', 'pe_ttm', 'pb', 'gross_margin', 'net_margin', 'revenue_yoy', 'net_income_yoy', 'debt_ratio'] },
 ]
 

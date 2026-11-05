@@ -17,6 +17,7 @@ from app.api import (
     alerts,
     analysis,
     backtest,
+    chan,
     data,
     ext_data,
     events,
@@ -42,6 +43,8 @@ from app.api import (
     watchlist,
 )
 from app.api import auth as auth_api
+from app.api import accounts as accounts_api
+from app.api import admin_users as admin_users_api
 from app.api import settings as settings_api
 from app.api.routes import router as core_router
 from app.config import settings
@@ -102,6 +105,24 @@ async def _application_lifespan(app: FastAPI):
         auth_service.bootstrap_from_env()
     except Exception as e:  # noqa: BLE001
         logger.warning("auth bootstrap failed: %s", e)
+
+    # 多用户账号体系: 建表/迁移 + 可选环境变量初始化管理员 (ADMIN_EMAIL/ADMIN_PASSWORD)。
+    try:
+        from app.services import user_store
+        user_store.run_schema_migrations()
+        admin_email = (settings.admin_email or "").strip().lower()
+        admin_pwd = (settings.admin_password or "").strip()
+        if admin_email and admin_pwd and not user_store.has_users():
+            if "@" not in admin_email:
+                logger.warning("ADMIN_EMAIL 格式非法, 跳过管理员初始化")
+            else:
+                try:
+                    u = user_store.create_user(admin_email, admin_pwd, role=user_store.ROLE_ADMIN)
+                    logger.info("admin account bootstrapped from env: %s", u["email"])
+                except ValueError as e:
+                    logger.warning("admin bootstrap skipped: %s", e)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("user store init failed: %s", e)
 
     # 数据层
     store = DataStore()
@@ -264,6 +285,8 @@ async def _application_lifespan(app: FastAPI):
         override_loader=lambda sid: strategy_config.load_override(store.data_dir, sid),
     )
     app.state.strategy_engine = strategy_engine
+    # 租户策略引擎池: user_id → StrategyEngine (内置共享 + 用户自定义独享)
+    app.state.tenant_strategy_engines = {}
     logger.info("strategy engine loaded: %d strategies", len(strategy_engine.list_strategies()))
 
     matrix_prewarm_owner = MatrixCachePrewarmOwner()
@@ -435,7 +458,8 @@ app.add_middleware(
 #   2. 未设密码 + 公网       → 拒绝(403, 防裸奔也防抢占; 引导本机设密码)
 #   3. 已设密码              → 检查 session, 无效则 401(前端跳登录)
 # 白名单: /api/auth/* (设密码/登录本身)、/health 等探活。
-_AUTH_WHITELIST_PREFIX = ("/api/auth/",)
+# 白名单: /api/auth/* (设密码/登录本身)、/api/accounts/* (注册/登录/状态)、/health 等探活。
+_AUTH_WHITELIST_PREFIX = ("/api/auth/", "/api/accounts/")
 _AUTH_WHITELIST_EXACT = (
     "/health",
     "/api/health",
@@ -481,22 +505,32 @@ async def auth_middleware(request: Request, call_next):
         return response
 
     from app.services import auth as auth_service
-    # 情况 1+2: 未设密码
-    if not auth_service.is_configured():
-        # 本机/内网 → 放行(服务器主人可访问, 并去 /login 设密码)
+    from app.services import user_store as user_store_service
+    # 情况 1+2: 未设密码 且 无任何用户账号 (系统未初始化)
+    if not auth_service.is_configured() and not user_store_service.has_users():
+        # 本机/内网 → 放行(服务器主人可访问, 并去 /login 注册首个管理员/设密码)
         if auth_api._is_local_network(auth_api._client_ip(request)):
             return await call_next(request)
         # 公网 → 拒绝。不裸奔, 也不给公网设密码的机会(防抢占)
         return JSONResponse(
             status_code=403,
             content={
-                "detail": "面板尚未初始化访问密码,请通过 SSH/本机浏览器访问以设置密码",
+                "detail": "面板尚未初始化,请通过 SSH/本机浏览器访问以注册管理员或设置密码",
                 "code": "NOT_INITIALIZED",
             },
         )
 
-    # 情况 3: 已设密码, 检查会话
+    # 情况 3: 已初始化, 检查会话 (优先多用户会话, 兼容原面板密码会话)
     token = request.cookies.get(auth_api.COOKIE_NAME)
+    user_token = request.cookies.get(accounts_api.COOKIE_NAME)
+    if user_token:
+        current_user = user_store_service.get_user_by_token(user_token)
+        if current_user is not None:
+            request.state.user = current_user
+            # 注入租户上下文: 该请求的私有业务数据落盘到用户专属目录
+            from app.services import tenant as tenant_service
+            tenant_service.set_current_user(current_user["id"])
+            return await call_next(request)
     if token and auth_service.is_valid_session(token):
         return await call_next(request)
     # 未登录: 401(前端跳登录页)
@@ -506,7 +540,10 @@ async def auth_middleware(request: Request, call_next):
 # 路由
 app.include_router(core_router)
 app.include_router(auth_api.router)
+app.include_router(accounts_api.router)
+app.include_router(admin_users_api.router)
 app.include_router(kline.router)
+app.include_router(chan.router)
 app.include_router(watchlist.router)
 app.include_router(screener.router)
 app.include_router(backtest.router)
@@ -586,7 +623,16 @@ async def capability_denied_handler(request: Request, exc: CapabilityDenied) -> 
 _static = Path(settings.static_dir)
 if _static.exists():
     if (_static / "assets").exists():
-        app.mount("/assets", StaticFiles(directory=_static / "assets"), name="assets")
+        # assets 文件名带内容 hash, 可安全长期缓存 (immutable),
+        # 换版后文件名变化, 新 index.html 引用新文件, 无缓存冲突。
+        class _HashedStaticFiles(StaticFiles):
+            async def get_response(self, path: str, scope):
+                response = await super().get_response(path, scope)
+                if response.status_code == 200:
+                    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                return response
+
+        app.mount("/assets", _HashedStaticFiles(directory=_static / "assets"), name="assets")
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa_fallback(full_path: str):  # noqa: ARG001

@@ -90,6 +90,14 @@ export interface ChartRange {
   color?: string
 }
 
+/** 缠论叠加层(阶段 3): 分型→markPoint, 中枢→markArea, 笔→独立折线 series */
+export interface ChanOverlay {
+  fx: ChartMarker[]
+  zs: ChartRange[]
+  /** 笔折线,已按 rows dates 对齐; 每笔端点有值,笔间为 null(断开成线段) */
+  bi: (number | null)[]
+}
+
 interface Props {
   rows: KlineRow[]
   levels?: Record<LevelType, PriceLevel[]>
@@ -103,6 +111,8 @@ interface Props {
   markers?: ChartMarker[]
   /** 预留:事件区间高亮 */
   ranges?: ChartRange[]
+  /** 缠论叠加(分型/笔/中枢); 开关默认关闭 */
+  chan?: ChanOverlay
   /** 预留:点击某根 K 线 */
   onDateClick?: (date: string) => void
   height?: number
@@ -119,6 +129,7 @@ export function AnalysisKChart({
   defaultLevelTypes = ['sr', 'pivot', 'keltner_s'],
   markers,
   ranges,
+  chan,
   onDateClick,
   height = 460,
   className,
@@ -130,6 +141,8 @@ export function AnalysisKChart({
   // 主题: buildOption 内部用 CT() 动态取色, 这里只负责切换时触发重建
   const theme = useTheme()
   const [activeTypes, setActiveTypes] = useState<Set<LevelType>>(new Set(defaultLevelTypes))
+  /** 缠论叠加开关(分型/笔/中枢; 默认关闭) */
+  const [chanVisible, setChanVisible] = useState(false)
   /** 枢轴点显示到第几档:1=只P+R1/S1, 2=到R2/S2, 3=全档(R3/S3) */
   const [pivotRank, setPivotRank] = useState<1 | 2 | 3>(1)
   /** 双向联动高亮: hover 价位标签 ↔ hover 下方文字行。值为 levelKey, null=无高亮 */
@@ -203,7 +216,7 @@ export function AnalysisKChart({
     const volTop = PAD_TOP + mainH + GAP_MAIN_VOL
     const sliderBottom = PAD_BOTTOM
 
-    // 预留:markPoint(新闻标记)
+    // 预留:markPoint(新闻标记) + 缠论分型箭头
     const markPointData: any[] = (markers ?? [])
       .filter(m => dateIndex.has(m.date))
       .map(m => ({
@@ -212,8 +225,20 @@ export function AnalysisKChart({
         itemStyle: { color: m.color ?? '#EAB308' },
         label: { show: !!m.label, formatter: m.label ?? '', fontSize: 9, color: '#fff' },
       }))
+    if (chanVisible && chan) {
+      // 顶分型红箭头(price 处向上), 底分型绿箭头(price 处向下)
+      for (const f of chan.fx) {
+        if (!dateIndex.has(f.date)) continue
+        const isTop = f.label === '顶分型'
+        markPointData.push({
+          coord: [f.date, f.above ? rows[dateIndex.get(f.date)!].high * 1.004 : rows[dateIndex.get(f.date)!].low * 0.996],
+          symbol: 'arrow', symbolSize: [14, 10], symbolOffset: isTop ? [0, -2] : [0, 2],
+          itemStyle: { color: isTop ? '#EF4444' : '#22C55E' },
+        })
+      }
+    }
 
-    // 预留:markArea(事件区间)
+    // 预留:markArea(事件区间) + 缠论中枢区间(zg-zd 矩形)
     const markAreaData: any[] = (ranges ?? [])
       .filter(r => dateIndex.has(r.start) && dateIndex.has(r.end))
       .map(r => [{
@@ -221,6 +246,16 @@ export function AnalysisKChart({
         itemStyle: { color: r.color ?? 'rgba(234,179,8,0.08)' },
         label: r.label ? { show: true, position: 'insideTop', distance: 6, color: '#EAB308', fontSize: 10 } : undefined,
       }, { xAxis: r.end }])
+    if (chanVisible && chan) {
+      for (const z of chan.zs) {
+        if (!dateIndex.has(z.start) || !dateIndex.has(z.end)) continue
+        markAreaData.push([{
+          xAxis: z.start, name: z.label ?? '中枢',
+          itemStyle: { color: z.color ?? 'rgba(139,92,246,0.08)' },
+          label: z.label ? { show: true, position: 'insideTop', distance: 6, color: '#8B5CF6', fontSize: 10 } : undefined,
+        }, { xAxis: z.end }])
+      }
+    }
 
     const series: any[] = [
       {
@@ -324,6 +359,19 @@ export function AnalysisKChart({
     }
     seriesKeyMapRef.current = keyMap
 
+    // 缠论笔折线 —— 分型端点连线(已按 rows dates 对齐, 笔间 null 断开成线段)
+    // 放在 keyMap 填充之后: 纯展示 series, 不参与价位线 hover 联动, 不破坏索引对齐
+    if (chanVisible && chan && chan.bi && chan.bi.some(v => v != null)) {
+      series.push({
+        name: '缠论笔', type: 'line', data: chan.bi, animation: false,
+        symbol: 'circle', symbolSize: 3, smooth: false,
+        z: 3,
+        lineStyle: { width: 1.2, color: '#8B5CF6', type: 'solid' },
+        itemStyle: { color: '#8B5CF6' },
+        silent: true,
+      })
+    }
+
     return {
       animation: false,
       backgroundColor: 'transparent',
@@ -391,7 +439,7 @@ export function AnalysisKChart({
     }
     chartInstRef.current.setOption(buildOption(), true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, levels, series, seriesDates, activeTypes, pivotRank, markers, ranges, height, theme, hoveredKey])
+  }, [rows, levels, series, seriesDates, activeTypes, pivotRank, markers, ranges, chanVisible, chan, height, theme, hoveredKey])
 
   // resize
   useEffect(() => {
@@ -464,6 +512,25 @@ export function AnalysisKChart({
               ))}
             </div>
           )}
+        </div>
+      )}
+      {/* 缠论叠加开关(分型箭头/笔折线/中枢区间) —— 独立于价位组, chan 存在即显示 */}
+      {chan && (
+        <div className="flex items-center gap-1.5 mb-2">
+          <span className="text-[10px] text-muted mr-1">缠论</span>
+          <button
+            onClick={() => setChanVisible(v => !v)}
+            title={`缠论结构叠加 (分型 ${chan.fx.length} / 笔 ${chan.bi.filter(v => v != null).length / 2} / 中枢 ${chan.zs.length})`}
+            className={`inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium border transition-all ${
+              chanVisible
+                ? 'text-foreground'
+                : 'text-muted bg-base/40 border-border/30 hover:border-border/60'
+            }`}
+            style={chanVisible ? { borderColor: '#8B5CF6' + '66', backgroundColor: '#8B5CF6' + '1a' } : undefined}
+          >
+            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: chanVisible ? '#8B5CF6' : '#52525B' }} />
+            分型/笔/中枢
+          </button>
         </div>
       )}
       {/* 图表:右侧预留带(grid.right 预留)显示价位标签文字,不压蜡烛 */}

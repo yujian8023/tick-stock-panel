@@ -919,3 +919,29 @@ python -m pytest tests/test_accounts.py tests/test_tenant.py -v   # 16 passed
 - 验证：11-03 快照重生成（18.2s），3 矛盾样本全部 breakout=false（000096 false/000419 false/001330 false）；**两日 API 回归 0 异常**（11-03 与 11-04 的 zs_breakout 前 20 只全部 close > zs_high）；buy_1（平安银行 底分型+向下）/bottom_bi（11-03 广聚能源、11-04 万科A）均正常。**注**：11-04 快照窗口本就截止最大分区、无未来数据，未被污染（回归前 5 只与修复前一致）。
 
 **状态**：两处修复已在宿主 + 容器（docker cp）生效并验证；commit 见 git log（pipeline.py `time` 修复 + recognizer.py 上限过滤）；容器为热补丁态，镜像 tsp-secondary:dev 待下次重建固化；11-03/11-04 chan 快照均为修复后版本。
+
+## 阶段 3：前端展示（11-05 完成，已部署+浏览器实测）
+
+**方案**（用户已确认）：3-1 后端 chan 逐日序列 API / 3-2 选股器加 3 个缠论信号按钮 + chan 列 / 3-3 个股分析页 K 线叠加分型/笔/中枢。回测 chan 支持、行情浏览页叠加本次不做。
+
+### 3-1 chan 逐日序列接口（完成+验证）
+- `recognizer.py` 新增 `series_for_symbol(data_dir, symbol, end_date, days=150)` → `{symbol, end_date, dates[], fx[{dt,type,price}], bi[{a_dt,a_price,b_dt,b_price,direction}], zs[{start,end,zg,zd}], snapshot}`，复用已修双侧过滤的 `_read_daily_window`（无前视污染）。
+- 新建 `backend/app/api/chan.py`：GET `/api/chan/series?symbol=&days=150&end_date=`，czsc 未装 503、数据不足 404；data_dir 取 `request.app.state.repo.store.data_dir`。
+- **踩 2 启动 bug**：main.py 顶部 `from app.api import (...)` 未含 chan → NameError crash-loop；`indicators/chan/__init__.py` `__all__` 未导出 `series_for_symbol` → AttributeError。均修复。
+- 验证：600261.SH → fx33/bi11/zs1（中枢 06-11→10-28 zg3.25/zd3.08，末笔 10-28→11-04 向上 3.22→4.95）；000001.SZ → fx28/bi8/zs1。
+
+### 3-2 选股器：缠论信号按钮 + chan 列（完成+浏览器验证）
+- `lib/signals.ts`：BUILTIN_SIGNAL_DEFINITIONS 尾部 +3（`signal_chan_buy_1` 缠论一买 / `signal_chan_zs_breakout` 缠论中枢突破 / `signal_chan_bottom_bi` 缠论底分笔起跳，kind=entry、category=缠论）→ SignalPicker 消费 SIGNAL_OPTIONS 自动出按钮；FIELD_LABELS +13 chan 中文字段。
+- `lib/screener-columns.ts`：SCREENER_BUILTIN_COLUMNS +9 chan 列（默认隐藏：最新分型/末笔方向/中枢数/中枢上沿/中枢下沿/60日最低/缠论一买/中枢突破/底分笔起跳）；SCREENER_COLUMN_GROUPS +`{id:'chan', label:'缠论', icon:'🌀'}`。
+- API 验证：POST `/api/screener/run` `signal_chan_zs_breakout=true` limit 3 → 000096.SZ/000419.SZ/000505.SZ 三只 close>zs_high。
+- **浏览器实测**：策略卡片「策略设置」→「入场触发器」→ DOM 确认 3 个缠论按钮全部渲染且 enabled；结果工具栏「列表配置」（`ListColumnCustomizer` 右侧滑出面板，**非 role=dialog**）→「🌀 缠论 0/9」组存在、9 个 chan 列全在；勾选「缠论一买」→ 结果表渲染该列，600261.SH 值 false 与 chan 快照 buy_1=False 一致（真实数据渲染）。
+
+### 3-3 个股分析页 K 线叠加（完成+部署+浏览器像素级验证）
+- `AnalysisKChart.tsx`：新增 `ChanOverlay`（fx: ChartMarker[] / zs: ChartRange[] / bi: (number|null)[]）+ `chan?` prop + `chanVisible` state（默认关）。fx→markPoint（顶分型红 #EF4444 high*1.004 above / 底分型绿 #22C55E low*0.996）；zs→markArea 紫半透明（label「中枢」rgba(139,92,246,.10)）；**bi→独立 line series（#8B5CF6、z:3、silent、circle size 3，必须插在 seriesKeyMap 填充后避免 hover 联动索引错位）**；独立开关按钮（chan 存在即显示，title 含分型/笔/中枢计数）。
+- `lib/api.ts`：+`api.chanSeries(symbol, days=150)` + ChanFx/ChanBi/ChanZs/ChanSeriesResponse 类型。
+- `pages/StockAnalysis.tsx`（StockAnalysisBoard）：+chanQ useQuery（staleTime 5min、retry 1、失败静默降级不阻塞主图）+ chanOverlay IIFE（fx→marker、zs→range、bi 按 rows 日期对齐 pointMap 断线段）。
+- **验证**：`npx tsc -b` + `npx vite build`（13.86s）通过；部署 `/app/static`（**非 /app/frontend**）；浏览器 000001.SZ 开启「分型/笔/中枢」后：canvas 像素级对比（容差±22）——开启时顶分型红 #EF4444 11024px / 底分型绿 #22C55E 7221px / 笔线紫 #8B5CF6 81169px；开关对比紫 2165px→80763px，铁证紫像素来自 chan 笔线。
+
+**镜像固化**：阶段 3 代码已 `docker cp` 部署 + `docker restart tsp` 生效（uvicorn 无热加载）；`tsp-secondary:dev` 镜像重建固化见下节。
+
+**遗留**：① buy_1 状态信号偏宽（2833/5564），选股建议主用 zs_breakout/bottom_bi；② 回测 chan 支持、行情浏览页（EChartsCandlestick）叠加按方案声名本次不做；③ 页面 as_of 为 2026-11-05（交易日）时布林突破结果 45 只含 chan 列数据（一买多 false，因命中标的均为涨停高位股，与快照一致）。
