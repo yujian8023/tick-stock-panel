@@ -977,3 +977,43 @@ python -m pytest tests/test_accounts.py tests/test_tenant.py -v   # 16 passed
 **前端**：报告 Markdown 渲染通用，无需改动；「缠论结构」小节自动出现在技术面维度下。
 
 **遗留**：回测 chan 支持、行情浏览页叠加按阶段 3 方案声名本次不做。
+
+## 阶段 5：历史数据回补（11-08 完成，已落盘+端到端验证）
+
+用户「历史只有 263 天（约 1 年），看下还能不能获取更久的历史数据」→ 实测确认本地上限源自同步起点 2025-10-09 而非数据源（600261.SH 5,262 条 / 000001.SZ 5,156 条 / 000001.SH 5,304 条，均 2005-01-04 起）→ 按推荐方案执行第一步：**8 只指数全历史 + 全市场个股近 5 年**，为逃顶抄底指标的分位数/阈值标定提供样本。
+
+### 备份
+- 数据快照 `tsp-data-backup-20261108.tar.gz`（75MB）+ git tag `backup-before-history-backfill-20261108`。
+
+### 执行（脚本在容器 /tmp/，日志同名 .log）
+1. **指数全历史**：`sync_and_persist_index_daily(repo, capset, start_date=…, end_date=…, symbols_override=8只)` 按 2005-2009 / 2010-2014 / 2015-2019 / 2020-2024 / 2025-2026 五段跑（Free 档限流），合计 +32,514 行 → `kline_index_daily` 与 `kline_index_enriched` 均 **5,304 分区、2005-01-04 起**。抽查 2006-06-01 000001.SH 真实 OHLCV+amount（1684.195）。
+2. **个股近 5 年**：`/tmp/extend_5y.py` → `run_extend_history(repo, capset, 5, "year")`（日K + 除权因子 + 全量 enriched 重算）→ **enriched 1,474 天（2020-10-10 起）、daily 5,832,523 行、adj_factor +18,794 行、universe 5,536**。
+3. **regime 回算**：`/tmp/regime_backfill.py` → `compute_regime_incremental(repo, data_dir)` 自动补缺口 → **1,474 天 / 23.1 秒**，coverage **1,475 天（2020-10-12 → 2026-11-06）**。
+
+### 踩坑：分区 schema 不一致（重要，务必牢记）
+回补写入的历史分区**不含 `quote_ts` 列**（原 263 天里也只有 20 个分区有该列），`pl.scan_parquet` glob 扫描直接报 `SchemaError: extra column in file outside of expected schema: quote_ts`。
+- 修复：`/tmp/fix_schema.py` 遍历分区，缺列者补 `pl.lit(None, pl.Int64).alias("quote_ts")`，写 tmp 后 `os.replace` 原子替换；共修 **10,568 个分区**（index_daily 5,284 + index_enriched 5,284），个股 enriched 本就 1,474 分区全 15 列无需修。
+- 修后全量 5 列扫描 727 万行 **0.93s**；个股 2021-03 单区间 20,903 行 0.62s。
+- **规则**：多分区 parquet 表增量写入后，必须校验「所有分区列集合完全一致」，可选列即使全 null 也要补上，否则读端 glob 必崩。
+
+### 数据质量
+- 涨跌停口径：2025-04-07 标记 2,977 只跌停（对得上真实千股跌停）；2021-02-18 涨停 149/跌停 7；2022-04-26 涨停 45/跌停 289——与史实一致。
+- regime 极端日：2021-02-18 score 76 strong 涨停 100 成交额 10,618 亿；2021-10-11 score 40 lean_weak；2022-04-26 score 3 weak 跌停 197 / above_ma20 0.043；2024-09-30 score 98 strong 涨停 806 成交额 25,329 亿；2025-04-07 score 3 weak 跌停 2,822 / above_ma20 0.051。
+- phase 分布 repair 1,133 / ignite 144 / rally 124 / ice 41 / ebb 29 / climax 4；state strong 432 / weak 339 / lean_strong 314 / lean_weak 240 / range 150。repair 占 77% 是既有 6 阶段分类的兜底特性（原 263 天同样如此），非回补引入。
+- 磁盘：数据卷总 1.1G（个股 enriched 366M / 指数 enriched 47M）。
+
+### 端到端验证（浏览器登录态，`/tmp/fc2.txt` 的 curl cookie 已过期 401，页面内验证）
+- `/api/index/daily?symbol=000001.SH&start_date=2005-01-01&end_date=2026-11-08` → **5,304 根，2005-01-04 → 2026-11-06**（注意路径是 `/api/index` + 参数 `start_date`/`end_date`）。
+- `/api/regime/coverage` → **rows 1,475，2020-10-12 → 2026-11-06**。
+- `/regime` 页面切「全部」：状态时间轴 **2020-10-12 → 2026-11-06 · 1,475 天**、1122 次状态切换；「情绪周期」视图 144 段，阶段规律 / 阶段×主线表正常。
+- `/limit-ladder`、`/indices` 正常渲染（指数页日K来源 index_enriched）。
+
+### 遗留
+1. **退市股未纳入**（universe 5,536 只在市标的）→ 2020–2025 年「涨跌家数/宽度」仍有幸存者偏差。
+2. **历史涨跌停价**用 instruments 当前快照推算，早年 ST 5%/20%/30% 规则差异可能少量误判（抽样日一致，未系统校准）。
+3. 指数页日期控件改到 2005–2026 全区间时图表未自动重载（前端默认 6 个月，无降采样），数据/API 均已可达；需要长区间图表得前端加区间限制或 LTTB 降采样。
+4. 长区间回测耗时未实测。
+
+### 后续可选（待用户拍板）
+- 第二步：个股补到 2005 + 补退市股清单（消除幸存者偏差）。
+- 逃顶抄底指标落地：情绪极值分位层 + 宽度顶/底背离（regime 已有 1,475 天样本，具备分位标定条件）。
