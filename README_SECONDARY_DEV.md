@@ -1017,3 +1017,70 @@ python -m pytest tests/test_accounts.py tests/test_tenant.py -v   # 16 passed
 ### 后续可选（待用户拍板）
 - 第二步：个股补到 2005 + 补退市股清单（消除幸存者偏差）。
 - 逃顶抄底指标落地：情绪极值分位层 + 宽度顶/底背离（regime 已有 1,475 天样本，具备分位标定条件）。
+
+## 阶段 6：个股全量回补至 2005 + 退市股纳入（11-09 完成，已落盘+端到端验证）
+
+承接阶段 5 遗留「第二步」，用户选「继续①」：**个股历史补到 2005-01-04 + 补退市股清单**，目标是消除 2020–2025 年涨跌家数/宽度类指标的幸存者偏差，并把 regime 情绪时序一起拉到 2005 年起，为大样本分位标定（大盘逃顶/抄底）腾出 21 年样本。
+
+### 可行性核查（先查，再动）
+- 项目 tickflow 客户端与 SDK 均**无退市清单接口**；`capabilities.json` 为 Free 档（`kline.daily.batch` ✗、`adj_factor` ✗、`kline.daily.by_symbol` ✓ rpm 60）；`instruments.parquet` 5,536 行 13 列，无 `asset_type`、无任何退市代码 → 退市清单只能外部取。
+- `services/extend_history.py` 的 `run_extend_history` 每调一次就跑一次全量 `run_pipeline()`，8 段等于 8 次重算 → **弃用**，改为直接调 `kline_sync.sync_and_persist_daily_batch(symbols, repo, capset, start_date=, end_date=, zero_row_out=)`（按 date 分区 merge-upsert，幂等），最后只统一重算一次。
+
+### ① 个股 2005–2020 回补（脚本 `/tmp/extend_2005.py`）
+universe = instruments 全部 5,536 只，8 段按年切（防单次超时）：
+
+| 段 | 行数 | 耗时 |
+|---|---|---|
+| 2005-01-03 ~ 2006-12-31 | 600,200 | 140s |
+| 2007 ~ 2008 | 684,309 | 96s |
+| 2009 ~ 2010 | 808,131 | 90s |
+| 2011 ~ 2012 | 1,079,281 | 87s |
+| 2013 ~ 2014 | 1,136,210 | 86s |
+| 2015 ~ 2016 | 1,213,005 | 80s |
+| 2017 ~ 2018 | 1,561,692 | 89s |
+| 2019-01-01 ~ 2020-10-09 | 1,591,698 | 75s |
+
+首段单独跑通后，rest 版覆盖容器脚本后台续跑 2007–2020 其余 7 段（`ALL DONE total=8074326` 是这 7 段合计），两批合计入库 **8,674,526 行**。`kline_daily` 现 **5,304 个 date 分区（2005-01-04 → 2026-11-06）**；单日标的数：2005-01-04 1,332 / 2008-01-02 1,370 / 2012-01-04 2,229 / 2020-10-09 4,019 / 2026-11-06 5,572（历史新上市标的不会凭空补出早期数据，符合预期）。
+
+### ② 退市股清单（`tsp-data/universe_delisted.parquet`，344 行）
+容器无 pip/uv → `python -m ensurepip` 装 pip 24.0 + `pip install --target /tmp/aklib akshare`（1.20.36，321MB，运行时 `PYTHONPATH=/tmp/aklib`，不动项目 venv）。
+- `ak.stock_info_sh_delist()` → 161 行（公司代码/简称/上市日期/**暂停上市日期**）
+- `ak.stock_info_sz_delist(symbol='终止上市公司')` → 212 行（证券代码/简称/上市日期/**终止上市日期**）；**默认参数就是「终止上市公司」，传「终止上市股票」会 KeyError**，「暂停上市公司」返回 0 行。
+
+按 A 股代码前缀映射交易所（沪 600/601/603/605/688/689；深 000/001/002/003/300/301；8/4/9 → BJ），过滤 B 股与非 A 代码、按 symbol 去重 → **344 行（SZ 189 / SH 155）**，字段 `symbol,code,name,exchange,listing_date,delist_date`；其中 2005 年后上市 115 只。
+
+### ③ 除权因子回补到 2005（绕开 fuyao 配置丢失）
+痛点：`preferences` 里 `adj_factor_provider=fuyao`、`daily=tickflow`，但 **`/app/data/data_sources/` 目录为空**（`get_config_dict('fuyao')` 返回 null）→ 应用内扶摇增量链路实际不可用；`adj_factor/all.parquet` 只有 2020-10-12 起 23,989 行。
+
+发现扶摇事件 dump 仍在本地缓存：`/app/data/cache/fuyao/adj_factors__20261108.parquet`（57,764 行，事件覆盖 1991-02 → 2026-11）。复现 `backend/app/plugins/fuyao/provider.py` 官方公式：
+`ref = half_up_2((P - D + AR*AP) / (1 + S + AR))`、`ex_factor = P / ref`（P = 除权日前一交易日原始收盘，来自本地 `kline_daily` `join_asof` backward + `allow_exact_matches=False`），再按代码前缀做涨跌停自检（创业板/科创板 20%、北交所 30%、其余 10%）剔除异常。
+
+结果：合并同日事件 57,711 → **算出 50,938 条、自检剔除 458 条、覆盖 5,362 只**；与生产文件按 `symbol+trade_date` keep=last 合并 → **50,942 行 / 5,364 只 / 2005-01-05 → 2026-11-13**（原文件备份 `/tmp/adj_factor_before.parquet`）。年度分布 2005:873 / 2010:1063 / 2015:2056 / 2020:2792 / 2025:4673。
+
+### ④ 分区 schema 冲突（同类事故第二次，已修）
+`pl.scan_parquet` 扫全量日K抛 `SchemaError: extra column in file outside of expected schema: quote_ts`（`date=2026-10-21`）。审计 3 种列集：5,284 个 8 列、13 个带 `quote_ts`、7 个 9 列无 `quote_ts`。
+`/tmp/unify_daily_schema.py` 以 `date=2026-11-03` 为基准 schema（`symbol:String, close, open, high, low, volume:Int64, amount, quote_ts:Int64, date:Date`），缺失列补 null、按基准列序 select+cast、写 tmp 后 `os.replace` 原子替换 → **fixed=5291 skipped=13**，复检 5,304 分区只有 1 种 schema（enriched 侧同样 1 种）。
+
+### ⑤ 退市股行情回补（`/tmp/extend_delisted.py`）
+universe = `delist_date >= 2005-01-01` 的 **319 只**，4 段合计 **853,939 行**：2005-2009 187,347（24s）/ 2010-2014 235,892（22s）/ 2015-2019 240,601（16s）/ 2020-2026 190,099（14s）；零行标的多为早年退市、源头无数据。
+
+**幸存者偏差已消除（抽查 enriched）**：2005-01-04 共 1,332 行，其中 **178 只是退市股**（000004.SZ / 000005.SZ / 000016.SZ …）；2015-01-05 共 2,343 行，其中 **189 只是后来退市的标的**。
+
+### ⑥ 全量重算与验证
+- `run_pipeline()` 全量：**15,946,720 行 / 5,304 分区 / 245 秒**（此前 583 万行 / 1,474 天）；pipeline 已按 symbol 自适应分批 + 流式暂存，内存峰值 3.0GB / 7.65GB。
+- 前复权链抽查（close / raw_close）：2005-06-30 600000.SH 0.907/7.65=**0.119**；2005-06-30 000001.SZ 1.149/5.93=**0.194**；2010-01-04 600519.SH 90.446/169.94=**0.532**；2018-06-29 000001.SZ 6.802/9.09=**0.748** → 历史价按累计因子正确放大，因子链没有断在 2020。
+- 单日行数：2005-01-04 1,332 / 2010-01-04 1,633 / 2020-10-09 4,019 / 2026-11-06 5,572。
+
+### ⑦ regime 情绪时序扩到 2005
+`compute_regime_incremental(repo, Path('/app/data'))` 自动补 enriched 有而 regime 缺的日 → **5,305 行 / 2005-01-04 → 2026-11-06 / 31 列**（原 1,475 天），约 5 分钟。备份 `/tmp/regime_before.parquet`。
+年度中位数 sanity：`limit_up` 8（2005）→ 65（2026）、`above_ma20_pct` 0.33（2005）→ 0.53（2025）、`up_ratio` 0.82–1.61，量级随市场扩容合理。
+**预热噪声**：2005-01-04 首日无前收 → `up_ratio` 默认 1.0；2005-01 前 19 个交易日 `above_ma20_pct`=0（MA20 预热期）→ 做分位标定时建议起点取 2005-02 或 2005-06 之后。
+
+### 遗留与限制
+1. **退市股没有 instruments 行**（name/listing_date/limit_up/float_shares 缺失）→ enriched 里这些标的 `turnover_rate`、涨停/跌停信号为空。宽度与涨跌家数不受影响，但「涨停家数」类指标对早年样本略低估。是否写入 instruments 需先定（会改变选股 universe 与前端标的列表）。
+2. 沪市清单只有「暂停上市日期」、深市为「终止上市日期」，口径不完全一致。
+3. 扶摇 dump 含 2026-11-13 的「未来已公告」事件，因子未按「≤今日」过滤（自检只按涨跌幅合理性剔除 458 条）。
+4. 历史涨跌停规则仍是「当前快照限价 + 代码前缀窗口」（阶段 5 遗留，未变）。
+
+### 数据现状（阶段 6 后）
+`kline_daily` 5,304 分区 / **15,946,720 行**（与 enriched 逐行对齐，335M）；`kline_daily_enriched` 5,304 分区 / **15,946,720 行**；`adj_factor/all.parquet` 50,942 行 / 5,364 只 / 2005-01-05 起；`universe_delisted.parquet` 344 行；`regime_history` **5,305 天 / 2005-01-04 起**；`kline_index_*` 各 5,304 分区（未变）；`instruments.parquet` 仍 5,536 行（未加入退市股）。
