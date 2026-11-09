@@ -1,0 +1,531 @@
+/**
+ * 市场指标页 — 按分类组织的可扩展市场择时指标库。
+ *
+ * 形态：分类分组卡墙 + 展开详情。
+ * - 卡墙：每类一屏区块，卡片给「当前值 / 冷热分位 / 迷你走势 / 信号」。
+ * - 详情：抽屉展示全历史曲线、双档分位（近 5 年滚动 / 全样本）与极值参考线。
+ *
+ * 分位口径：滚动 5 年（1,250 交易日）用于信号（无前视）；全样本仅作历史参照。
+ * 冷热方向：heat=+1 数值越高越热；heat=-1 数值越高越冷（如回撤、ERP）；heat=0 只给分位。
+ */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import * as echarts from 'echarts'
+import {
+  Loader2, RefreshCw, X, Gauge, Repeat, Waves, Wallet, Layers, Activity, Info,
+} from 'lucide-react'
+import {
+  api,
+  type MarketMetricItem,
+  type MarketMetricCategory,
+  type MetricSignalLevel,
+} from '@/lib/api'
+
+const cardCls =
+  'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm transition-shadow hover:shadow-[0_2px_8px_hsl(var(--border)/0.5)]'
+
+const LEVEL_COLOR: Record<MetricSignalLevel, string> = {
+  hot: '#e11d48',
+  warm: '#d97706',
+  neutral: '#64748b',
+  cool: '#0284c7',
+  cold: '#1d4ed8',
+}
+
+const LEVEL_BADGE: Record<MetricSignalLevel, string> = {
+  hot: 'border-rose-500/30 bg-rose-500/10 text-rose-500',
+  warm: 'border-amber-500/30 bg-amber-500/10 text-amber-600',
+  neutral: 'border-border bg-base/60 text-secondary',
+  cool: 'border-sky-500/30 bg-sky-500/10 text-sky-600',
+  cold: 'border-blue-600/30 bg-blue-600/10 text-blue-600',
+}
+
+const CAT_ICON: Record<string, typeof Gauge> = {
+  trap: Gauge,
+  style: Repeat,
+  trend: Waves,
+  flow: Wallet,
+  crowd: Layers,
+}
+
+const fmt = (v: number | null | undefined, digits = 2) =>
+  v === null || v === undefined || Number.isNaN(v) ? '—' : v.toFixed(digits)
+
+// ── 迷你走势 (内联 SVG, 不做 22 个 echarts 实例) ──
+function Spark({ data, color }: { data: number[]; color: string }) {
+  if (!data || data.length < 3) return <div className="h-6" />
+  const min = Math.min(...data)
+  const max = Math.max(...data)
+  const span = max - min || 1
+  const w = 100
+  const h = 24
+  const pts = data
+    .map((v, i) => `${((i / (data.length - 1)) * w).toFixed(2)},${(h - ((v - min) / span) * h).toFixed(2)}`)
+    .join(' ')
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="h-6 w-full" aria-hidden>
+      <polyline
+        points={pts}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.3}
+        vectorEffect="non-scaling-stroke"
+        opacity={0.85}
+      />
+    </svg>
+  )
+}
+
+// ── 分位条：冷区 / 中性 / 热区 + 当前位置指针 ──
+function PctBar({ pct, heat }: { pct: number | null; heat: number }) {
+  const p = pct === null ? null : Math.max(0, Math.min(100, pct))
+  return (
+    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-base ring-1 ring-border/60">
+      {heat !== 0 && (
+        <>
+          <div className="absolute inset-y-0 left-0 w-[20%] bg-blue-600/20" />
+          <div className="absolute inset-y-0 right-0 w-[20%] bg-rose-500/20" />
+        </>
+      )}
+      {p !== null && (
+        <div
+          className="absolute top-1/2 h-3 w-[3px] -translate-y-1/2 rounded-full bg-foreground/70"
+          style={{ left: `calc(${p}% - 1.5px)` }}
+        />
+      )}
+    </div>
+  )
+}
+
+function neutralTag(pct: number | null) {
+  if (pct === null) return '—'
+  if (pct >= 80) return '历史高位'
+  if (pct <= 20) return '历史低位'
+  return '区间中部'
+}
+
+function MetricCard({ m, onOpen }: { m: MarketMetricItem; onOpen: () => void }) {
+  const pct = m.heat === 0 ? m.pct_roll : (m.heat_pct ?? m.pct_roll)
+  const color = m.heat === 0 ? '#64748b' : LEVEL_COLOR[m.signal_level]
+  const badge = m.heat === 0 ? 'border-border bg-base/60 text-secondary' : LEVEL_BADGE[m.signal_level]
+  const tag = m.heat === 0 ? neutralTag(m.pct_roll) : m.signal
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`${cardCls} group flex flex-col gap-2 p-3 text-left hover:border-accent/40`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-[11px] font-medium leading-tight text-secondary group-hover:text-foreground">
+          {m.name}
+        </span>
+        <span
+          className={`shrink-0 rounded-btn border px-1.5 py-0.5 text-[10px] leading-none ${badge}`}
+          title={
+            m.heat === 0
+              ? '只做历史分位参照，不参与冷热判断'
+              : '冷热分位 ≥80 偏热 / ≥90 过热；≤20 偏冷 / ≤10 冰点'
+          }
+        >
+          {tag}
+        </span>
+      </div>
+
+      <div className="flex items-baseline gap-1">
+        <span className="text-xl font-semibold tabular-nums leading-none text-foreground">
+          {fmt(m.value, m.digits)}
+        </span>
+        {m.unit && <span className="text-[10px] text-muted">{m.unit}</span>}
+      </div>
+
+      <Spark data={m.spark} color={color} />
+
+      <div className="space-y-1">
+        <PctBar pct={pct} heat={m.heat} />
+        <div className="flex items-center justify-between text-[10px] tabular-nums text-muted">
+          <span>
+            {m.heat === 0 ? '5年分位' : '冷热分位'} <span className="text-foreground/80">{fmt(pct, 0)}%</span>
+          </span>
+          <span>
+            全样本 <span className="text-foreground/60">{fmt(m.pct_all, 0)}%</span>
+          </span>
+        </div>
+      </div>
+    </button>
+  )
+}
+
+function SectionTitle({
+  icon: Icon,
+  title,
+  hint,
+}: {
+  icon: typeof Gauge
+  title: string
+  hint?: string
+}) {
+  return (
+    <div className="flex items-baseline gap-2">
+      <span className="h-3 w-0.5 self-center rounded-full bg-gradient-to-b from-accent to-accent/30" />
+      <Icon className="h-3.5 w-3.5 self-center text-accent" />
+      <h2 className="text-xs font-semibold text-foreground">{title}</h2>
+      {hint && <span className="text-[10px] text-muted">{hint}</span>}
+    </div>
+  )
+}
+
+// ── 逃顶抄底共振读数 ──
+function ReadoutStrip({ heat, cold, signal, level, count }: {
+  heat: number
+  cold: number
+  signal: string
+  level: MetricSignalLevel
+  count: number
+}) {
+  const color = LEVEL_COLOR[level]
+  return (
+    <div className={`${cardCls} p-4`}>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="min-w-[9rem]">
+          <div className="text-[10px] uppercase tracking-wide text-muted">
+            逃顶抄底共振读数
+          </div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold" style={{ color }}>
+              {signal}
+            </span>
+            <span className="text-[10px] text-muted">{count} 项合成</span>
+          </div>
+        </div>
+
+        <div className="min-w-[16rem] flex-1">
+          <div className="relative h-2.5 overflow-hidden rounded-full bg-base ring-1 ring-border/60">
+            <div className="absolute inset-y-0 left-0 w-[20%] bg-blue-600/25" />
+            <div className="absolute inset-y-0 right-0 w-[20%] bg-rose-500/25" />
+            <div
+              className="absolute top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-full"
+              style={{ left: `calc(${heat}% - 1.5px)`, backgroundColor: color }}
+            />
+          </div>
+          <div className="mt-1.5 flex justify-between text-[10px] tabular-nums text-muted">
+            <span>冰点 0</span>
+            <span className="text-foreground/80">
+              热 <span className="font-semibold">{fmt(heat, 0)}</span> / 冷{' '}
+              <span className="font-semibold">{fmt(cold, 0)}</span>
+            </span>
+            <span>过热 100</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 text-[10px] leading-relaxed text-muted">
+          <Info className="h-3 w-3 shrink-0" />
+          <span>各指标近 5 年分位按冷热方向归一后的均值</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function MarketIndicators() {
+  const qc = useQueryClient()
+  const [activeKey, setActiveKey] = useState<string | null>(null)
+
+  const overview = useQuery({
+    queryKey: ['market-metrics-overview'],
+    queryFn: () => api.marketMetricsOverview(),
+    staleTime: 5 * 60_000,
+  })
+
+  const cats: MarketMetricCategory[] = overview.data?.categories ?? []
+  const readout = overview.data?.readout
+  const asOf = overview.data?.as_of
+  const cov = overview.data?.coverage
+
+  const activeMetric = useMemo(() => {
+    if (!activeKey) return null
+    for (const c of cats) {
+      const hit = c.metrics.find((m) => m.key === activeKey)
+      if (hit) return hit
+    }
+    return null
+  }, [activeKey, cats])
+
+  return (
+    <div className="mx-auto max-w-[1440px] space-y-4 px-4 py-5">
+      <div className={`${cardCls} flex flex-wrap items-start justify-between gap-3 py-3 pl-12 pr-4 lg:pl-4`}>
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-base font-semibold text-foreground">市场指标</h1>
+            {overview.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" />}
+          </div>
+          <p className="mt-0.5 text-[11px] text-muted">
+            按分类组织的市场择时指标库
+            {asOf && <> · 数据截至 <span className="tabular-nums text-foreground/70">{asOf}</span></>}
+            {cov && <> · {cov.rows.toLocaleString()} 个交易日（{cov.start} 起）</>}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => qc.invalidateQueries({ queryKey: ['market-metrics-overview'] })}
+          disabled={overview.isFetching}
+          className="inline-flex h-7 items-center gap-1.5 rounded-btn border border-border bg-base px-3 text-xs text-secondary transition-colors hover:border-accent/40 hover:text-accent disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3 w-3 ${overview.isFetching ? 'animate-spin' : ''}`} />
+          刷新
+        </button>
+      </div>
+
+      {overview.isError && (
+        <div className="rounded-card border border-border bg-surface/80 p-4 text-xs text-secondary">
+          指标数据加载失败：{String((overview.error as Error)?.message ?? '未知错误')}
+        </div>
+      )}
+
+      {overview.isLoading && (
+        <div className="flex h-40 items-center justify-center gap-2 text-xs text-muted">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          加载指标库…
+        </div>
+      )}
+
+      {!overview.isLoading && !overview.isError && cats.length === 0 && (
+        <div className="rounded-card border border-border bg-surface/80 p-6 text-center text-xs text-muted">
+          暂无指标数据。请先构建 market_metrics.parquet。
+        </div>
+      )}
+
+      {readout && (
+        <ReadoutStrip
+          heat={readout.heat}
+          cold={readout.cold}
+          signal={readout.signal}
+          level={readout.level}
+          count={readout.count}
+        />
+      )}
+
+      {cats.map((c) => {
+        const Icon = CAT_ICON[c.key] ?? Activity
+        return (
+          <section key={c.key} className="space-y-2.5">
+            <SectionTitle icon={Icon} title={c.name} hint={c.desc} />
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+              {c.metrics.map((m) => (
+                <MetricCard key={m.key} m={m} onOpen={() => setActiveKey(m.key)} />
+              ))}
+            </div>
+          </section>
+        )
+      })}
+
+      {activeKey && activeMetric && (
+        <MetricDrawer metric={activeMetric} onClose={() => setActiveKey(null)} />
+      )}
+    </div>
+  )
+}
+
+// ── 详情抽屉：全历史曲线 + 双档分位 + 极值参考线 ──
+function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: () => void }) {
+  const series = useQuery({
+    queryKey: ['market-metric-series', metric.key],
+    queryFn: () => api.marketMetricsSeries(metric.key),
+    staleTime: 5 * 60_000,
+  })
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div className="fixed inset-0 z-50 flex">
+      <div className="flex-1 bg-black/45 backdrop-blur-[1px]" onClick={onClose} />
+      <div className="flex h-full w-full max-w-3xl flex-col overflow-y-auto border-l border-border bg-base shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-base/95 px-4 py-3 backdrop-blur">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="truncate text-sm font-semibold text-foreground">{metric.name}</h2>
+              <span
+                className={`shrink-0 rounded-btn border px-1.5 py-0.5 text-[10px] leading-none ${
+                  metric.heat === 0 ? LEVEL_BADGE.neutral : LEVEL_BADGE[metric.signal_level]
+                }`}
+              >
+                {metric.heat === 0 ? neutralTag(metric.pct_roll) : metric.signal}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-muted">{metric.desc}</p>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <div className="text-lg font-semibold tabular-nums leading-none text-foreground">
+                {fmt(metric.value, metric.digits)}
+                <span className="ml-1 text-[10px] font-normal text-muted">{metric.unit}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-btn border border-border p-1.5 text-secondary hover:border-accent/40 hover:text-accent"
+              aria-label="关闭"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 px-4 pt-3 sm:grid-cols-4">
+          <StatBox
+            label={metric.heat === 0 ? '冷热分位' : '冷热分位（归一）'}
+            value={metric.heat === 0 ? '—' : `${fmt(metric.heat_pct, 0)}%`}
+          />
+          <StatBox label="原始分位（近5年）" value={`${fmt(metric.pct_roll, 0)}%`} />
+          <StatBox label="全样本分位" value={`${fmt(metric.pct_all, 0)}%`} />
+          <StatBox
+            label="历史区间 P10–P90"
+            value={`${fmt(metric.p10, metric.digits)} ~ ${fmt(metric.p90, metric.digits)}${metric.unit}`}
+          />
+        </div>
+
+        <div className="px-2 pt-3">
+          {series.isLoading ? (
+            <div className="flex h-72 items-center justify-center gap-2 text-xs text-muted">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              加载历史序列…
+            </div>
+          ) : series.data && series.data.rows.length > 0 ? (
+            <SeriesChart
+              rows={series.data.rows}
+              p10={series.data.stats?.p10 ?? null}
+              p90={series.data.stats?.p90 ?? null}
+              color={metric.heat === 0 ? '#64748b' : LEVEL_COLOR[metric.signal_level]}
+            />
+          ) : (
+            <div className="flex h-72 items-center justify-center text-xs text-muted">
+              暂无序列数据
+            </div>
+          )}
+        </div>
+
+        <div className="px-4 pb-6 pt-2 text-[11px] leading-relaxed text-muted">
+          <p>
+            样本 {metric.samples.toLocaleString()} 个交易日，自 {metric.since} 起。
+            灰色虚线为近 5 年的 10% / 90% 分位值；默认展示最近 5 年，可拖动下方滑块查看全历史。
+          </p>
+          {metric.heat !== 0 && (
+            <p className="mt-1">
+              冷热方向：{metric.heat > 0 ? '数值越高越偏热' : '数值越高越偏冷（利于抄底）'}；
+              卡片上的「冷热分位」已按该方向归一，越高越热。
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function StatBox({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-btn border border-border bg-surface/70 px-2.5 py-2">
+      <div className="text-[10px] text-muted">{label}</div>
+      <div className="mt-0.5 truncate text-xs font-semibold tabular-nums text-foreground">{value}</div>
+    </div>
+  )
+}
+
+function SeriesChart({
+  rows,
+  p10,
+  p90,
+  color,
+}: {
+  rows: { date: string; value: number }[]
+  p10: number | null
+  p90: number | null
+  color: string
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const instRef = useRef<echarts.EChartsType | null>(null)
+
+  const option = useMemo<echarts.EChartsOption | null>(() => {
+    if (!rows.length) return null
+    const xs = rows.map((r) => r.date)
+    const ys = rows.map((r) => r.value)
+    const zoomStart = Math.max(0, xs.length - 1250)
+    return {
+      animation: false,
+      grid: { left: 52, right: 16, top: 12, bottom: 44 },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'line' },
+        textStyle: { fontSize: 11 },
+        valueFormatter: (v) => (v === undefined || v === null ? '—' : Number(v).toString()),
+      },
+      xAxis: {
+        type: 'category',
+        data: xs,
+        boundaryGap: false,
+        axisLabel: { fontSize: 10, hideOverlap: true, color: '#94a3b8' },
+        axisLine: { lineStyle: { color: '#cbd5e1' } },
+      },
+      yAxis: {
+        type: 'value',
+        scale: true,
+        axisLabel: { fontSize: 10, color: '#94a3b8' },
+        splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+      },
+      dataZoom: [
+        { type: 'inside', startValue: zoomStart },
+        { type: 'slider', height: 16, bottom: 10, startValue: zoomStart, labelFormatter: () => '' },
+      ],
+      series: [
+        {
+          name: '指标值',
+          type: 'line',
+          data: ys,
+          showSymbol: false,
+          lineStyle: { width: 1.4, color },
+          areaStyle: { color, opacity: 0.07 },
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { type: 'dashed', width: 1, color: '#94a3b8' },
+            label: { fontSize: 9, color: '#64748b', position: 'insideEndTop' },
+            data: [
+              ...(p90 !== null ? [{ yAxis: p90, name: 'P90' }] : []),
+              ...(p10 !== null ? [{ yAxis: p10, name: 'P10' }] : []),
+              { yAxis: 0, lineStyle: { color: '#cbd5e1', type: 'dotted' }, label: { show: false } },
+            ],
+          },
+        },
+      ],
+    }
+  }, [rows, p10, p90, color])
+
+  useEffect(() => {
+    const onResize = () => instRef.current?.resize()
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      instRef.current?.dispose()
+      instRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!ref.current) return
+    if (!instRef.current) {
+      instRef.current = echarts.init(ref.current, undefined, { renderer: 'canvas' })
+    }
+    if (option) {
+      instRef.current.setOption(option, { notMerge: true })
+      instRef.current.resize()
+    }
+  }, [option])
+
+  return <div ref={ref} className="h-72 w-full" />
+}

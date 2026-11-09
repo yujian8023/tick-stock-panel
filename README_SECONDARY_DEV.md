@@ -1084,3 +1084,113 @@ universe = `delist_date >= 2005-01-01` 的 **319 只**，4 段合计 **853,939 �
 
 ### 数据现状（阶段 6 后）
 `kline_daily` 5,304 分区 / **15,946,720 行**（与 enriched 逐行对齐，335M）；`kline_daily_enriched` 5,304 分区 / **15,946,720 行**；`adj_factor/all.parquet` 50,942 行 / 5,364 只 / 2005-01-05 起；`universe_delisted.parquet` 344 行；`regime_history` **5,305 天 / 2005-01-04 起**；`kline_index_*` 各 5,304 分区（未变）；`instruments.parquet` 仍 5,536 行（未加入退市股）。
+## 阶段 7：总览新增「市场指标」——多分类择时指标库（11-09 完成，已落盘+浏览器实测）
+
+### 需求与方案定稿
+- 起始问题「逃顶/抄底指标放在哪」：助手建议并入 `/regime`（方案 A）被用户**明确否决**；用户定**方案 B**——总览新增「市场指标」菜单，页内是可扩展的多分类指标库，逃顶抄底只是其中一个分类。
+- 四个待确认问题（`interaction.ask`）用户答复：**股债性价比并入逃顶抄底**、**允许接外部源补齐**、红利口径 = **中证红利 000922**（成长 = 创业板指 399006）、页面形态 = **分类分组卡墙 + 展开详情**。
+- 口径约定：**双档分位**（滚动 5 年 1,250 交易日出信号、全样本做历史参照）；ERP 走**月频** PE 代理。
+- 最终落地 **5 分类 / 22 指标**。
+
+### 分类与指标（22 条）
+
+| 分类 | key | 指标（metric key） |
+|---|---|---|
+| 逃顶抄底 | `trap` | 情绪综合分 `score`、涨停家数 `limit_up`、跌停家数 `limit_down`、涨跌家数比 `up_ratio`、站上MA20占比 `above_ma20_pct`、封板率 `seal_rate`、连板高度 `max_consecutive`、股债性价比 `erp` |
+| 风格轮动 | `style` | 红利/成长 `div_growth`、大盘/小盘 `large_small`、价值/成长 `value_growth` |
+| 波动率与趋势 | `trend` | 20日年化波动 `vol20`、60日年化波动 `vol60`、距MA60偏离 `ma60_dev`、距MA250偏离 `ma250_dev`、距250日高点回撤 `dd250` |
+| 资金与流动性 | `flow` | 全A成交额 `amount_yi`、量能放大倍数 `amount_ma20_ratio`、个股平均成交额 `avg_turnover` |
+| 行业拥挤度 | `crowd` | 前5行业成交占比 `ind_conc5`、行业涨跌离散度 `ind_dispersion`、20日领涨切换次数 `ind_switch_20` |
+
+`heat` 语义：`+1` 越高越热、`-1` 越高越冷（跌停、回撤、ERP）、`0` 只给分位不出冷热。`heat<0` 的指标 `heat_pct = 100 - pct_roll`，卡片与共振条统一按「热侧」读数。
+
+### 数据层
+
+#### 外部序列（akshare → `/app/data/market_metrics/ext/`，脚本 `scripts/market_metrics/fetch_market_ext.py`）
+
+| 文件 | 行数 | 区间 | 来源 |
+|---|---|---|---|
+| `csi_div.parquet` | 4,436 | 2008-08-04 → 2026-11-09 | 东财 `index_zh_a_hist` 000922 |
+| `hs300.parquet` | 5,305 | 2005 起 | 000300 |
+| `csi1000.parquet` | 5,305 | 2005 起 | 000852 |
+| `allshare_value.parquet` | 4,090 | 2010-01-04 起 | 000058 |
+| `allshare_growth.parquet` | 4,090 | 2010-01-04 起 | 000057 |
+| `sh.parquet` / `cyb.parquet` | — / 3,991 | — / 2010-06-01 起 | 000001 / 399006 |
+| `cn10y.parquet` | 5,461 | — | 10Y 国债收益率（最新 1.5868%） |
+| `hs300_pe.parquet` | 260（月频） | 2005-04-29 → 2026-11-06 | 沪深300 PE_TTM（最新 12.68） |
+
+接口选型结论（都踩过）：
+1. 新浪 `stock_zh_index_daily` **已停更**（000922 只到 2019-01-30）→ 必须用东财 `index_zh_a_hist`（返回中文列名，取 `日期/收盘` 重命名）。
+2. 中证官网估值接口只有 **20 个交易日**；乐咕 `stock_index_pe_lg` **仅月频**且只支持 12 个固定指数（无中证红利、无全指价值/成长）→ ERP 只能用沪深300 PE 代理，且只能月频。
+3. `ak.stock_a_ttm_lyr` 只有约 1 年，不能用于长历史分位。
+
+#### 行业拥挤度（`industry_crowd.parquet`，5,305 行，脚本 `build_industry_crowd.py`）
+用 `ext_data/ext_hy_ths/part.parquet`（3,007 行同花顺行业映射）逐日聚合全市场成交额：前 5 行业占比 = 集中度、行业平均涨跌幅截面标准差 = 离散度、成交额第一行业 = `ind_top1`、与昨日不同则 `ind_top1_switch=1`。
+**坑**：必须逐分区 `read_parquet(columns=[...])`，不能用 `pl.scan_parquet` 全量扫（各分区列集不一致会崩）；`adj_factor` 的列名是 `trade_date`。
+
+#### 宽表（`market_metrics.parquet`，5,305 行 / 36 列 / 2005-01-04 → 2026-11-06，脚本 `build_market_metrics.py`）
+列：`date, score, limit_up, limit_down, up_ratio, above_ma20_pct, seal_rate, max_consecutive, total_amount, avg_turnover, broken_limit, promo_rate, csi_div_close, hs300_close, csi1000_close, value_close, growth_close, sh_close, cyb_close, cn10y, hs300_pe, erp, div_growth, large_small, value_growth, amount_yi, vol20, vol60, ma60_dev, ma250_dev, dd250, amount_ma20_ratio, ind_conc5, ind_dispersion, ind_top1, ind_top1_switch`。
+
+计算口径：`erp = (1/hs300_pe)*100 - cn10y`（PE 与国债 forward_fill 到日频）、`div_growth = csi_div/cyb`、`large_small = hs300/csi1000`、`value_growth = 全指价值/全指成长`、`amount_yi = total_amount/1e8`、`vol20/60 = sh 日收益 rolling_std*sqrt(252)*100`、`ma60_dev/ma250_dev = sh/rolling_mean - 1`、`dd250 = sh/rolling_max(250) - 1`、`amount_ma20_ratio = amount_yi/ma20`。
+
+数据抽检（方向全部正确）：
+
+| 日期 | 场景 | 读数 |
+|---|---|---|
+| 2007-10-16 | 顶部 | score 57、erp **-2.19** |
+| 2015-06-12 | 顶部 | score 88、涨停 177、aboveMA20 0.92 |
+| 2018-12-27 | 底部 | score 4、erp 6.31 |
+| 2021-02-18 | 高点 | score 76、up_ratio 6.70 |
+| 2024-09-13 | 底部 | score 22、erp **7.14** |
+| 2026-11-06 | 最新 | score 8、涨停 32、up_ratio 0.15、aboveMA20 0.33、erp 6.3、div/growth 2.24、vol20 16.0 |
+
+### 后端
+- `backend/app/services/market_metrics.py`：纯函数装配层。`CATEGORIES`(5) / `METRICS`(22，含 `key/cat/name/unit/heat/digits/desc/since`，需要量纲换算的带 `scale`)、`_pctile`（≤当前值占比）、`_quantile`（线性取位）、`ROLL_WINDOW=1250`、`MIN_SAMPLES=120`、`SPARK_POINTS=60`、`_signal`、`build_overview`、`build_series`。
+- `backend/app/api/market_metrics.py`：薄壳 router，prefix `/api/market-metrics`，三端点 `/catalog`、`/overview`、`/series?metric=&start=&end=`。
+- `main.py` 插入 `from app.api import (... market_metrics as market_metrics_api)` 与 `app.include_router(market_metrics_api.router)`。
+- 信号阈值：热侧 ≥90 过热 / ≥80 偏热，冷侧 ≤10 冰点 / ≤20 偏冷，其余中性。共振读数 = trap 类 `heat_pct` 非空项均值，冷侧 ≥90 冰点 / ≥75 偏冷，热侧 ≥90 过热 / ≥75 偏热。
+- **`build_series` 的分位与极值始终基于全样本**，`start/end` 只影响返回给前端画的点，不影响统计口径。
+- `ind_switch_20 = ind_top1_switch.fill_null(0).rolling_sum(20)`。
+
+实测 `/overview`（2026-11-06）：`readout={heat:24, cold:76, level:'cool', signal:'偏冷', dominant:'cold', count:8}`；逃顶抄底各项（值 / 近5年分位 / 全样本分位）：情绪综合分 8/5%/6%、涨停 32 家/15%/53%、跌停 15 家/81%/88%、涨跌家数比 0.15/6%/7%、站上MA20 33.1%/31%/33%、封板率 60.4%/17%/23%、连板高度 5 板/53%/60%、股债性价比 6.3%/48%/76%；风格：红利/成长 2.244/55%/50%、大盘/小盘 0.623/58%/41%、价值/成长 1.356/93%/98%；趋势：vol20 16.0/76%、vol60 15.9/67%、MA60 偏离 -1.6%/32%、MA250 偏离 -3.7%/25%、dd250 -9.4%/33%；资金：成交额 16,454 亿/73%/93%、量能放大 1.00x/55%、个股均额 3.06 亿/70%/88%；拥挤：前5行业占比 44.1%/54%/78%、离散度 0.88/51%/58%、20日切换 5 次/85%/68%。
+
+### 前端
+- `components/BrandIcons.tsx` 追加 `IconMarketMetrics`（三根柱 + 基准横线 + 短参考线，直角语言，与既有图标同规格）。
+- `components/Layout.tsx`：`nav` 在 `/regime` 之后插入 `{ to: '/market-indicators', label: '市场指标', icon: IconMarketMetrics, group: '总览' }`。
+- `router.tsx`：`lazy(MarketIndicators)` + `{ path: 'market-indicators' }`（紧跟 `regime`）。
+- `lib/api.ts`：新增 7 个类型（`MetricSignalLevel` / `MarketMetricItem` / `MarketMetricCategory` / `MarketMetricsReadout` / `MarketMetricsOverview` / `MarketMetricSeriesStats` / `MarketMetricSeries`）+ 3 个方法。
+- `pages/MarketIndicators.tsx`（约 480 行）：页头卡（标题 + 截至日期 + 覆盖区间 + 刷新）、共振读数条（冰点 0 — 过热 100 双向滑轨 + 热/冷双读数 + 口径说明）、5 个分类 section（`grid sm:2 lg:3 2xl:4`）、卡片（名称 + 信号徽标 + 值/单位 + 内联 SVG sparkline + 分位条 + 「冷热分位 x% / 全样本 y%」）、`MetricDrawer` 右侧抽屉（Escape / 遮罩点击关闭、4 个 StatBox、echarts 全历史曲线 + P10/P90 markLine + `dataZoom` 默认 `startValue=len-1250`、底部口径说明）。
+
+### 实测与修复（浏览器 702×837 窄视口）
+1. **主题 token 写错**：站点用的是 `text-muted`，`text-muted-foreground` 不存在 → 17 处副标题静默掉成默认色，全部替换。
+2. **页面贴边**：根容器缺 `mx-auto max-w-[1440px] px-4 py-5`，按 Regime 页范式补上。
+3. **页头被遮**：窗口 ≤702px 时侧栏折叠，☰ 按钮 fixed 在左上压住标题 → 页头改为描边卡片 + `pl-12 lg:pl-4`。
+4. **分位标签歧义**：抽屉原先把「冷热分位（归一）」标成「近5年分位」（dd250 显示 67% 而原始分位是 33%），改为四格：冷热分位（归一）/ 原始分位（近5年）/ 全样本分位 / 历史区间 P10–P90；卡片徽标加 `title` 说明阈值。
+
+复测：页头、共振读数、5 个区块、卡片全部正常；抽屉抽查 3 个——情绪综合分（近 5 年 1,250 点视图，P10 14 / P90 83）、红利/成长（样本 3,990、自 2010-06、P10 1.575 / P90 3.015、当前 2.244 区间中部）、距250日高点回撤（-9.4%，P10 -14.2 / P90 -1.2，0 线在位）。
+
+`npx tsc --noEmit` 通过；`npm run build` 约 13s（仅 echarts 1,036 kB chunk 体积告警，属既有）；`docker cp dist/. tsp:/app/static/` 后 `/market-indicators` 返回 200。
+
+### 运行与更新
+```bash
+# 1) 抓外部序列（需 akshare，容器内 PYTHONPATH=/tmp/aklib:/app）
+docker exec tsp sh -c "cd /app && PYTHONPATH=/tmp/aklib:/app /app/.venv/bin/python /app/scripts/market_metrics/fetch_market_ext.py"
+# 2) 行业拥挤度
+docker exec tsp sh -c "cd /app && PYTHONPATH=/app /app/.venv/bin/python /app/scripts/market_metrics/build_industry_crowd.py"
+# 3) 合成宽表
+docker exec tsp sh -c "cd /app && PYTHONPATH=/app /app/.venv/bin/python /app/scripts/market_metrics/build_market_metrics.py"
+```
+三个脚本默认读 `/app/data`（容器内路径），可直接复用。
+
+### 遗留与限制
+1. **「顶底读数」未做独立卡片**：原方案提过的顶底读数落地为页头「逃顶抄底共振读数」条（8 项 `heat_pct` 均值），与 21 指标清单的表述略有出入，未再与用户对齐。
+2. **换手率口径未真正落地**：宽表 `avg_turnover` 实测是成交额量级（min 4.6e6 / max 1.03e9），已改口径为「个股平均成交额（亿）」（`scale=1e-8`），原方案的「换手率分位」未实现。
+3. **早年精度**：退市股没有 `instruments` 行（阶段 6 遗留）→ `turnover_rate`、涨跌停信号为空，影响 `avg_turnover` 早年精度。
+4. **历史涨跌停制度差异**（ST 5%、创业板 2020-08 前后 10%/20%、科创板、北交所）仍未按历史规则处理（阶段 5/6 遗留）。
+5. **阈值是自定的**：热侧 90/80、冷侧 10/20、共振 75/90 未与用户单独确认。
+6. **ERP 月频**：PE 月频 forward_fill 到日频，同月内为常数（曲线上表现为台阶），页面未加「月频更新」角标。
+7. **未接入定时任务**：数据随日更新需手工重跑上面三步，未并入 pipeline / cron。
+
+### 数据现状（阶段 7 后）
+`market_metrics.parquet` **5,305 行 / 36 列 / 2005-01-04 → 2026-11-06**；`industry_crowd.parquet` 5,305 行；`ext/` 9 个外部序列（合计 33,354 行，`hs300_pe` 月频 260 期）。数据侧未改动 `kline_daily_enriched` / `regime_history`（分别仍是 5,304 分区 15,946,720 行、5,305 天）。
+
