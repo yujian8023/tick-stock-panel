@@ -1,9 +1,9 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Trash2, RefreshCw, Star, X, Search, LayoutGrid, List, Rows3, BarChart3, Settings2, Plus, Check, Filter, Eye, EyeOff, Minus, ChevronsUp, Clock, RotateCcw, FileUp, FolderOpen, FolderMinus, FolderPlus } from 'lucide-react'
+import { Trash2, RefreshCw, Star, X, Search, LayoutGrid, List, Rows3, BarChart3, Settings2, Plus, Check, Filter, Eye, EyeOff, Minus, ChevronsUp, Clock, RotateCcw, FileUp, FolderOpen, FolderMinus, FolderPlus, Sparkles } from 'lucide-react'
 import { api, type KlineRow, type MinuteKlineRow, type WatchlistGroup, type WatchlistGroupColor } from '@/lib/api'
 import { fetchMinuteBatchIncremental } from '@/lib/minuteBatchIncremental'
 import { QK } from '@/lib/queryKeys'
@@ -678,6 +678,7 @@ export function Watchlist() {
   const [customizerOpen, setCustomizerOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const initialGroup = (searchParams.get('group') as WatchlistGroupFilter | null) ?? 'all'
   const [selectedGroup, setSelectedGroup] = useState<WatchlistGroupFilter>(initialGroup)
   // URL ?group= 变化时同步选中分组 (侧边栏二级菜单切换分组时触发)
@@ -1771,7 +1772,17 @@ export function Watchlist() {
                           {monitoredSymbols.has(r.symbol) && <span className="ml-2"><RealtimeDot /></span>}
                         </button>
                         {/* 删除入口：从分组移除 + 从自选移除(二次确认) + 移到顶部 */}
-                        <div className="ml-auto pl-1 shrink-0">
+                        <div className="ml-auto pl-1 shrink-0 flex items-center gap-0.5">
+                          {/* 分析入口：带着 symbol 直接跳到个股分析页，省掉来回切菜单 */}
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/stock-analysis?symbol=${encodeURIComponent(r.symbol)}`)}
+                            className="p-0.5 rounded text-muted hover:text-sky-300 hover:bg-elevated transition-colors"
+                            title="打开个股分析"
+                            aria-label={`分析 ${r.symbol}`}
+                          >
+                            <Sparkles className="h-3 w-3" />
+                          </button>
                           {confirmRemove === r.symbol ? (
                             <div className="flex items-center gap-1">
                               <button

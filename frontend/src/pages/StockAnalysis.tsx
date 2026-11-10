@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Sparkles, LineChart, History as HistoryIcon, Loader2, ExternalLink, Bell, AlertTriangle } from 'lucide-react'
+import { useState, useEffect, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Sparkles, LineChart, History as HistoryIcon, Loader2, ExternalLink, Bell, AlertTriangle, Star } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/EmptyState'
+import { WatchlistAddMenu } from '@/components/WatchlistAddMenu'
 import { StockFinancialSearch } from '@/components/financials/StockFinancialSearch'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import { LastStockChip } from '@/components/LastStockChip'
@@ -32,19 +34,44 @@ export function StockAnalysis() {
   const [confirmReport, setConfirmReport] = useState<{ id: string; created_at: string; focus: string } | null>(null)
   const [previewSymbol, setPreviewSymbol] = useState<string | null>(null)
   const [showPriceAlerts, setShowPriceAlerts] = useState(false)
+  const [wlPending, setWlPending] = useState(false)
   const { last: lastStock, remember: rememberStock } = useLastStock('stock-analysis')
+  const [searchParams] = useSearchParams()
+  const qc = useQueryClient()
+
+  // 自选状态：自选页 / 其他入口带 ?symbol= 跳转过来时，星标要显示当前是否已在自选
+  const wlQuery = useQuery({
+    queryKey: QK.watchlist,
+    queryFn: api.watchlistList,
+    enabled: !!symbol,
+    staleTime: 30_000,
+  })
+  const inWatchlist = useMemo(
+    () => (wlQuery.data?.symbols ?? []).some((e) => e.symbol === symbol),
+    [wlQuery.data, symbol],
+  )
 
   // 进入页面立即加载历史报告(供右侧常驻列表)。store 内部有 historyLoaded 去重, 重复调用安全。
   useEffect(() => { loadHistory() }, [])
 
   // 自动恢复上次选中的股票(切走再回来不丢)。useLastStock 的 last 来自 localStorage, 同步可用。
+  // URL 带 ?symbol= 时以它为准(自选页「分析」入口), 并覆盖 localStorage 里的上次记录。
   useEffect(() => {
+    const fromUrl = searchParams.get('symbol')
+    if (fromUrl) {
+      if (fromUrl !== symbol) {
+        setSymbol(fromUrl)
+        setName('')
+        rememberStock(fromUrl, '')
+      }
+      return
+    }
     if (!symbol && lastStock) {
       setSymbol(lastStock.symbol)
       setName(lastStock.name)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [searchParams])
 
   const onSelect = (sym: string, nm: string) => {
     setSymbol(sym)
@@ -77,6 +104,32 @@ export function StockAnalysis() {
     if (r.error) toast(r.error, 'error')
   }
 
+  const handleAddToWatchlist = async (groupId: string | null) => {
+    setWlPending(true)
+    try {
+      await api.watchlistAdd(symbol, '', groupId)
+      toast(`${name || symbol} 已加入自选`, 'success')
+      await qc.invalidateQueries({ queryKey: QK.watchlist })
+    } catch {
+      toast('加入自选失败', 'error')
+    } finally {
+      setWlPending(false)
+    }
+  }
+
+  const handleRemoveFromWatchlist = async () => {
+    setWlPending(true)
+    try {
+      await api.watchlistRemove(symbol)
+      toast(`${name || symbol} 已移出自选`, 'success')
+      await qc.invalidateQueries({ queryKey: QK.watchlist })
+    } catch {
+      toast('移出自选失败', 'error')
+    } finally {
+      setWlPending(false)
+    }
+  }
+
   return (
     <>
       <PageHeader
@@ -91,8 +144,8 @@ export function StockAnalysis() {
 
       <div className="w-full px-8 py-6 space-y-6">
         {/* 搜索栏 */}
-        <div className="flex items-center gap-3">
-          <div className="w-72">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="w-72 shrink-0">
             <StockFinancialSearch onSelect={onSelect} assetTypes="stock,index" />
           </div>
           {symbol && (
@@ -100,28 +153,57 @@ export function StockAnalysis() {
               <button
                 onClick={() => setPreviewSymbol(symbol)}
                 title="查看个股日 K 详情"
-                className="group flex items-center gap-2 text-sm rounded-md px-1.5 py-0.5 -mx-1.5 hover:bg-elevated transition-colors"
+                className="group flex items-center gap-2 text-sm rounded-md px-1.5 py-0.5 -mx-1.5 hover:bg-elevated transition-colors whitespace-nowrap"
               >
-                <span className="text-foreground font-medium group-hover:text-sky-300 transition-colors">{name || symbol}</span>
-                <span className="text-[10px] font-mono text-muted">{symbol}</span>
+                {name ? (
+                  <>
+                    <span className="text-foreground font-medium group-hover:text-sky-300 transition-colors">{name}</span>
+                    <span className="text-[10px] font-mono text-muted">{symbol}</span>
+                  </>
+                ) : (
+                  <span className="text-foreground font-medium group-hover:text-sky-300 transition-colors font-mono">{symbol}</span>
+                )}
                 <ExternalLink className="h-3 w-3 text-muted opacity-0 group-hover:opacity-100 transition-opacity" />
               </button>
               <button
                 onClick={handleAnalyze}
                 disabled={checking}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn bg-gradient-to-r from-sky-500/25 to-blue-500/15 border border-sky-400/30 text-sky-300 text-xs font-medium hover:from-sky-500/35 hover:to-blue-500/25 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn bg-gradient-to-r from-sky-500/25 to-blue-500/15 border border-sky-400/30 text-sky-300 text-xs font-medium hover:from-sky-500/35 hover:to-blue-500/25 transition-all disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
               >
                 {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                 AI 个股分析
               </button>
               <button
                 onClick={() => setShowPriceAlerts(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-sky-400/25 bg-sky-400/[0.08] text-sky-300 text-xs font-medium hover:border-sky-400/40 hover:bg-sky-400/[0.12] transition-all"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-sky-400/25 bg-sky-400/[0.08] text-sky-300 text-xs font-medium hover:border-sky-400/40 hover:bg-sky-400/[0.12] transition-all whitespace-nowrap shrink-0"
                 title="设置价格点位提醒"
               >
                 <Bell className="h-3.5 w-3.5" />
                 点位提醒
               </button>
+              {/* 自选互链: 分析页直接加/移自选, 不用切到自选页 */}
+              {inWatchlist ? (
+                <button
+                  onClick={handleRemoveFromWatchlist}
+                  disabled={wlPending}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-amber-400/30 bg-amber-400/10 text-amber-300 text-xs font-medium hover:bg-amber-400/15 transition-all disabled:opacity-40 whitespace-nowrap shrink-0"
+                  title="已加入自选，点击移出"
+                >
+                  <Star className="h-3.5 w-3.5 fill-current" />
+                  已自选
+                </button>
+              ) : (
+                <WatchlistAddMenu
+                  onSelect={handleAddToWatchlist}
+                  disabled={wlPending}
+                  triggerClassName="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-border bg-elevated/40 text-secondary text-xs font-medium hover:text-foreground hover:border-border transition-all disabled:opacity-40 whitespace-nowrap shrink-0"
+                  ariaLabel={`将 ${symbol} 加入自选`}
+                  title="加入自选"
+                >
+                  <Star className="h-3.5 w-3.5" />
+                  加自选
+                </WatchlistAddMenu>
+              )}
             </>
           )}
         </div>

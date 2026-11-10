@@ -1278,3 +1278,39 @@ docker exec tsp sh -c "cd /app && PYTHONPATH=/app /app/.venv/bin/python /app/scr
 修复：新增 `backend/app/services/industry_crowd_sync.py`（`build` 纯计算 + `rebuild` 原子替换，逻辑与原脚本一致，路径参数化），并在 `market_metrics_sync.rebuild()` **开头调用**（失败软降级：宽表照常产出、ind_* 记空值，不阻断主流程）。全量 5,306 天约 **60 秒**，管道总耗时仍在 10 分钟内。
 
 实测（端到端）：`python -m app.services.market_metrics_sync` → crowd 5,306 行 → 11-10，宽表 5,306 × 36 → 11-10；页面复验「前5行业成交占比 46.1% / 行业涨跌离散度 1.03 / 20日领涨切换 6 次」均有值。容器已于 18:00 重启加载。
+
+### 9. 页面互链：个股分析 ⇄ 自选股（2026-11-10 晚）
+
+诉求：两个页面之间来回点菜单太绕 —— 分析完一只票想加自选、翻自选列表想直接看某只票的分析，都要切菜单重新搜代码。
+
+**改动一：个股分析页直接加/移自选**（`frontend/src/pages/StockAnalysis.tsx`）
+
+| 项 | 内容 |
+| --- | --- |
+| 自选状态 | `useQuery(QK.watchlist, api.watchlistList)`，`enabled: !!symbol`，`staleTime: 30s`；`inWatchlist` 由 `symbols.some(e => e.symbol === symbol)` memo 得出 |
+| 加入 | 未在自选 → 复用公用组件 `WatchlistAddMenu`（分组下拉 + portal 定位，与 Screener / 个股弹窗同源），选定分组后 `api.watchlistAdd(symbol, '', groupId)`，成功后 `invalidateQueries(QK.watchlist)` + toast |
+| 移出 | 已在自选 → 琥珀色「★ 已自选」按钮，点击 `api.watchlistRemove(symbol)`，同样失效缓存 + toast |
+| 防重复点击 | `wlPending` 状态，两个按钮共用 |
+
+**改动二：自选页每行加「分析」入口**（`frontend/src/pages/Watchlist.tsx`）
+
+symbol 单元格行内操作区（原删除/移顶按钮前）插入一个 `Sparkles` 图标按钮，点击 `navigate('/stock-analysis?symbol=' + encodeURIComponent(r.symbol))`。
+
+**改动三：个股分析页支持 `?symbol=` 入参**
+
+分析页原先只从 localStorage（`useLastStock`）恢复上次股票，带参跳转会被覆盖。现在 effect 依赖改为 `[searchParams]`：URL 有 `symbol` 时以它为准并 `rememberStock` 写入，无参时仍走 localStorage 恢复。
+
+**实测**（831×837 视口，容器已部署 dist）
+
+| 用例 | 结果 |
+| --- | --- |
+| 打开 `/stock-analysis?symbol=600000.SH` | 选中该股（顶部显示 `600000.SH` 一次），按钮显示「加自选」 |
+| 点「加自选」→ 菜单选「未分组」 | 菜单正常展开（「加入到自选分组 / 未分组」），加入成功，按钮变「★ 已自选」 |
+| 点「已自选」 | 移出成功，按钮回到「加自选」 |
+| 自选页点该行的分析图标 | 跳转 `/stock-analysis?symbol=600000.SH`，页面选中该股且识别为「已自选」 |
+| 回自选页 | 该股已从列表消失（移除生效） |
+
+**顺带修掉的两处布局问题**（同一次截图发现）：搜索栏按钮中文被挤成竖排单字、`name` 为空（URL 只带代码）时名称与代码重复显示。修法：搜索栏 `flex-wrap` + 按钮 `whitespace-nowrap shrink-0`；名称有值时渲染「名称 + 代码」、无值时只渲染代码（等宽字体）。
+
+**部署**：`cd frontend && npm run build`（`tsc -b && vite build`，13.7s，tsc 通过）→ `docker cp dist/index.html tsp:/app/static/` + `docker cp dist/assets/. tsp:/app/static/assets/`，产物 `index-DyXsP5Bd.js`。纯静态资源替换，无需重启容器。
+
