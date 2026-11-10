@@ -168,6 +168,14 @@ def build(data_dir: Path) -> pl.DataFrame:
 def rebuild(data_dir: Path) -> dict:
     """重算宽表并原子替换落盘，返回摘要。"""
     _, _, out_p = _paths(data_dir)
+    # 行业拥挤度是宽表 4 列(ind_*)的上游, 必须同批更新, 否则当日这些列为 null。
+    # 失败不阻断宽表: 宽表照常产出, ind_* 记空值, 由页面按缺失处理。
+    try:
+        from app.services import industry_crowd_sync
+
+        industry_crowd_sync.rebuild(data_dir)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("industry_crowd rebuild failed (soft): %s", exc)
     base = build(data_dir)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_p.with_suffix(".parquet.tmp")

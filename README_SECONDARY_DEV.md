@@ -1260,3 +1260,21 @@ docker exec tsp sh -c "cd /app && PYTHONPATH=/app /app/.venv/bin/python /app/scr
 - 页面复验：市场指标页「数据截至 2026-11-09 · 5,305 个交易日」
 
 **宽表盲点修复**：`sync_after_pipeline` 原先只比日期，同日 regime 被盘后重算覆写时会误判为最新而跳过。已追加 mtime 判断（`metrics mtime >= regime mtime` 才跳过）。实测：无变更返回 `{'skipped':'up_to_date','as_of':'2026-11-09'}`；touch regime 后立即 rebuild（5,305 行 / 36 列）。容器已于 15:18 重启生效，调度器 `instruments@09:10, pipeline@15:35, depth@15:02` 全部注册。
+
+### 8. 15:35 定时任务核对（2026-11-10 18:00）
+定时任务按时启动并完成（job `07e88a2341`，15:35 → 15:43:18，**8 分 18 秒**）：
+
+| 检查项 | 结果 |
+| --- | --- |
+| `sync_daily` 当日覆盖 | `done, 0 days`，但 `date=2026-11-10` 分区 mtime **15:37:56**，为盘后覆写 |
+| 个股收盘价 | 内部 000001.SZ close 11.86 / amount 884,993,250 = 东财 11.86 / 884,993,249.52 **完全一致**（非盘中快照） |
+| `compute_regime` | 5,306 天（11-09 → 11-10），11-10 `state=strong / score=84 / limit_up=71` |
+| `sync_index_market` | 593 只 / 11-10 分区 593 行，000300 close 4059.11（11-09 4056.11） |
+| `sync_market_metrics` | 5,306 行 / 36 列 → 11-10，`dd250/vol60/ma250_dev/avg_turnover` 均无 null |
+| 页面 | 「数据截至 2026-11-10 · 5,306 个交易日」 |
+
+**发现的缺口：行业拥挤度没进管道**。`industry_crowd.parquet` 停在 11-09，导致宽表 `ind_conc5 / ind_dispersion / ind_top1 / ind_top1_switch` 四列在 11-10 全为 null（页面「行业拥挤度」区块空）。原 `scripts/market_metrics/build_industry_crowd.py` 是手工脚本、未服务化、容器内也没有该路径。
+
+修复：新增 `backend/app/services/industry_crowd_sync.py`（`build` 纯计算 + `rebuild` 原子替换，逻辑与原脚本一致，路径参数化），并在 `market_metrics_sync.rebuild()` **开头调用**（失败软降级：宽表照常产出、ind_* 记空值，不阻断主流程）。全量 5,306 天约 **60 秒**，管道总耗时仍在 10 分钟内。
+
+实测（端到端）：`python -m app.services.market_metrics_sync` → crowd 5,306 行 → 11-10，宽表 5,306 × 36 → 11-10；页面复验「前5行业成交占比 46.1% / 行业涨跌离散度 1.03 / 20日领涨切换 6 次」均有值。容器已于 18:00 重启加载。
