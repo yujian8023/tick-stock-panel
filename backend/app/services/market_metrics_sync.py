@@ -200,7 +200,13 @@ def sync_after_pipeline(data_dir: Path) -> dict:
         pl.read_parquet(out_p, columns=["date"])["date"].max() if out_p.exists() else None
     )
     if metrics_max is not None and regime_max is not None and metrics_max >= regime_max:
-        return {"skipped": "up_to_date", "as_of": str(metrics_max)}
+        # 仅日期不落后还不够: 同日 regime 被覆写(如盘中触发后盘后重算)时宽表仍是旧值。
+        # 用 mtime 判定 regime 是否比宽表新, 是则重算(整表重算 <5s, 代价可忽略)。
+        try:
+            if out_p.stat().st_mtime >= regime_p.stat().st_mtime:
+                return {"skipped": "up_to_date", "as_of": str(metrics_max)}
+        except OSError:
+            pass
     return rebuild(data_dir)
 
 

@@ -1248,3 +1248,15 @@ docker exec tsp sh -c "cd /app && PYTHONPATH=/app /app/.venv/bin/python /app/scr
 ### 6. 交付状态
 - 容器已重启生效（`kill 1` → `unless-stopped` 自动拉起，restarts=1）；调度器 09:36:27 重新注册全部 job（含盘后管道）。
 - 因当前会话无管理员权限，未能通过 `/api/pipeline/run` 立即触发验证；新步骤将在当日 15:35 定时任务或管理员手动运行时生效。
+
+### 7. 运行验证与盘中污染修复（2026-11-10 下午）
+管理员登录后经 `/api/pipeline/run` 实跑整条管道（`edc15e52c0`，16 分 54 秒，未触 20 分钟上限）：
+- `sync_index_market` 05:05:50 → 05:08:25，**593 只 / 4,151 行 / 155 秒**（盘中比离线慢，需合并已有分区）
+- `sync_market_metrics` 05:08:25 同秒完成，写入当日
+
+**盘中触发的快照污染**：管道把未收盘值写入 regime 11-10、宽表 11-10，以及原有 `sync_index`(tickflow) 写的 8 个主力指数 11-10 快照。已按粒度回退：
+- `regime_history/part.parquet`、`market_metrics.parquet` 各 5,306 → **5,305 行（max 11-09）**（备份 `/tmp/regime_bak_1110.parquet`、`/tmp/mm_bak_1110.parquet`）
+- 删除 `kline_index_daily` / `kline_index_enriched` 的 `date=2026-11-10` 分区（8 行，来自原有 tickflow 步骤，非本轮的 `index_market_sync`——后者有 `_safe_end_date` 保护，实测未写当日）
+- 页面复验：市场指标页「数据截至 2026-11-09 · 5,305 个交易日」
+
+**宽表盲点修复**：`sync_after_pipeline` 原先只比日期，同日 regime 被盘后重算覆写时会误判为最新而跳过。已追加 mtime 判断（`metrics mtime >= regime mtime` 才跳过）。实测：无变更返回 `{'skipped':'up_to_date','as_of':'2026-11-09'}`；touch regime 后立即 rebuild（5,305 行 / 36 列）。容器已于 15:18 重启生效，调度器 `instruments@09:10, pipeline@15:35, depth@15:02` 全部注册。
