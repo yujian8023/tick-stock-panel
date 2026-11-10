@@ -1194,3 +1194,57 @@ docker exec tsp sh -c "cd /app && PYTHONPATH=/app /app/.venv/bin/python /app/scr
 ### 数据现状（阶段 7 后）
 `market_metrics.parquet` **5,305 行 / 36 列 / 2005-01-04 → 2026-11-06**；`industry_crowd.parquet` 5,305 行；`ext/` 9 个外部序列（合计 33,354 行，`hs300_pe` 月频 260 期）。数据侧未改动 `kline_daily_enriched` / `regime_history`（分别仍是 5,304 分区 15,946,720 行、5,305 天）。
 
+
+---
+
+## 阶段 8：市场指标自动化 + 指数库历史回补（2026-11-10）
+
+### 背景
+阶段 7 的市场指标宽表由手工脚本产出，历史停在 2026-11-06；同时发现内部指数库 599 个指数里 **591 个只有 254 个交易日**（日更只写 8 个主力），历史与日更双向截断。
+
+### 1. regime 开关与口径修复
+- `preferences.json` 缺 `pipeline_regime_enabled`（默认 False）→ 宽表卡在 11-06。已置 `true`。
+- 发现脏行 `2026-10-06`（国庆无交易分区，regime 按日历日补行）→ 该日起 `sh_close` 空值致 `dd250/vol60/ma250_dev` 全 null。过滤后原子替换。
+- 结果：`regime_history/part.parquet` **5,305 行 / 2005-01-04 → 2026-11-09**。
+
+### 2. 指标同步服务化
+`backend/app/services/market_metrics_sync.py`（新增）
+- `build(data_dir)`：纯函数返回 DataFrame，不落盘；交易日对齐（用 `kline_daily_enriched`/`kline_index_daily` 分区日期集过滤 regime 脏行）、`sh_close` 一并 forward_fill、ext 序列缺失补 null 而非崩。
+- `rebuild(...)`：`.tmp` + `os.replace` 原子替换。
+- `sync_after_pipeline(...)`：比对 regime 与宽表 max(date)，无缺口返回 `{'skipped': 'up_to_date'}`。
+- 采用整表重算（<5s）而非尾部切片，可顺带修历史脏行。
+
+接入 `daily_pipeline.py` **Step 2.65**（regime 之后、市场主线之前），沿用 regime 开关、软失败、`emit("sync_market_metrics", 92, ...)`。
+口径验证：`build()` 5,305×36，列集合与现表一致，尾部 20 行逐列零差异（1e-9）。
+
+### 3. 指数库历史回补
+- 数据源：东财 `push2his` 日K（`secid=1.code/0.code`，`klt=101`，`fqt=1`），**0.17s/指数**；akshare `index_zh_a_hist` 17.5s/指数（按年翻页）不可用。
+- 抓取 **2,125,284 行 / 593 指数 / 1990-12-19 → 2026-11-09**；失败 6 个（`932000.SH`、`988006.SZ`、`988007.SZ`、`988106.SZ`、`988107.SZ`、`988201.SZ`，东财无数据的国证码）。
+- **只补旧库缺失的 (symbol,date)、旧值优先、不新增分区**（避免引入 1990-2004 的 3,500 个新分区、避免把旧 3 位小数覆盖成 2 位）。
+- 两张表都要补：`repository._scan_index_daily_symbol` 实际读的是 **`kline_index_enriched`**，`kline_index_daily` 只是源表。第一次只补 daily 时 API 仍返回 254 行。
+- 结果：`kline_index_daily` 与 `kline_index_enriched` 各 **2,084,473 行 / 599 指数 / 5,305 分区 / 2005-01-04 → 2026-11-09**；覆盖天数 min/median/max = 254/3,601/5,305，n<500 仅剩 8 个。
+- 校验：重叠键 `raw_close != close` 行数 = 0；`000300.SH` 旧行丢失 0；`repo.get_index_daily('000300.SH')` = 5,305 行（982.79 → 4,056.11）。
+- 备份：`kline_index_daily_bak_202611100648`、`kline_index_enriched_bak_202611100844`。
+
+### 4. 指数日更全量补全
+`backend/app/services/index_market_sync.py`（新增，零第三方依赖）
+- `fetch_symbol(symbol, beg, end)` / `_upsert(...)`（按日期分区、同 symbol 覆盖、`.tmp`+`os.replace` 原子写、dtype 归一）/ `sync_recent(data_dir, lookback_days=10, symbols=None)`。
+- `_safe_end_date()`：**收盘（15:05）前窗口上限取昨日**。实测发现东财盘中会返回当日未收盘快照（09:31 写入 `2026-11-10` 591 行），已加保护并清理脏分区。
+- 全量实测：593 成功 / 6 失败 / 4,151 行 / 7 分区 / **101.7s**，重复跑分区行数不变（幂等）。
+接入 `daily_pipeline.py` **Step 2.67**（regime 之后、Step 2.65 之前），`pull_index` 开关、软失败、`emit("sync_index_market", 91, ...)`。
+
+### 5. 外部源调研（第 3 项，仅结论）
+| 目标 | 候选 | 实测结果 |
+| --- | --- | --- |
+| 沪深300 PE | 中证官网 `csindex-home/perf/index-perf` | **可用**：`indexCode=000300&startDate=20050101` 返回 **5,306 行日频（2005-01-01 → 2026-11-09）**，字段 `peg` 实为滚动市盈率（11-06 = 13.13 / 11-09 = 13.17，覆盖 3,642 行有值，1,640 行早期空）。对 000905 等同样可用 |
+| 沪深300 PE | 东财 `push2` 快照 `f162` | 不可用（指数返回 0） |
+| 10Y 国债 | 东财数据中心 `RPTA_WEB_TREASURYYIELD` | **可用**：9,384 行 / 1990-12-19 → 2026-11-09；`EMM00166466` 在 2026-11-06 = **1.5868**，与现有 `ext/cn10y` 完全一致，11-09 = 1.5874 |
+| 10Y 国债 | 中债 `yield.chinabond.com.cn` `POST /cbweb-mn/yc/searchYc` | 接口存在但返回 `[]`（参数/会话要求未探明） |
+| 10Y 国债 | 中国货币网 `SddsIntrRateGovnBond` | 404 |
+| 10Y 国债 | 新浪 `hq.sinajs.cn/list=CN10Y` | 403 |
+
+结论：两个目标都有了零依赖的日频替代源，可去掉 akshare 依赖；未接入，等确认口径（中证 `peg` 与现月频序列差约 3.5%）。
+
+### 6. 交付状态
+- 容器已重启生效（`kill 1` → `unless-stopped` 自动拉起，restarts=1）；调度器 09:36:27 重新注册全部 job（含盘后管道）。
+- 因当前会话无管理员权限，未能通过 `/api/pipeline/run` 立即触发验证；新步骤将在当日 15:35 定时任务或管理员手动运行时生效。
