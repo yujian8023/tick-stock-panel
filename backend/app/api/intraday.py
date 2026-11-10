@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from datetime import date
 
 from fastapi import APIRouter, Query, Request
 from sse_starlette.sse import EventSourceResponse
@@ -22,6 +23,12 @@ router = APIRouter(prefix="/api/intraday", tags=["quotes"])
 def _get_quote_service(request: Request):
     """获取全局 QuoteService。"""
     return getattr(request.app.state, "quote_service", None)
+
+
+def _current_uid(request: Request) -> int | None:
+    """当前请求绑定的用户 (邮箱账号会话); 面板密码会话/未登录 → None (全局)。"""
+    from app.services import tenant
+    return tenant.current_user_id()
 
 
 def _fallback_index_quotes_from_daily(request: Request, symbols: list[str] | None = None) -> list[dict]:
@@ -134,7 +141,7 @@ async def quote_stream(request: Request):
             while True:
                 await asyncio.sleep(30)
 
-        sub = qs.subscribe()
+        sub = qs.subscribe(_current_uid(request))
         try:
             while True:
                 # 等待任一通道有新信号 (5s 超时保持循环, 便于断线时尽快退出)
@@ -199,3 +206,32 @@ def refresh_quotes(request: Request):
     if qs:
         return qs.refresh()
     return {"error": "QuoteService not available"}
+
+
+@router.get("/t-signals")
+def intraday_t_signals(
+    request: Request,
+    symbol: str = Query(..., min_length=1, max_length=32),
+    trade_date: date | None = Query(None, description="交易日, 默认今天"),
+):
+    """做T分时信号 (A档): 动态阈值 + 右侧确认, 当日实时计算, 纯只读。
+
+    返回: {symbol, date, signals: [{time, side, price, reason, coefficients}], coefficients}
+    历史日期 / 无分钟数据 → signals 为空数组 (A档不做回测不回看)。
+    """
+    from app.services import intraday_t_signal
+
+    repo = getattr(request.app.state, "repo", None)
+    if repo is None:
+        return {"symbol": symbol, "date": str(trade_date or date.today()), "signals": [], "coefficients": {}}
+
+    data_dir = repo.store.data_dir
+    capset = getattr(request.app.state, "capabilities", None)
+    d = trade_date or date.today()
+    signals, coeffs = intraday_t_signal.compute_t_signals(repo, data_dir, symbol, d, capset=capset)
+    return {
+        "symbol": symbol,
+        "date": str(d),
+        "signals": signals,
+        "coefficients": coeffs,
+    }

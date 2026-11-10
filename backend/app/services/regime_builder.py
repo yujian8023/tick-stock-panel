@@ -169,7 +169,7 @@ def _aggregate_daily(df: pl.DataFrame, index_pct_map: dict | None = None) -> pl.
     if "date" not in avail or "change_pct" not in avail:
         return pl.DataFrame()
 
-    if "consecutive_limit_ups" in avail and "symbol" in df.columns:
+    if "consecutive_limit_ups" in avail and "symbol" in df.columns and "_prev_consec" not in df.columns:
         df = with_prev_consecutive(df)
 
     # 基础聚合 — 全部用 group_by 一次性向量化算出, 避免逐日 filter 扫全表(OOM/超时元凶)。
@@ -481,7 +481,10 @@ def run_regime_batch(repo, start: date, end: date) -> pl.DataFrame:
 
     # enriched 多日数据(优先缓存)。慢路径在每批内部完成过滤和日级聚合,
     # 避免把所有批次的个股明细同时保留到最终 group_by。
-    df = repo.get_enriched_range(start, end)
+    # 快路径向前多读一个自然日作为晋级率的前日连板 warmup,
+    # 否则区间首日 _prev_consec 为 null, promo_pool/promo_rate 恒 0。
+    from datetime import timedelta as _timedelta
+    df = repo.get_enriched_range(start - _timedelta(days=1), end)
     if df is None or df.is_empty():
         logger.info("regime batch: enriched cache miss [%s~%s], fallback to scan", start, end)
         result = _scan_enriched_fallback(
@@ -500,7 +503,11 @@ def run_regime_batch(repo, start: date, end: date) -> pl.DataFrame:
     if df.is_empty():
         return pl.DataFrame()
 
-    return _aggregate_daily(df, index_pct_map)
+    result = _aggregate_daily(df, index_pct_map)
+    # 丢弃 warmup 前缀日(仅用于前日连板), 只保留请求区间
+    if not result.is_empty():
+        result = result.filter(pl.col("date") >= start)
+    return result
 
 
 # ───────────────────────── 持久化(upsert) ─────────────────────────

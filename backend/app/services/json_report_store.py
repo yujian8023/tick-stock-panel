@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from app.market_time import cn_now
+from app.services import tenant
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +45,7 @@ class JsonReportStore:
         self._lock = threading.Lock()
 
     def _path(self) -> Path:
-        from app.config import settings
-        p = settings.data_dir / "user_data" / self.filename
+        p = tenant.priv_base() / self.filename
         p.parent.mkdir(parents=True, exist_ok=True)
         return p
 

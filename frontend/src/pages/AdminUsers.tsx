@@ -1,0 +1,402 @@
+/**
+ * 用户管理（仅管理员）— 多用户账号体系二开骨架。
+ *
+ * 功能:
+ *   - 用户列表（邮箱 / 角色 / 状态 / 订阅到期 / 配额）
+ *   - 角色调整（admin / pro / free）
+ *   - 封禁 / 解封
+ *   - 开通专业版（指定天数，到期日顺延）
+ *
+ * 权限: 页面内先校验当前用户角色; 非管理员显示无权限提示。
+ * 后端 /api/admin/* 已二次校验角色, 前端提示只是体验兜底。
+ */
+import { useState, type ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import { Activity, AlertTriangle, Ban, CheckCircle2, Crown, Flame, Loader2, ShieldOff, TrendingUp, UserPlus, Users, UserCog } from 'lucide-react'
+import { api, type AccountUser, type AdminOpsSummary } from '@/lib/api'
+import { cn } from '@/lib/cn'
+import { PageHeader } from '@/components/PageHeader'
+import { Modal } from '@/components/Modal'
+
+const ROLE_LABEL: Record<string, string> = { admin: '管理员', pro: '专业版', free: '免费版' }
+const ROLE_CLASS: Record<string, string> = {
+  admin: 'bg-purple-500/15 text-purple-400',
+  pro: 'bg-amber-500/15 text-amber-400',
+  free: 'bg-muted/20 text-muted',
+}
+
+function fmtTime(ts: number | null) {
+  if (ts == null) return <span className="text-muted/60">—</span>
+  const d = new Date(ts * 1000)
+  return <span className="font-mono text-secondary">{d.toLocaleDateString('zh-CN')}</span>
+}
+
+function QuotaCell({ user }: { user: AccountUser }) {
+  const q = user.quotas
+  const render = (x: { limit: number; used: number; unlimited: boolean }) =>
+    x.unlimited ? <span className="text-accent">不限</span> : <span className="font-mono text-muted">{x.used}/{x.limit}</span>
+  return (
+    <span className="inline-flex flex-col gap-0.5 text-[11px]">
+      <span>AI {render(q.ai_daily)}</span>
+      <span>回测 {render(q.backtest_monthly)}</span>
+    </span>
+  )
+}
+
+export function AdminUsers() {
+  const qc = useQueryClient()
+  const [tab, setTab] = useState<'users' | 'ops'>('users')
+  const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'pro' | 'free'>('all')
+  const [grantTarget, setGrantTarget] = useState<AccountUser | null>(null)
+  const [grantDays, setGrantDays] = useState(30)
+
+  // 当前用户（权限守卫）
+  const meQuery = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const usersQuery = useQuery({
+    queryKey: ['admin-users', roleFilter],
+    queryFn: () => api.adminListUsers().then(r => r.users),
+    staleTime: 10_000,
+  })
+  const opsQuery = useQuery({
+    queryKey: ['admin-ops-summary'],
+    queryFn: () => api.adminOpsSummary(),
+    staleTime: 30_000,
+  })
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['admin-users'] })
+    qc.invalidateQueries({ queryKey: ['account-me'] })
+  }
+
+  const updateMut = useMutation({
+    mutationFn: ({ id, patch }: { id: number; patch: { role?: 'admin' | 'pro' | 'free'; is_active?: boolean } }) =>
+      api.adminUpdateUser(id, patch),
+    onSuccess: invalidate,
+  })
+  const grantMut = useMutation({
+    mutationFn: ({ id, days }: { id: number; days: number }) => api.adminGrantPro(id, days),
+    onSuccess: () => { invalidate(); setGrantTarget(null) },
+  })
+
+  // 权限守卫: 非管理员 → 无权限提示
+  const me = meQuery.data
+  if (meQuery.isError && meQuery.error?.message?.includes('401')) {
+    return <PermissionDenied />
+  }
+  if (me && me.role !== 'admin') {
+    return <PermissionDenied />
+  }
+  if (meQuery.isLoading || !me) {
+    return (
+      <div className="min-h-[50vh] grid place-items-center bg-base">
+        <Loader2 className="h-5 w-5 animate-spin text-muted" />
+      </div>
+    )
+  }
+
+  const users = usersQuery.data ?? []
+
+  return (
+    <div className="h-full overflow-auto">
+      <PageHeader
+        title="用户管理"
+        subtitle="邮箱账号 · 三级权限（管理员 / 专业版 / 免费）· 订阅与配额 · 运营看板"
+        titleExtra={
+          <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2 py-0.5 text-[10px] text-purple-400">
+            <ShieldOff className="h-3 w-3" /> 仅管理员可见
+          </span>
+        }
+      />
+
+      {/* Tab 切换: 用户列表 / 运营看板 */}
+      <div className="mx-4 mb-3 flex items-center gap-1">
+        {([
+          { k: 'users' as const, label: '用户列表', icon: <Users className="h-3.5 w-3.5" /> },
+          { k: 'ops' as const, label: '运营看板', icon: <Activity className="h-3.5 w-3.5" /> },
+        ]).map(t => (
+          <button
+            key={t.k}
+            onClick={() => setTab(t.k)}
+            className={cn(
+              'inline-flex h-8 items-center gap-1.5 rounded-btn px-3 text-xs font-medium transition-colors cursor-pointer',
+              tab === t.k
+                ? 'bg-accent/15 text-accent border border-accent/30'
+                : 'text-muted border border-transparent hover:bg-surface/60 hover:text-foreground',
+            )}
+          >
+            {t.icon}{t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'ops' ? (
+        <OpsDashboard data={opsQuery.data} loading={opsQuery.isLoading} />
+      ) : (
+      <>
+      {/* 角色筛选 */}
+      <div className="mx-4 mb-2 flex items-center justify-end gap-2">
+        <span className="text-[11px] text-muted">角色筛选</span>
+        <select
+          value={roleFilter}
+          onChange={e => setRoleFilter(e.target.value as typeof roleFilter)}
+          className="h-7 rounded-btn border border-border bg-base px-1.5 text-[11px] text-foreground outline-none focus:border-accent/50"
+        >
+          <option value="all">全部</option>
+          <option value="admin">管理员</option>
+          <option value="pro">专业版</option>
+          <option value="free">免费版</option>
+        </select>
+      </div>
+
+      <div className="mx-4 mb-4 overflow-x-auto rounded-card border border-border bg-surface/60">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-border text-[11px] uppercase tracking-wide text-muted">
+              <th className="px-3 py-2 font-normal">ID</th>
+              <th className="px-3 py-2 font-normal">邮箱</th>
+              <th className="px-3 py-2 font-normal">角色</th>
+              <th className="px-3 py-2 font-normal">状态</th>
+              <th className="px-3 py-2 font-normal">专业版到期</th>
+              <th className="px-3 py-2 font-normal">注册时间</th>
+              <th className="px-3 py-2 font-normal">配额 (AI / 回测)</th>
+              <th className="px-3 py-2 font-normal text-right">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.length === 0 && (
+              <tr><td colSpan={8} className="px-3 py-8 text-center text-muted">暂无用户</td></tr>
+            )}
+            {users
+              .filter(u => roleFilter === 'all' || u.role === roleFilter)
+              .map(u => (
+              <tr key={u.id} className={cn('border-b border-border/60 last:border-0', !u.is_active && 'opacity-50')}>
+                <td className="px-3 py-2 font-mono text-muted">{u.id}</td>
+                <td className="px-3 py-2">
+                  <span className="font-medium text-foreground/90">{u.email}</span>
+                </td>
+                <td className="px-3 py-2">
+                  <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-medium', ROLE_CLASS[u.role] ?? ROLE_CLASS.free)}>
+                    {ROLE_LABEL[u.role] ?? u.role}
+                  </span>
+                </td>
+                <td className="px-3 py-2">
+                  {u.is_active
+                    ? <span className="inline-flex items-center gap-1 text-secondary"><CheckCircle2 className="h-3 w-3" />正常</span>
+                    : <span className="inline-flex items-center gap-1 text-warning"><Ban className="h-3 w-3" />封禁</span>}
+                </td>
+                <td className="px-3 py-2">{fmtTime(u.subscription_expires_at)}</td>
+                <td className="px-3 py-2">{fmtTime(u.created_at)}</td>
+                <td className="px-3 py-2"><QuotaCell user={u} /></td>
+                <td className="px-3 py-2">
+                  <div className="flex items-center justify-end gap-1">
+                    {/* 角色切换 */}
+                    <select
+                      value={u.role}
+                      disabled={u.id === me.id || updateMut.isPending}
+                      onChange={e => updateMut.mutate({ id: u.id, patch: { role: e.target.value as 'admin' | 'pro' | 'free' } })}
+                      className="h-7 rounded-btn border border-border bg-base px-1.5 text-[11px] text-foreground outline-none focus:border-accent/50 disabled:opacity-40"
+                    >
+                      <option value="free">免费</option>
+                      <option value="pro">专业版</option>
+                      <option value="admin">管理员</option>
+                    </select>
+                    {/* 开通/续费专业版 */}
+                    <button
+                      onClick={() => { setGrantTarget(u); setGrantDays(30) }}
+                      disabled={u.id === me.id || grantMut.isPending}
+                      title="开通专业版"
+                      className="inline-flex h-7 items-center gap-1 rounded-btn border border-border px-2 text-[11px] text-amber-400 transition-colors hover:border-amber-400/40 hover:bg-amber-500/10 disabled:opacity-40 cursor-pointer"
+                    >
+                      <Crown className="h-3 w-3" />专业版
+                    </button>
+                    {/* 封禁/解封 */}
+                    <button
+                      onClick={() => updateMut.mutate({ id: u.id, patch: { is_active: !u.is_active } })}
+                      disabled={u.id === me.id || updateMut.isPending}
+                      title={u.is_active ? '封禁用户' : '解封用户'}
+                      className={cn(
+                        'inline-flex h-7 items-center gap-1 rounded-btn border border-border px-2 text-[11px] transition-colors disabled:opacity-40 cursor-pointer',
+                        u.is_active ? 'text-warning hover:border-warning/40 hover:bg-warning/10' : 'text-secondary hover:border-secondary/40 hover:bg-secondary/10',
+                      )}
+                    >
+                      {u.is_active ? <Ban className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
+                      {u.is_active ? '封禁' : '解封'}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      </>
+      )}
+
+      {/* 开通专业版天数弹窗 */}
+      {grantTarget && (
+        <Modal onClose={() => setGrantTarget(null)} ariaLabel="开通专业版" panelClassName="w-[92vw] max-w-sm bg-surface border border-border rounded-card shadow-xl">
+          <div className="p-5">
+            <div className="mb-1 flex items-center gap-2 text-sm font-medium text-foreground">
+              <Crown className="h-4 w-4 text-amber-400" />开通专业版
+            </div>
+            <p className="mb-4 text-[11px] text-muted">
+              为 <span className="text-foreground/90">{grantTarget.email}</span> 开通专业版。未到期则顺延，已到期从当前时间起算。
+            </p>
+            <div className="mb-4 flex items-center gap-2">
+              <input
+                type="number"
+                min={1}
+                max={3650}
+                value={grantDays}
+                onChange={e => setGrantDays(Number(e.target.value) || 30)}
+                className="h-9 w-24 rounded-btn border border-border bg-base px-2 text-sm text-foreground outline-none focus:border-accent/50"
+              />
+              <span className="text-[11px] text-muted">天</span>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setGrantTarget(null)}
+                className="inline-flex h-8 items-center rounded-btn border border-border px-3 text-xs text-muted transition-colors hover:text-foreground cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                onClick={() => grantMut.mutate({ id: grantTarget.id, days: grantDays })}
+                disabled={grantMut.isPending}
+                className="inline-flex h-8 items-center gap-1 rounded-btn bg-amber-500 px-3 text-xs font-medium text-white transition-colors hover:bg-amber-500/90 disabled:opacity-50 cursor-pointer"
+              >
+                {grantMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crown className="h-3.5 w-3.5" />}
+                确认开通
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+/** 运营看板指标卡片 */
+function StatCard({ icon, label, value, sub, tone }: {
+  icon: ReactNode; label: string; value: string; sub?: string; tone?: 'accent' | 'amber' | 'green'
+}) {
+  const toneCls = {
+    accent: 'text-accent',
+    amber: 'text-amber-400',
+    green: 'text-emerald-400',
+  }[tone ?? 'accent']
+  return (
+    <div className="rounded-card border border-border bg-surface/60 p-3">
+      <div className="mb-1 flex items-center gap-1.5 text-[11px] text-muted">
+        <span className={toneCls}>{icon}</span>{label}
+      </div>
+      <div className={cn('text-xl font-semibold', toneCls)}>{value}</div>
+      {sub && <div className="mt-0.5 text-[10px] text-muted/80">{sub}</div>}
+    </div>
+  )
+}
+
+/** 运营看板（P2-1）— 聚合用户/活跃/转化/配额消耗/到期预警 */
+function OpsDashboard({ data, loading }: { data?: AdminOpsSummary; loading: boolean }) {
+  if (loading || !data) {
+    return (
+      <div className="mx-4 grid min-h-[30vh] place-items-center rounded-card border border-border bg-surface/30">
+        <Loader2 className="h-5 w-5 animate-spin text-muted" />
+      </div>
+    )
+  }
+  const { role_counts: rc, new_users: nu, quota_usage: qu, expiring_30d: expiring } = data
+  const aiPct = qu.ai_daily_limit > 0 ? Math.round((qu.ai_daily_used / qu.ai_daily_limit) * 100) : 0
+  const btPct = qu.backtest_monthly_limit > 0 ? Math.round((qu.backtest_monthly_used / qu.backtest_monthly_limit) * 100) : 0
+  return (
+    <div className="mx-4 mb-4 space-y-3">
+      {/* 核心指标 */}
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <StatCard icon={<Users className="h-3.5 w-3.5" />} label="总用户" value={String(data.total_users)} sub={`管理员 ${rc.admin} · 专业 ${rc.pro} · 免费 ${rc.free}`} tone="accent" />
+        <StatCard icon={<UserPlus className="h-3.5 w-3.5" />} label="新增用户" value={String(nu.month)} sub={`今日 ${nu.today} · 本周 ${nu.week} · 本月 ${nu.month}`} tone="green" />
+        <StatCard icon={<TrendingUp className="h-3.5 w-3.5" />} label="专业版转化率" value={`${(data.pro_ratio * 100).toFixed(1)}%`} sub="专业版 / (专业版+免费)" tone="amber" />
+        <StatCard icon={<Flame className="h-3.5 w-3.5" />} label="7 日活跃" value={String(data.active_7d)} sub="近 7 天登录去重用户" tone="accent" />
+      </div>
+      {/* 配额消耗 */}
+      <div className="rounded-card border border-border bg-surface/60 p-3">
+        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-muted">
+          <Activity className="h-3.5 w-3.5 text-accent" />配额消耗总量
+        </div>
+        <div className="grid grid-cols-2 gap-2 text-[11px]">
+          <div>
+            <div className="mb-1 flex justify-between text-muted">
+              <span>AI 助手（每日）</span>
+              <span className="font-mono text-foreground/90">{qu.ai_daily_used} / {qu.ai_daily_limit}</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted/20">
+              <div className="h-full rounded-full bg-accent/70" style={{ width: `${Math.min(100, aiPct)}%` }} />
+            </div>
+          </div>
+          <div>
+            <div className="mb-1 flex justify-between text-muted">
+              <span>回测（月度）</span>
+              <span className="font-mono text-foreground/90">{qu.backtest_monthly_used} / {qu.backtest_monthly_limit}</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted/20">
+              <div className="h-full rounded-full bg-amber-400/70" style={{ width: `${Math.min(100, btPct)}%` }} />
+            </div>
+          </div>
+        </div>
+      </div>
+      {/* 到期预警 */}
+      <div className="rounded-card border border-border bg-surface/60 p-3">
+        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-muted">
+          <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />30 天内专业版到期预警（{expiring.length}）
+        </div>
+        {expiring.length === 0 ? (
+          <div className="py-2 text-[11px] text-muted/70">近 30 天无到期专业版用户。</div>
+        ) : (
+          <table className="w-full text-left text-[11px]">
+            <thead>
+              <tr className="border-b border-border/60 text-muted">
+                <th className="py-1 font-normal">邮箱</th>
+                <th className="py-1 font-normal text-right">到期日</th>
+              </tr>
+            </thead>
+            <tbody>
+              {expiring.map(e => (
+                <tr key={e.id} className="border-b border-border/40 last:border-0">
+                  <td className="py-1 text-foreground/90">{e.email}</td>
+                  <td className="py-1 text-right font-mono text-amber-400/90">{new Date(e.expires_at * 1000).toLocaleDateString('zh-CN')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** 无权限提示 */
+function PermissionDenied() {
+  const navigate = useNavigate()
+  return (
+    <div className="min-h-[50vh] grid place-items-center bg-base">
+      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+        <div className="grid h-12 w-12 place-items-center rounded-full bg-danger/10 text-danger">
+          <UserCog className="h-6 w-6" />
+        </div>
+        <div className="text-sm font-medium text-foreground">无管理员权限</div>
+        <p className="text-xs text-muted">用户管理仅对管理员开放。如需开通专业版或调整权限，请联系系统管理员。</p>
+        <button
+          onClick={() => navigate('/')}
+          className="inline-flex h-8 items-center rounded-btn bg-accent px-3 text-xs font-medium text-white transition-colors hover:bg-accent/90 cursor-pointer"
+        >
+          返回看板
+        </button>
+      </div>
+    </div>
+  )
+}

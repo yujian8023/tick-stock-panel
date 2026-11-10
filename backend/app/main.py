@@ -27,6 +27,7 @@ from app.api import (
     intraday,
     kline,
     lots,
+    market_metrics as market_metrics_api,
     market_recap,
     mining,
     monitor_rules,
@@ -555,6 +556,7 @@ app.include_router(overview.router)
 app.include_router(paper.router)
 app.include_router(abnormal.router)
 app.include_router(regime.router)
+app.include_router(market_metrics_api.router)
 app.include_router(analysis.router)
 app.include_router(pipeline.router)
 app.include_router(data.router)

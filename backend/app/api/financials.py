@@ -4,10 +4,11 @@ from __future__ import annotations
 import logging
 
 import polars as pl
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app.api.admin_users import require_admin
 from app.services.financial_sync import FINANCIAL_TABLES, get_financial_df
 from app.services.financial_analyzer import analyze_financials_stream
 from app.services import ai_reports
@@ -142,7 +143,7 @@ def get_shares(request: Request, symbol: str | None = None):
 
 
 @router.post("/sync/{table}")
-def sync_table(request: Request, table: str):
+def sync_table(request: Request, table: str, _: dict = Depends(require_admin)):
     """手动触发同步(立即返回,后台异步执行)。
 
     table: metrics / income / balance_sheet / cash_flow / shares / all

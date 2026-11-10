@@ -82,14 +82,12 @@ def _rss_bytes() -> int:
     return int(psutil.Process(os.getpid()).memory_info().rss)
 
 
-def _strategy_dirs(data_dir: Path) -> list[Path]:
-    app_dir = Path(__file__).resolve().parents[1]
-    return [
-        app_dir / "strategy" / "builtin",
-        data_dir / "strategies" / "custom",
-        data_dir / "strategies" / "ai",
-        data_dir / "strategies" / "composite",
-    ]
+def _strategy_dirs(data_dir: Path, uid: int | None = None) -> list[Path]:
+    """内置(共享) + 策略目录; uid 非空 → 该租户专属目录 (与 API 端
+    strategy_engines.strategy_dirs_for 同口径, 保证回测能看到用户自定义策略)。"""
+    from app.services.strategy_engines import strategy_dirs_for
+
+    return strategy_dirs_for(data_dir, uid)
 
 
 def _decode_backtest_config(payload: dict[str, Any]):
@@ -133,7 +131,7 @@ def encode_optimize_config(config) -> dict[str, Any]:
     return payload
 
 
-def make_worker_task(kind: str, data_dir: Path, config) -> dict[str, Any]:
+def make_worker_task(kind: str, data_dir: Path, config, uid: int | None = None) -> dict[str, Any]:
     if kind == "backtest":
         encoded = encode_backtest_config(config)
     elif kind == "optimize":
@@ -148,11 +146,14 @@ def make_worker_task(kind: str, data_dir: Path, config) -> dict[str, Any]:
         encoded = dict(config)
     else:
         raise ValueError(f"unsupported worker task kind: {kind}")
-    return {
+    task = {
         "kind": kind,
         "data_dir": str(data_dir.resolve()),
         "config": encoded,
     }
+    if uid is not None:
+        task["uid"] = uid
+    return task
 
 
 def _attach_worker_metrics(
@@ -189,6 +190,7 @@ def _worker_entry(task: dict[str, Any], event_queue, cancel_event) -> None:
         from app.tickflow.repository import DataStore, KlineRepository
 
         data_dir = Path(task["data_dir"])
+        uid = task.get("uid")
         store = DataStore(data_dir)
         repo = KlineRepository(store)
         # 子进程不继承主进程的因子注册表; 自定义/复合因子 (uf_/cf_) 在任何
@@ -197,9 +199,14 @@ def _worker_entry(task: dict[str, Any], event_queue, cancel_event) -> None:
         from app.factors.store import load_into_registry
 
         load_into_registry(data_dir)
+        override_loader = (
+            (lambda sid: strategy_config.load_override(data_dir / "user_data" / "users" / str(uid), sid))
+            if uid is not None
+            else (lambda sid: strategy_config.load_override(data_dir, sid))
+        )
         strategy_engine = StrategyEngine(
-            strategy_dirs=_strategy_dirs(data_dir),
-            override_loader=lambda sid: strategy_config.load_override(data_dir, sid),
+            strategy_dirs=_strategy_dirs(data_dir, uid),
+            override_loader=override_loader,
         )
         service = StrategyBacktestService(BacktestEngine(repo), strategy_engine)
 

@@ -25,6 +25,8 @@
     现金分红金额不在因子数据中, 不处理。
 """
 from __future__ import annotations
+from app.parquet import scan_daily_parquet
+from app.services import tenant
 
 import json
 import logging
@@ -75,7 +77,7 @@ def validate_account_id(account_id: str) -> str:
 
 
 def accounts_base(data_dir: Path) -> Path:
-    return Path(data_dir) / "paper" / "accounts"
+    return tenant.priv_base() / "paper" / "accounts"
 
 
 def _migrate_legacy(data_dir: Path) -> None:
@@ -153,6 +155,55 @@ def get_account(data_dir: Path, account_id: str = DEFAULT_ACCOUNT_ID) -> dict | 
     except Exception as e:
         logger.warning("paper account load failed: %s", e)
         return None
+
+
+def delete_account(data_dir: Path, account_id: str = DEFAULT_ACCOUNT_ID) -> bool:
+    """删除模拟盘账户 — 连同全部订单/成交/净值/绑定回测/跟单规则一起清除。
+
+    默认账户 default 不可删除 (迁移遗留, 防止误删全局模拟数据)。
+    """
+    import shutil
+    import threading
+    import time
+
+    validate_account_id(account_id)
+    if account_id == DEFAULT_ACCOUNT_ID:
+        raise ValueError("默认账户不可删除")
+    with PAPER_LOCK:
+        acc = get_account(data_dir, account_id)
+        if acc is None:
+            return False
+        # 注意: 不能再用 _root() —— 它有 mkdir 副作用,
+        # 删除后的存在性校验会"复活"一个空目录。用纯路径。
+        base = accounts_base(data_dir)
+        root = base / validate_account_id(account_id)
+        # 容器文件系统(尤其 mac 挂载)下 rmtree 偶发残留空目录:
+        # 不用 ignore_errors 静默吞错, 重试 + 存在性校验, 失败显式报错。
+        last_err: OSError | None = None
+        for _attempt in range(3):
+            try:
+                shutil.rmtree(root)
+                break
+            except OSError as e:
+                last_err = e
+                time.sleep(0.5)
+        if (base / validate_account_id(account_id)).exists():
+            raise OSError(
+                f"删除账户失败(目录未能完全清理): {account_id} — {last_err}"
+            ) from last_err
+        logger.info("模拟盘账户已删除: %s (%s)", account_id, acc.get("name"))
+        # 在途请求(删除瞬间尚未返回的读接口)会经 _root/_nav_dir/_orders_dir
+        # 的 mkdir 副作用重建空壳目录; 延迟兜底清理一次。
+        def _sweep() -> None:
+            time.sleep(20)
+            try:
+                if (base / validate_account_id(account_id)).exists():
+                    shutil.rmtree(base / validate_account_id(account_id), ignore_errors=True)
+            except Exception:
+                pass
+
+        threading.Thread(target=_sweep, daemon=True).start()
+        return True
 
 
 def create_account(
@@ -491,6 +542,31 @@ def load_positions(data_dir: Path, account_id: str = DEFAULT_ACCOUNT_ID) -> dict
     return replay_positions(data_dir, account_id=account_id)[0]
 
 
+# ── 持仓峰值台账 (移动止损回撤基准) ───────────────────────────────────
+def _peaks_path(data_dir: Path, account_id: str = DEFAULT_ACCOUNT_ID) -> Path:
+    return _root(data_dir, account_id) / "peak_prices.json"
+
+
+def load_peaks(data_dir: Path, account_id: str = DEFAULT_ACCOUNT_ID) -> dict[str, float]:
+    """持仓期峰值价格 {symbol: peak}。买入日从成本起算 (无记录时调用方回退 avg_cost)。"""
+    p = _peaks_path(data_dir, account_id)
+    if not p.exists():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return {k: float(v) for k, v in (data.get("peaks") or {}).items()}
+    except Exception as e:
+        logger.warning("paper peaks load failed: %s", e)
+        return {}
+
+
+def save_peaks(data_dir: Path, peaks: dict[str, float], account_id: str = DEFAULT_ACCOUNT_ID) -> None:
+    atomic_write_text(
+        _peaks_path(data_dir, account_id),
+        json.dumps({"updated_at": _now_iso(), "peaks": peaks}, ensure_ascii=False, indent=2),
+    )
+
+
 def replay_positions(
     data_dir: Path,
     fills: list[dict] | None = None,
@@ -807,8 +883,10 @@ def read_daily_bar(data_dir: Path, symbol: str, asset_type: str, day: str) -> di
     if not base.exists():
         return None
     try:
+        # 用 scan_daily_parquet: 显式标准列集 + extra_columns='ignore' + missing_columns='insert'
+        # + integer_cast='allow-float', 免疫个别 partition 多余列(quote_ts) / 缺列 / volume 类型差异
         df = (
-            pl.scan_parquet((base / "**" / "*.parquet").as_posix())
+            scan_daily_parquet((base / "**" / "*.parquet").as_posix())
             .filter((pl.col("symbol") == symbol) & (pl.col("date") == _date.fromisoformat(day)))
             .select(["open", "close"])
             .collect()
@@ -828,7 +906,7 @@ def _prev_close(data_dir: Path, symbol: str, asset_type: str, day: str) -> float
         return None
     try:
         df = (
-            pl.scan_parquet((base / "**" / "*.parquet").as_posix())
+            scan_daily_parquet((base / "**" / "*.parquet").as_posix())
             .filter((pl.col("symbol") == symbol) & (pl.col("date") < _date.fromisoformat(day)))
             .sort("date")
             .select(pl.col("close").last())
@@ -849,7 +927,11 @@ def _index_close(data_dir: Path, day: str) -> float | None:
         return None
     try:
         df = (
-            pl.scan_parquet((base / "**" / "*.parquet").as_posix())
+            pl.scan_parquet(
+                (base / "**" / "*.parquet").as_posix(),
+                missing_columns="insert",
+                extra_columns="ignore",
+            )
             .filter((pl.col("symbol") == "000300.SH") & (pl.col("date") == _date.fromisoformat(day)))
             .select("close")
             .collect()
@@ -944,6 +1026,32 @@ def settle_day(data_dir: Path, day: str, account_id: str = DEFAULT_ACCOUNT_ID) -
                 summary["filled"] += 1
             elif before == "pending" and order["status"] == "expired":
                 summary["expired"] += 1
+
+        # 持仓峰值台账 (移动止损回撤基准): 当日 close ≥ 峰值则刷新; 空仓清理。
+        # 新买入持仓无峰值记录 → 从 avg_cost 起算 (保守, 避免旧价误触发)。
+        try:
+            peak_positions = load_positions(data_dir, account_id)
+            peaks = load_peaks(data_dir, account_id)
+            peaks_changed = False
+            for symbol, pos in peak_positions.items():
+                if pos["qty"] <= 0:
+                    if symbol in peaks:
+                        del peaks[symbol]
+                        peaks_changed = True
+                    continue
+                bar = read_daily_bar(data_dir, symbol, pos.get("asset_type", "stock"), day)
+                close = bar["close"] if bar else None
+                if close is None or close <= 0:
+                    continue
+                old = peaks.get(symbol)
+                new_peak = max(old or 0.0, pos.get("avg_cost") or 0.0, close)
+                if new_peak != old:
+                    peaks[symbol] = new_peak
+                    peaks_changed = True
+            if peaks_changed:
+                save_peaks(data_dir, peaks, account_id)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("paper peaks update failed: %s", e)
 
         # 除权调整 (仅持仓标的; 幂等: 同一 symbol 同日只应用一次 — 重跑结算不二次乘因子)
         positions = load_positions(data_dir, account_id)

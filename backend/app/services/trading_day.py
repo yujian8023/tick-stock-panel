@@ -65,7 +65,13 @@ def reset_cache() -> None:
 
 
 def _probe_fuyao(now: datetime) -> bool | None:
-    """fuyao 交易日历: 今天在列表内 ⇔ 交易日。未配置 fuyao / 失败 → None。"""
+    """fuyao 交易日历: 今天在列表内 ⇔ 交易日。未配置 fuyao / 失败 → None。
+
+    单日孤点容错: fuyao 日历偶发缺失单个交易日 (如 2026-10-17 周五曾被漏列),
+    若今天不在列表但「前一交易日与后一交易日都在日历内, 且与今天均 ≤3 自然日」,
+    视为日历单日缺失而非真实休市 → 返回 True, 避免行情服务整天停摆。
+    真实连休 (国庆等) 前后缺口 >3 天, 不会误判。
+    """
     try:
         from app.data_providers import custom as custom_sources
 
@@ -73,7 +79,21 @@ def _probe_fuyao(now: datetime) -> bool | None:
             return None
         provider = custom_sources.get_provider("fuyao")
         days = provider.trading_days()
-        return now.date() in days if days else None
+        if not days:
+            return None
+        today = now.date()
+        if today in days:
+            return True
+        # 今天不在列表: 检查是否单日孤点缺失
+        ds = sorted(days)
+        import bisect
+        i = bisect.bisect_left(ds, today)
+        prev_day = ds[i - 1] if i > 0 else None
+        next_day = ds[i] if i < len(ds) else None
+        if prev_day is not None and next_day is not None:
+            if (today - prev_day).days <= 3 and (next_day - today).days <= 3:
+                return True
+        return False
     except Exception:  # noqa: BLE001 — 探针失败按未知处理, 不上抛
         return None
 

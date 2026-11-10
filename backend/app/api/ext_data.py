@@ -13,9 +13,10 @@ from pathlib import Path
 from typing import Literal
 
 import polars as pl
-from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
+from app.api.admin_users import require_admin
 from app.market_time import CN_TZ, cn_today
 from app.services.ext_data import (
     ExtConfig,
@@ -408,7 +409,7 @@ def list_configs(request: Request):
 
 
 @router.post("/presets/{config_id}/fetch")
-async def fetch_preset_data(request: Request, config_id: str):
+async def fetch_preset_data(request: Request, config_id: str, _: dict = Depends(require_admin)):
     """手动触发内置预设 (概念/行业) 的数据拉取。
 
     注意: 必须在 /{config_id}/... 动态路由之前声明, 否则 'presets' 会被当成 config_id。
@@ -429,7 +430,7 @@ async def fetch_preset_data(request: Request, config_id: str):
 
 
 @router.post("")
-def create_config(request: Request, body: CreateExtReq):
+def create_config(request: Request, body: CreateExtReq, _: dict = Depends(require_admin)):
     """创建扩展数据配置。"""
     store = _store(request)
     if store.get(body.id):
@@ -450,7 +451,7 @@ def create_config(request: Request, body: CreateExtReq):
 
 
 @router.put("/{config_id}")
-def update_config(request: Request, config_id: str, body: UpdateExtReq):
+def update_config(request: Request, config_id: str, body: UpdateExtReq, _: dict = Depends(require_admin)):
     """更新扩展数据配置。"""
     store = _store(request)
     config = store.get(config_id)
@@ -474,7 +475,7 @@ def update_config(request: Request, config_id: str, body: UpdateExtReq):
 
 
 @router.delete("/{config_id}")
-def delete_config(request: Request, config_id: str):
+def delete_config(request: Request, config_id: str, _: dict = Depends(require_admin)):
     """删除扩展数据配置。"""
     store = _store(request)
     if not store.delete(config_id):
@@ -907,6 +908,7 @@ async def _write_upload_capped(file: UploadFile, dest: Path, max_bytes: int) -> 
 async def upload_data(
     request: Request,
     config_id: str,
+    _: dict = Depends(require_admin),
     file: UploadFile = File(...),
     snapshot_date: str | None = None,
 ):
@@ -974,7 +976,7 @@ async def upload_data(
 # ---------------------------------------------------------------------------
 
 @router.post("/{config_id}/ingest")
-def ingest_data(request: Request, config_id: str, body: IngestReq):
+def ingest_data(request: Request, config_id: str, body: IngestReq, _: dict = Depends(require_admin)):
     """通过 JSON 接口批量写入扩展数据。"""
     store = _store(request)
     config = store.get(config_id)
@@ -1007,7 +1009,7 @@ def ingest_data(request: Request, config_id: str, body: IngestReq):
 # ---------------------------------------------------------------------------
 
 @router.put("/{config_id}/pull")
-def configure_pull(request: Request, config_id: str, body: PullConfigReq):
+def configure_pull(request: Request, config_id: str, body: PullConfigReq, _: dict = Depends(require_admin)):
     """配置（或更新）定时拉取。"""
     store = _store(request)
     config = store.get(config_id)

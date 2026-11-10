@@ -159,7 +159,11 @@ class AIStrategyIterator:
         草稿强制 research_only=True (复用 #255 的发布闸): 不进公开列表、不可运行,
         只有人点 publish 才上线, 守住「回测验证与上线由人拍板」的纪律。
         """
-        out_dir = Path(data_dir) / "strategies" / "ai"
+        from app.services import tenant
+
+        priv = tenant.user_priv_dir()
+        base = Path(priv) if priv is not None else Path(data_dir)
+        out_dir = base / "strategies" / "ai"
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / f"{draft_id}.py"
         meta = {**meta, "research_only": True}

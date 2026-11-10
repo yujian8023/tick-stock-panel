@@ -15,6 +15,7 @@ from typing import Literal
 import polars as pl
 
 from app.config import settings
+from app.services import tenant
 from app.tickflow.client import get_client
 
 logger = logging.getLogger(__name__)
@@ -137,7 +138,7 @@ def _fetch_pool(pool_id: PoolId) -> list[str]:
 
 def _load_watchlist() -> list[str]:
     """读取用户自选(由 watchlist service 维护)。"""
-    path = settings.data_dir / "user_data" / "watchlist.parquet"
+    path = tenant.priv_base() / "watchlist.parquet"
     if not path.exists():
         return []
     df = pl.read_parquet(path)

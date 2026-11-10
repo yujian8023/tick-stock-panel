@@ -1,0 +1,425 @@
+"""做T分时信号 — 动态自适应阈值（A档）。
+
+定位: 个股分时图上叠加做T买卖点提示 (纯只读, 不回测不落盘不执行)。
+规则: 动态偏离阈值 = 基准值 × 波动系数 × 大盘系数 × 竞价系数 × 量比系数
+      (各系数 clamp 防极端), 见《做T分时信号-A档需求.md》7.1 已确认口径。
+
+动态维度 (全部使用已有本地数据):
+- 波动系数: 近5日平均振幅% ÷ 3, clamp [0.6, 1.6]
+- 大盘系数: 情绪周期 state (weak 1.2 / lean_weak 1.1 / range 1.0 /
+            lean_strong 0.9 / strong 0.8) × 上证当日涨跌修正 (<-1% ×1.1, >+1% ×0.9),
+            clamp [0.7, 1.4]
+- 竞价系数: 高开>2% → 卖T 1.2 (高抛区放宽); 低开>2% → 买T 0.8 (低吸区收紧);
+            竞价爆量(auction_scan 强度≥15) → 双方向 1.2
+- 量比系数: 当前累计量 / 近5日同时刻累计量均值; >2 → 1.2, <0.8 → 0.7
+
+触发: 右侧确认(默认开) — 买T跌破低吸区后站回均价确认; 卖T升破高抛区后回落跌破均价确认。
+防误判: 开盘09:30-09:35不触发 / 尾盘14:45后不触发 / 冷却15分钟 / 单日上限8次。
+
+参数可被全局 preferences (t_signal_*) 覆盖, 前端设置页可调。
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import polars as pl
+
+from app.market_time import cn_today, in_continuous_session
+from app.services import kline_sync, preferences
+
+logger = logging.getLogger(__name__)
+
+# ───────────────────── 默认参数 (可被 preferences 覆盖) ─────────────────────
+
+DEFAULTS = {
+    "t_signal_style": "standard",          # conservative / standard / aggressive
+    "t_signal_base_pct": 2.0,              # 基准偏离阈值 %
+    "t_signal_right_confirm": True,        # 右侧确认 (买T站回均价 / 卖T跌破均价)
+    "t_signal_cooldown_min": 15,           # 同方向冷却分钟
+    "t_signal_max_per_day": 8,             # 单日信号上限
+    "t_signal_open_filter": True,          # 09:30-09:35 不触发
+    "t_signal_tail_filter": True,          # 14:45 后不触发
+}
+
+# 风格预设 → 整体阈值倍数
+STYLE_MULTIPLIER = {
+    "conservative": 1.2,
+    "standard": 1.0,
+    "aggressive": 0.8,
+}
+
+# 情绪周期 state → 大盘系数
+STATE_COEF = {
+    "weak": 1.2,
+    "lean_weak": 1.1,
+    "range": 1.0,
+    "lean_strong": 0.9,
+    "strong": 0.8,
+}
+
+_THRESH_CLAMP = (0.5, 8.0)   # 最终阈值 % clamp
+_VOL_COEF_CLAMP = (0.6, 1.6)
+_MKT_COEF_CLAMP = (0.7, 1.4)
+
+_OPEN_FILTER_AFTER = "09:35:00"   # 开盘过滤: 该时刻起才可触发
+_TAIL_FILTER_BEFORE = "14:45:00"  # 尾盘过滤: 该时刻后不触发新信号
+
+_INDEX_SYMBOL = "000001.SH"       # 上证综指 (大盘当日涨跌修正)
+
+
+def _cfg(key: str):
+    """读取配置 (preferences 覆盖默认)。"""
+    prefs = preferences.load()
+    v = prefs.get(key)
+    if v is None:
+        return DEFAULTS[key]
+    return v
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+_ST_NAMES_CACHE: dict[str, str] = {}
+
+
+def _is_st_or_delisted(repo, data_dir: Path, symbol: str) -> bool:
+    """ST / 退市警示股排除 (维表 symbol→name, 与 auction_scan 同源)。"""
+    try:
+        if symbol not in _ST_NAMES_CACHE:
+            inst_dir = data_dir / "instruments"
+            if inst_dir.exists():
+                rows = repo.execute_all(
+                    "SELECT symbol, name FROM read_parquet(?, union_by_name=true)",
+                    [str(inst_dir / "**" / "*.parquet")],
+                )
+                _ST_NAMES_CACHE.update({r[0]: str(r[1]) for r in rows if r[0] and r[1]})
+        name = _ST_NAMES_CACHE.get(symbol, "")
+        return any(k in name for k in ("ST", "退", "*ST", "S*ST"))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("做T ST排除维表读取失败: %s", e)
+        return False
+
+
+# ───────────────────── 各动态维度计算 ─────────────────────
+
+def _recent_amplitude_pct(repo, symbol: str, trade_date: date) -> float:
+    """近5个交易日平均振幅% ((高-低)/前收盘)。无数据返回 3.0 (中性)。"""
+    start = trade_date - timedelta(days=12)
+    end = trade_date - timedelta(days=1)
+    try:
+        df = repo.get_daily(symbol, start, end, columns=["date", "open", "high", "low", "close"])
+    except Exception:  # noqa: BLE001
+        return 3.0
+    if df is None or df.is_empty():
+        return 3.0
+    df = df.sort("date")
+    closes = df["close"].to_list()
+    amps: list[float] = []
+    for i in range(1, len(df)):
+        prev = closes[i - 1]
+        if not prev or prev <= 0:
+            continue
+        high = df["high"][i]
+        low = df["low"][i]
+        if high is None or low is None:
+            continue
+        amps.append((float(high) - float(low)) / float(prev) * 100.0)
+    amps = amps[-5:]
+    if not amps:
+        return 3.0
+    return sum(amps) / len(amps)
+
+
+def _market_coef(repo, data_dir: Path, trade_date: date) -> float:
+    """大盘系数 = 情绪周期 state 系数 × 上证当日涨跌修正, clamp。"""
+    coef = 1.0
+    try:
+        from app.services import regime_builder
+        df = regime_builder.load_regime_history(data_dir)
+        if df is not None and not df.is_empty():
+            latest = df.sort("date", descending=True).head(1)
+            state = str(latest["state"][0]) if "state" in latest.columns else "range"
+            coef *= STATE_COEF.get(state, 1.0)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("做T 大盘系数 regime 读取失败: %s", e)
+
+    try:
+        rows = repo.execute_all(
+            "SELECT date, close FROM kline_index_daily "
+            "WHERE symbol = ? ORDER BY date DESC LIMIT 2",
+            (_INDEX_SYMBOL,),
+        )
+        if len(rows) >= 2 and rows[1][1]:
+            prev = float(rows[1][1])
+            cur = float(rows[0][1])
+            if prev > 0 and str(rows[0][0]) == str(trade_date):
+                pct = (cur - prev) / prev * 100.0
+                if pct < -1.0:
+                    coef *= 1.1
+                elif pct > 1.0:
+                    coef *= 0.9
+    except Exception as e:  # noqa: BLE001
+        logger.warning("做T 大盘系数指数涨跌读取失败: %s", e)
+
+    return _clamp(coef, _MKT_COEF_CLAMP[0], _MKT_COEF_CLAMP[1])
+
+
+def _auction_coef(repo, data_dir: Path, symbol: str, trade_date: date) -> tuple[float, float]:
+    """竞价系数 → (买T系数, 卖T系数)。
+
+    - 高开 > 2%: 卖T 1.2 (冲高回落概率高, 高抛区放宽)
+    - 低开 > 2%: 买T 0.8 (低开一步到位, 低吸区收紧)
+    - 竞价爆量 (auction_scan 强度≥15): 双方向 1.2
+    """
+    buy_c, sell_c = 1.0, 1.0
+    prev_close = None
+    today_open = None
+    try:
+        df = repo.get_daily(symbol, trade_date - timedelta(days=5), trade_date,
+                            columns=["date", "open", "close"])
+        if df is not None and not df.is_empty():
+            df = df.sort("date")
+            dates = df["date"].to_list()
+            if dates and str(dates[-1]) == str(trade_date):
+                today_open = df["open"][-1]
+                if len(dates) >= 2:
+                    prev_close = df["close"][-2]
+    except Exception:  # noqa: BLE001
+        pass
+
+    if today_open and prev_close and prev_close > 0:
+        gap = (float(today_open) - float(prev_close)) / float(prev_close) * 100.0
+        if gap > 2.0:
+            sell_c = 1.2
+        elif gap < -2.0:
+            buy_c = 0.8
+
+    # 竞价爆量: auction_scan 当日落盘命中且强度≥15
+    try:
+        from app.services.auction_scan import _scan_path, _read_scan
+        p = _scan_path(data_dir, trade_date)
+        scan = _read_scan(p) if p.exists() else None
+        if scan and scan.get("items"):
+            for it in scan["items"]:
+                if it.get("symbol") == symbol and float(it.get("intensity_pct", 0)) >= 15.0:
+                    buy_c = sell_c = 1.2
+                    break
+    except Exception as e:  # noqa: BLE001
+        logger.warning("做T 竞价爆量读取失败: %s", e)
+
+    return buy_c, sell_c
+
+
+def _volume_ratio(repo, symbol: str, trade_date: date, minute_df: pl.DataFrame) -> float:
+    """量比 = 当日截至最新分钟的累计量 / 近5交易日同时刻累计量均值。
+
+    无历史分钟数据返回 1.0 (中性)。
+    """
+    if minute_df is None or minute_df.is_empty():
+        return 1.0
+    cur_time = minute_df["datetime"].max()
+    cur_cum = float(minute_df["volume"].sum())
+    if cur_time is None:
+        return 1.0
+
+    start = trade_date - timedelta(days=12)
+    try:
+        hist = repo.get_minute_range([symbol], start, trade_date - timedelta(days=1), asset_type="stock")
+    except Exception:  # noqa: BLE001
+        return 1.0
+    if hist is None or hist.is_empty():
+        return 1.0
+
+    hist = hist.filter(pl.col("datetime") <= cur_time)
+    if hist.is_empty():
+        return 1.0
+
+    # 按自然日分组 (get_minute_range 无 date 列, 用 datetime 的日期部分)
+    by_day = hist.with_columns(pl.col("datetime").dt.date().alias("_day")).group_by("_day").agg(
+        pl.col("volume").sum()
+    ).sort("_day")
+    vols: list[float] = [float(r[1]) for r in by_day.iter_rows() if r[1] and float(r[1]) > 0]
+    vols = vols[-5:]
+    if not vols:
+        return 1.0
+    base = sum(vols) / len(vols)
+    if base <= 0:
+        return 1.0
+    return cur_cum / base
+
+
+def _coef_snapshot(style: str, base_pct: float, vol_c: float, mkt_c: float,
+                   buy_ac: float, sell_ac: float, volr_c: float,
+                   buy_th: float, sell_th: float) -> dict:
+    return {
+        "style": style,
+        "base_pct": round(base_pct, 2),
+        "volatility_coef": round(vol_c, 2),
+        "market_coef": round(mkt_c, 2),
+        "auction_coef_buy": round(buy_ac, 2),
+        "auction_coef_sell": round(sell_ac, 2),
+        "volume_ratio_coef": round(volr_c, 2),
+        "buy_threshold_pct": round(buy_th, 2),
+        "sell_threshold_pct": round(sell_th, 2),
+    }
+
+
+# ───────────────────── 主入口 ─────────────────────
+
+def compute_t_signals(repo, data_dir: Path, symbol: str, trade_date: date, capset=None) -> tuple[list[dict], dict]:
+    """计算当日做T信号。
+
+    返回 (signals, coefficients_snapshot); 无数据返回 ([] , {})。
+    signals: [{time, side: 'buy'|'sell', price, reason, coefficients}]
+    """
+    style = str(_cfg("t_signal_style") or "standard")
+    base_pct = float(_cfg("t_signal_base_pct") or 2.0)
+    right_confirm = bool(_cfg("t_signal_right_confirm"))
+    cooldown_min = int(_cfg("t_signal_cooldown_min") or 15)
+    max_per_day = int(_cfg("t_signal_max_per_day") or 8)
+    open_filter = bool(_cfg("t_signal_open_filter"))
+    tail_filter = bool(_cfg("t_signal_tail_filter"))
+
+    # ST / 退市警示股不产生做T信号
+    if _is_st_or_delisted(repo, data_dir, symbol):
+        return [], {}
+
+    style_mul = STYLE_MULTIPLIER.get(style, 1.0)
+
+    today = cn_today()
+    if trade_date == today and in_continuous_session() and capset is not None:
+        # 盘中: 与详情分时图同源, 实时拉取当日分钟K (不落盘), 保证做T标记与图上一致
+        minute_df = kline_sync.fetch_minute_single(
+            symbol, trade_date, asset_type="stock", capset=capset, raw_basis=False,
+        )
+    else:
+        minute_df = repo.get_minute(symbol, trade_date, asset_type="stock")
+    if minute_df is None or minute_df.is_empty():
+        return [], {}
+
+    # 分时均价 (VWAP): 优先 amount 列, 缺失用 close×volume 近似
+    if "amount" not in minute_df.columns:
+        minute_df = minute_df.with_columns((pl.col("close") * pl.col("volume")).alias("amount"))
+    minute_df = minute_df.with_columns(
+        (pl.col("amount").cum_sum() / pl.col("volume").cum_sum()).alias("avg_price")
+    ).sort("datetime")
+
+    vol_c = _clamp(_recent_amplitude_pct(repo, symbol, trade_date) / 3.0,
+                   _VOL_COEF_CLAMP[0], _VOL_COEF_CLAMP[1])
+    mkt_c = _market_coef(repo, data_dir, trade_date)
+    buy_ac, sell_ac = _auction_coef(repo, data_dir, symbol, trade_date)
+    volr_c_raw = _volume_ratio(repo, symbol, trade_date, minute_df)
+    if volr_c_raw > 2.0:
+        volr_c = 1.2
+    elif volr_c_raw < 0.8:
+        volr_c = 0.7
+    else:
+        volr_c = 1.0
+
+    buy_th = _clamp(base_pct * style_mul * vol_c * mkt_c * buy_ac * volr_c,
+                    _THRESH_CLAMP[0], _THRESH_CLAMP[1])
+    sell_th = _clamp(base_pct * style_mul * vol_c * mkt_c * sell_ac * volr_c,
+                     _THRESH_CLAMP[0], _THRESH_CLAMP[1])
+
+    snapshot = _coef_snapshot(style, base_pct, vol_c, mkt_c, buy_ac, sell_ac, volr_c, buy_th, sell_th)
+
+    # ── 逐分钟状态机 ──
+    signals: list[dict] = []
+    last_buy_at: datetime | None = None
+    last_sell_at: datetime | None = None
+    pending_buy: dict | None = None   # {"t": datetime, "price": float}
+    pending_sell: dict | None = None
+
+    for row in minute_df.iter_rows(named=True):
+        t: datetime = row["datetime"]
+        price = row["close"]
+        avg = row["avg_price"]
+        if price is None or avg is None or avg <= 0 or not (price > 0):
+            continue
+        tstr = t.strftime("%H:%M:%S")
+        if open_filter and tstr < _OPEN_FILTER_AFTER:
+            pending_buy = pending_sell = None
+            continue
+        if tail_filter and tstr >= _TAIL_FILTER_BEFORE:
+            break
+        if len(signals) >= max_per_day:
+            break
+
+        in_buy_zone = price < avg * (1 - buy_th / 100.0)
+        in_sell_zone = price > avg * (1 + sell_th / 100.0)
+
+        # 冷却: 同方向距上次信号不足 cooldown 分钟 — 丢弃该方向旧候选,
+        # 冷却窗口内仅允许另一方向评估 (与"同方向冷却"语义一致)
+        in_cd_buy = last_buy_at is not None and (t - last_buy_at).total_seconds() < cooldown_min * 60
+        in_cd_sell = last_sell_at is not None and (t - last_sell_at).total_seconds() < cooldown_min * 60
+        if in_cd_buy:
+            pending_buy = None
+        if in_cd_sell:
+            pending_sell = None
+        if in_cd_buy and in_cd_sell:
+            continue
+
+        # ── 买T (低吸) ──
+        if not in_cd_buy:
+            if right_confirm:
+                # 进入低吸区记录候选 → 站回均价上方触发
+                if in_buy_zone and pending_buy is None:
+                    pending_buy = {"t": t, "price": price}
+                elif pending_buy is not None and not in_buy_zone and price > avg:
+                    signals.append({
+                        "time": t.strftime("%H:%M"),
+                        "side": "buy",
+                        "price": round(float(price), 3),
+                        "reason": f"跌破动态低吸区({buy_th:.2f}%)后站回均价, 低吸确认",
+                        "coefficients": snapshot,
+                    })
+                    last_buy_at = t
+                    pending_buy = None
+            else:
+                # 激进: 到位即触发
+                if in_buy_zone and pending_buy is None:
+                    pending_buy = {"t": t, "price": price}
+                    signals.append({
+                        "time": t.strftime("%H:%M"),
+                        "side": "buy",
+                        "price": round(float(price), 3),
+                        "reason": f"价格进入动态低吸区({buy_th:.2f}%), 低吸触发",
+                        "coefficients": snapshot,
+                    })
+                    last_buy_at = t
+                    pending_buy = None
+
+        # ── 卖T (高抛) ──
+        if not in_cd_sell:
+            if right_confirm:
+                # 进入高抛区记录候选 → 回落跌破均价触发
+                if in_sell_zone and pending_sell is None:
+                    pending_sell = {"t": t, "price": price}
+                elif pending_sell is not None and not in_sell_zone and price < avg:
+                    signals.append({
+                        "time": t.strftime("%H:%M"),
+                        "side": "sell",
+                        "price": round(float(price), 3),
+                        "reason": f"升破动态高抛区({sell_th:.2f}%)后回落均价, 高抛确认",
+                        "coefficients": snapshot,
+                    })
+                    last_sell_at = t
+                    pending_sell = None
+            else:
+                # 激进: 到位即触发
+                if in_sell_zone and pending_sell is None:
+                    pending_sell = {"t": t, "price": price}
+                    signals.append({
+                        "time": t.strftime("%H:%M"),
+                        "side": "sell",
+                        "price": round(float(price), 3),
+                        "reason": f"价格进入动态高抛区({sell_th:.2f}%), 高抛触发",
+                        "coefficients": snapshot,
+                    })
+                    last_sell_at = t
+                    pending_sell = None
+
+    return signals, snapshot

@@ -5,6 +5,7 @@
 watch → retired (P4 状态机, 存储字段就绪, 迁移逻辑见巡检设计)。
 """
 from __future__ import annotations
+from app.services import tenant
 
 import json
 import logging
@@ -25,7 +26,7 @@ STATUSES = frozenset({"draft", "active", "watch", "retired"})
 
 
 def _dir(data_dir: Path) -> Path:
-    directory = data_dir / "user_data" / "custom_factors"
+    directory = tenant.priv_base() / "custom_factors"
     directory.mkdir(parents=True, exist_ok=True)
     return directory
 

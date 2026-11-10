@@ -6,10 +6,16 @@ import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from app.services import alert_store
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
+
+
+class BatchDeleteRequest(BaseModel):
+    ts_list: list[int] | None = Field(None, description="按 ts 集合批量删除")
+    rule_id: str | None = Field(None, description="按规则 id 删除该规则全部历史")
 
 
 def _data_dir(request: Request) -> Path:
@@ -62,6 +68,21 @@ def delete_alert(ts: int, request: Request):
     if not deleted:
         raise HTTPException(status_code=404, detail="记录不存在")
     return {"ok": True}
+
+
+@router.post("/batch-delete")
+def batch_delete_alert(body: BatchDeleteRequest, request: Request):
+    """批量删除: 按 ts 集合 (多选批量) 或按 rule_id (该规则全部历史) (P2-3)。
+
+    仅影响触发记录, 不影响监控规则本身。
+    """
+    if body.rule_id:
+        n = alert_store.delete_by_rule(_data_dir(request), body.rule_id)
+    elif body.ts_list:
+        n = alert_store.delete_many(_data_dir(request), body.ts_list)
+    else:
+        raise HTTPException(status_code=422, detail="需提供 ts_list 或 rule_id")
+    return {"ok": True, "deleted": n}
 
 
 # ── 演示数据生成 (仅 Dev 页用) ─────────────────────────

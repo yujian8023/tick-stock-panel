@@ -54,6 +54,11 @@ def build_router() -> APIRouter:
         repo = getattr(request.app.state, "repo", None)
         data_dir = str(repo.store.data_dir) if repo is not None else None
         context = req.context.model_dump() if req.context else None
+        # 当前登录用户(中间件注入) — 用于 AI 工具角色过滤与配额
+        current_user = getattr(request.state, "user", None)
+        # P1-4: 每轮 AI 对话消耗 ai_daily 配额(未登录/管理员不限)
+        from app.api.quota import require_quota
+        require_quota(request, "ai_daily")
 
         async def gen():
             async for line in with_heartbeat(chat_stream(
@@ -66,6 +71,7 @@ def build_router() -> APIRouter:
                 depth_service=getattr(request.app.state, "depth_service", None),
                 capabilities=getattr(request.app.state, "capabilities", None),
                 financial_scheduler=getattr(request.app.state, "financial_scheduler", None),
+                user=current_user,
             )):
                 yield line + "\n"
 

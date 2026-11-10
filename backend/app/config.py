@@ -142,6 +142,11 @@ class Settings(BaseSettings):
     # 公网服务器部署时免去 SSH 端口转发设密码的麻烦。写入 auth.json(哈希)后即不再读取。
     auth_password: str = ""
 
+    # 多用户账号体系 — 首次启动时用环境变量创建管理员账号 (仅当用户表为空时生效)。
+    # ADMIN_EMAIL + ADMIN_PASSWORD 同时配置才创建; 之后在后台/管理员 API 管理。
+    admin_email: str = ""
+    admin_password: str = ""
+
     # Data — frozen: exe 同级 data/ 子目录; 非 frozen: 项目根 data/
     # (均可被环境变量 DATA_DIR 覆盖, pydantic-settings 自动注入)
     data_dir: Path = _user_data_root()

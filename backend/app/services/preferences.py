@@ -13,6 +13,7 @@ import threading
 from pathlib import Path
 
 from app.services.fs_utils import atomic_write_text
+from app.services import tenant
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +24,7 @@ _cache_sig: tuple[int, int] | None = None
 
 
 def _path() -> Path:
-    from app.config import settings
-    p = settings.data_dir / "user_data" / "preferences.json"
+    p = tenant.priv_base() / "preferences.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -282,8 +282,15 @@ def get_adj_factor_provider() -> str:
 
 
 def get_minute_data_provider() -> str:
-    provider = str(load().get("minute_data_provider", "tickflow") or "tickflow").lower()
-    return provider if provider in _allowed_data_providers() else "tickflow"
+    """分钟K数据源。默认内置免费源 stock-sdk (分时数据全开放口径):
+    无 TickFlow Pro 订阅时分钟读/增量同步自动走 stock-sdk (最近 5 交易日),
+    无需配置; 显式配置 tickflow/fuyao 等仍尊重 (深历史同步走
+    full_minute_data_provider 不受影响)。
+    """
+    provider = str(load().get("minute_data_provider", "") or "").lower()
+    if provider in _allowed_data_providers():
+        return provider
+    return "stocksdk"
 
 
 def get_full_minute_data_provider() -> str:

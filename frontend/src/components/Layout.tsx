@@ -40,6 +40,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Download,
+  LogOut,
+  Users,
 } from 'lucide-react'
 import {
   IconDashboard,
@@ -54,6 +56,7 @@ import {
   IconFinancials,
   IconMonitor,
   IconRegime,
+  IconMarketMetrics,
   IconAlert,
   IconLots,
   IconPaper,
@@ -90,26 +93,30 @@ export const CORE_INDEXES = [
 
 type CoreIndex = (typeof CORE_INDEXES)[number]
 
+const NAV_GROUP_ORDER = ['总览', '行情分析', '量化策略', '盯盘监控', '系统管理'] as const
+type NavGroup = (typeof NAV_GROUP_ORDER)[number]
+
 const nav = [
-  { to: '/',                 label: '看板',     icon: IconDashboard },
-  { to: '/watchlist',        label: '自选',     icon: IconWatchlist },
-  { to: '/screener',         label: '策略',     icon: IconStrategy },
-  { to: '/factors',          label: '因子',     icon: IconFactors },
-  { to: '/backtest',         label: '回测',     icon: IconBacktest },
-  { to: '/stock-analysis',   label: '个股分析', icon: IconStockFocus },
-  { to: '/limit-ladder',     label: '连板梯队', icon: IconLadder },
-  { to: '/concept-analysis', label: '概念分析', icon: IconConcept },
-  { to: '/industry-analysis', label: '行业分析', icon: IconIndustry },
-  { to: '/financials',       label: '财务分析', icon: IconFinancials },
-  { to: '/monitor',          label: '监控中心', icon: IconMonitor },
-  { to: '/regime',           label: '市场环境', icon: IconRegime },
-  { to: '/abnormal',         label: '异动监控', icon: IconAlert },
-  { to: '/lots',             label: '持仓提醒', icon: IconLots },
-  { to: '/paper',            label: '模拟盘',   icon: IconPaper },
-  { to: '/signals',          label: '信号库',   icon: IconSignals },
-  { to: '/review',           label: '复盘',     icon: IconReview },
-  { to: '/indices',          label: '指数',     icon: IconIndices },
-  { to: '/data',             label: '数据',     icon: IconData },
+  { to: '/',                 label: '看板',     icon: IconDashboard, group: '总览' as NavGroup },
+  { to: '/regime',           label: '市场环境', icon: IconRegime,    group: '总览' as NavGroup },
+  { to: '/market-indicators', label: '市场指标', icon: IconMarketMetrics, group: '总览' as NavGroup },
+  { to: '/indices',          label: '指数',     icon: IconIndices,   group: '总览' as NavGroup },
+  { to: '/review',           label: '复盘',     icon: IconReview,    group: '总览' as NavGroup },
+  { to: '/stock-analysis',   label: '个股分析', icon: IconStockFocus, group: '行情分析' as NavGroup },
+  { to: '/concept-analysis', label: '概念分析', icon: IconConcept,   group: '行情分析' as NavGroup },
+  { to: '/industry-analysis', label: '行业分析', icon: IconIndustry, group: '行情分析' as NavGroup },
+  { to: '/financials',       label: '财务分析', icon: IconFinancials, group: '行情分析' as NavGroup },
+  { to: '/limit-ladder',     label: '连板梯队', icon: IconLadder,    group: '行情分析' as NavGroup },
+  { to: '/screener',         label: '策略',     icon: IconStrategy,  group: '量化策略' as NavGroup },
+  { to: '/factors',          label: '因子',     icon: IconFactors,   group: '量化策略' as NavGroup },
+  { to: '/backtest',         label: '回测',     icon: IconBacktest,  group: '量化策略' as NavGroup },
+  { to: '/signals',          label: '信号库',   icon: IconSignals,   group: '量化策略' as NavGroup },
+  { to: '/paper',            label: '模拟盘',   icon: IconPaper,     group: '量化策略' as NavGroup },
+  { to: '/watchlist',        label: '自选',     icon: IconWatchlist, group: '盯盘监控' as NavGroup },
+  { to: '/monitor',          label: '监控中心', icon: IconMonitor,   group: '盯盘监控' as NavGroup },
+  { to: '/abnormal',         label: '异动监控', icon: IconAlert,     group: '盯盘监控' as NavGroup },
+  { to: '/lots',             label: '持仓提醒', icon: IconLots,      group: '盯盘监控' as NavGroup },
+  { to: '/data',             label: '数据',     icon: IconData,      group: '系统管理' as NavGroup },
 ] as const
 
 /** 亮/暗主题切换 — 状态存 localStorage, 生效见 lib/theme.ts */
@@ -124,6 +131,98 @@ function ThemeToggle() {
     >
       {dark ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />}
     </button>
+  )
+}
+
+/** 当前登录用户信息 + 登出 — 多用户账号体系(邮箱注册)二开骨架。 */
+const ROLE_LABEL: Record<string, string> = { admin: '管理员', pro: '专业版', free: '免费版' }
+const ROLE_CLASS: Record<string, string> = {
+  admin: 'bg-purple-500/15 text-purple-400',
+  pro: 'bg-amber-500/15 text-amber-400',
+  free: 'bg-muted/20 text-muted',
+}
+
+function UserBlock({ railMode }: { railMode: boolean }) {
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const { data } = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
+  // 旧后端(无 /api/accounts)不渲染, 保持原样
+  if (!data) return null
+
+  const logout = async () => {
+    // P1-1 登出会话清理: 后端鉴权双 cookie 任一有效即放行(tf_user_session 优先, tf_session 兜底),
+    // 必须同时注销邮箱账号会话与面板密码会话, 否则旧会话残留导致"登出后仍保持登录态"。
+    try { await api.accountLogout() } catch { /* 后端可能已无会话 */ }
+    try { await api.authLogout() } catch { /* 旧面板会话可能不存在 */ }
+    qc.clear()
+    navigate('/login', { replace: true })
+  }
+
+  // P1-4: 配额剩余提示(admin/不限不显示)。AI 助手/复盘/个股分析共用 ai_daily, 回测类共用 backtest_monthly。
+  const quotaHint = () => {
+    const a = data.quotas?.ai_daily
+    const b = data.quotas?.backtest_monthly
+    const parts: string[] = []
+    if (a && !a.unlimited) parts.push(`AI ${a.used}/${a.limit}`)
+    if (b && !b.unlimited) parts.push(`回测 ${b.used}/${b.limit}`)
+    return parts.length ? ` · ${parts.join(' · ')}` : ''
+  }
+
+  if (railMode) {
+    return (
+      <button
+        onClick={logout}
+        title={`${data.email} · ${ROLE_LABEL[data.role] ?? data.role}${quotaHint()} · 点击退出登录`}
+        className="flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-xs font-semibold text-foreground/80 transition-colors hover:bg-danger/15 hover:text-danger cursor-pointer"
+      >
+        {data.email.slice(0, 1).toUpperCase()}
+      </button>
+    )
+  }
+
+  return (
+    <div className="mb-1 flex items-center gap-2 rounded-btn bg-elevated/60 px-2 py-1.5">
+      <div className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-accent/15 text-[10px] font-semibold text-accent">
+        {data.email.slice(0, 1).toUpperCase()}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[11px] text-foreground/85">{data.email}</div>
+        <div className="flex items-center gap-1">
+          <span className={cn('rounded px-1 py-px text-[9px] font-medium', ROLE_CLASS[data.role] ?? ROLE_CLASS.free)}>
+            {ROLE_LABEL[data.role] ?? data.role}
+          </span>
+          <span className="text-[9px] text-muted">{quotaHint().replace(' · ', '')}</span>
+          {data.email_verified === false && (
+            <span
+              title="邮箱未验证，将无法使用「忘记密码」找回账号。注册后请完成邮箱验证。"
+              className="rounded bg-amber-500/15 px-1 py-px text-[9px] font-medium text-amber-500"
+            >
+              未验证
+            </span>
+          )}
+          {data.role === 'free' && (
+            <button
+              onClick={() => navigate('/settings')}
+              className="text-[9px] text-accent underline-offset-2 hover:underline cursor-pointer"
+            >
+              升级专业版
+            </button>
+          )}
+        </div>
+      </div>
+      <button
+        onClick={logout}
+        title="退出登录"
+        className="rounded p-1 text-muted transition-colors hover:bg-danger/10 hover:text-danger cursor-pointer"
+      >
+        <LogOut className="h-3.5 w-3.5" />
+      </button>
+    </div>
   )
 }
 
@@ -401,7 +500,27 @@ export function Layout() {
     } catch { return 'expanded' }
   })
   const [drawerOpen, setDrawerOpen] = useState(false)
+  // 菜单分组折叠状态 — localStorage 记忆 (key: 组名 → true=折叠)。默认全部展开。
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('tf-nav-groups-collapsed') ?? '{}')
+    } catch { return {} }
+  })
+  const toggleGroup = (group: string) => {
+    setCollapsedGroups(prev => {
+      const next = { ...prev, [group]: !prev[group] }
+      try { localStorage.setItem('tf-nav-groups-collapsed', JSON.stringify(next)) } catch {}
+      return next
+    })
+  }
   const isDesktop = useIsDesktop()
+  // 当前登录用户（菜单按角色渲染: 管理员才显示用户管理入口）
+  const { data: me } = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
   // 桌面 hidden 态的左缘悬浮按钮: hover 1s 以 overlay 预览 (不挤压主区), 点击固定展开 (push)
   const [overlayPreview, setOverlayPreview] = useState(false)
   const overlayTimer = useRef<number | undefined>(undefined)
@@ -556,10 +675,10 @@ export function Layout() {
 
   // 合并内置页面 + 可见的扩展分析菜单
   type NavIcon = (props: BrandIconProps) => ReactNode
-  type NavItem = { to: string; label: string; icon: NavIcon; badge?: string }
+  type NavItem = { to: string; label: string; icon: NavIcon; badge?: string; group?: NavGroup }
   const analysisNav: NavItem[] = (analysisMenus?.items ?? [])
     .filter(m => m.visible)
-    .map(m => ({ to: `/analysis/${m.id}`, label: m.label, icon: m.icon === 'tags' ? Tags : BarChart3 }))
+    .map(m => ({ to: `/analysis/${m.id}`, label: m.label, icon: m.icon === 'tags' ? Tags : BarChart3, group: '行情分析' as NavGroup }))
   const extensionNav: NavItem[] = getFrontendExtensionNavigation().map(item => ({
     to: item.route.path,
     label: item.label,
@@ -567,38 +686,150 @@ export function Layout() {
     badge: item.badge,
   }))
 
-  const allNav: NavItem[] = [...nav, ...analysisNav, ...extensionNav]
-  const savedOrder = prefs?.nav_order ?? []
+  const allNav: NavItem[] = [
+    ...(me?.role === 'admin' ? nav : nav.filter(n => n.to !== '/data')),
+    ...analysisNav,
+    ...extensionNav,
+    ...(me?.role === 'admin' ? [{ to: '/admin/users', label: '用户管理', icon: Users, group: '系统管理' as NavGroup }] : []),
+  ]
 
-  const navItems = savedOrder.length > 0
-    ? (() => {
-        const byTo = new Map(allNav.map(n => [n.to, n]))
-        const ordered = (savedOrder
-          .map(id => byTo.get(id) ?? byTo.get(`/analysis/${id}`))
-          .filter(Boolean)) as typeof allNav
-        const seen = new Set(ordered.map(n => n.to))
-        const merged = [...ordered]
-        for (const item of allNav) {
-          if (seen.has(item.to)) continue
-          // 未保存过排序的新条目: 内置页插回默认位置(排在已保存的默认前驱之后),
-          // 分析/扩展菜单仍追加到末尾
-          const defaultIndex = nav.findIndex(n => n.to === item.to)
-          let anchor = -1
-          if (defaultIndex > 0) {
-            for (let i = defaultIndex - 1; i >= 0 && anchor < 0; i -= 1) {
-              anchor = merged.findIndex(n => n.to === nav[i].to)
-            }
-          }
-          if (anchor >= 0) merged.splice(anchor + 1, 0, item)
-          else if (defaultIndex >= 0) merged.unshift(item)
-          else merged.push(item)
-        }
-        return merged
-      })()
-    : allNav
+  // 分组模式: 菜单按场景分类固定展示, 不再应用整体拖拽排序(nav_order 与分组冲突)。
+  // 隐藏项(nav_hidden)仍生效。若未来需要组内排序可再扩展。
+  const navItems = allNav
 
   const hiddenIds = new Set(prefs?.nav_hidden ?? [])
   const visibleNavItems = navItems.filter(n => !hiddenIds.has(n.to) && !hiddenIds.has(n.to.replace(/^\/analysis\//, '')))
+
+  // 单个导航项渲染 — 分组循环与无分组尾部共用
+  const renderNavItem = (item: NavItem) => {
+    const { to, label, icon: Icon, badge } = item
+    // 「自选」项 — 开启分组侧栏且未整体收起时, 渲染为可展开父项 + 二级分组
+    const isWatchlistExpandable = to === '/watchlist' && groupsInNav && !railMode && watchlistGroups.length > 0
+    return (
+      <div key={to}>
+        {isWatchlistExpandable ? (
+          /* 可展开的自选父项 — 点击切换展开, 不直接跳页 */
+          <button
+            onClick={() => setWatchlistNavExpanded(v => !v)}
+            className={cn(
+              'group relative flex w-full items-center gap-3 rounded-btn px-3 py-2 text-sm transition-all duration-150 ease-smooth',
+              location.pathname === '/watchlist'
+                ? 'bg-elevated text-foreground font-medium'
+                : 'text-foreground/75 hover:bg-elevated/70 hover:text-foreground',
+            )}
+          >
+            <span
+              className={cn(
+                'pointer-events-none absolute left-0 top-1/2 h-4 -translate-y-1/2 w-[2.5px] rounded-full bg-accent transition-opacity duration-150',
+                location.pathname === '/watchlist' ? 'opacity-100 shadow-[0_0_8px_rgba(59,130,246,0.6)]' : 'opacity-0',
+              )}
+            />
+            <Icon className={cn('h-4 w-4 shrink-0 transition-colors', location.pathname === '/watchlist' ? 'text-accent' : 'text-foreground/60 group-hover:text-foreground/85')} />
+            <span className="flex-1 text-left">{label}</span>
+            {watchlistNavExpanded
+              ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+              : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" />
+            }
+          </button>
+        ) : (
+          /* 普通菜单项 */
+          <NavLink
+            to={to}
+            title={railMode ? label : undefined}
+            className={({ isActive }) =>
+              cn(
+                'group relative flex items-center rounded-btn text-sm transition-all duration-150 ease-smooth',
+                railMode ? 'justify-center px-0 py-2' : 'gap-3 px-3 py-2',
+                isActive
+                  ? 'bg-elevated text-foreground font-medium'
+                  : 'text-foreground/75 hover:bg-elevated/70 hover:text-foreground',
+              )
+            }
+          >
+            {({ isActive }) => (
+              <>
+                {/* active 左侧 accent 竖条指示 */}
+                <span
+                  className={cn(
+                    'pointer-events-none absolute left-0 top-1/2 h-4 -translate-y-1/2 w-[2.5px] rounded-full bg-accent transition-opacity duration-150',
+                    isActive ? 'opacity-100 shadow-[0_0_8px_rgba(59,130,246,0.6)]' : 'opacity-0',
+                  )}
+                />
+                <Icon className={cn('h-4 w-4 shrink-0 transition-colors', isActive ? 'text-accent' : 'text-foreground/60 group-hover:text-foreground/85')} />
+                {!railMode && <span className="flex-1">{label}</span>}
+                {!railMode && badge && (
+                  <span className="ml-auto inline-flex items-center rounded-full border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-400 shrink-0">
+                    {badge}
+                  </span>
+                )}
+                {/* 数据同步状态: 同步中转圈, 刚完成显示绿色对勾闪烁 3 秒 */}
+                {to === '/data' && isDataSyncing && !railMode && (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+                )}
+                {to === '/data' && !isDataSyncing && dataSyncJustDone && !railMode && (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-bull animate-pulse" />
+                )}
+                {/* 监控中心徽标: 仅非监控页且有未读时显示 */}
+                {to === '/monitor' && !railMode && <MonitorBadge active={isActive} />}
+              </>
+            )}
+          </NavLink>
+        )}
+
+        {/* 自选分组二级子菜单 — 展开时显示 */}
+        {isWatchlistExpandable && watchlistNavExpanded && (
+          <div className="mt-0.5 space-y-0.5">
+            <NavLink
+              to="/watchlist"
+              className={({ isActive }) => cn(
+                'flex items-center gap-2 rounded-btn py-1.5 pl-9 pr-3 text-[12px] transition-colors duration-150 ease-smooth',
+                isActive && !location.search
+                  ? 'text-accent font-medium'
+                  : 'text-foreground/60 hover:text-foreground hover:bg-elevated/50',
+              )}
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-muted" />
+              <span>全部</span>
+              {(() => {
+                const info = navGroupPcts['all']
+                return info && info.pct != null ? (
+                  <span className={`ml-auto font-mono text-[10px] tabular-nums ${groupPctColor(info.pct)}`} title={groupPctTitle(info)}>
+                    {fmtPct(info.pct)}
+                  </span>
+                ) : null
+              })()}
+            </NavLink>
+            {watchlistGroups.map(group => {
+              const color = resolveWatchlistGroupColor(group.color)
+              const groupPath = `/watchlist?group=${group.id}`
+              const isGroupActive = location.pathname === '/watchlist' && location.search === `?group=${group.id}`
+              const pctInfo = navGroupPcts[group.id]
+              return (
+                <NavLink
+                  key={group.id}
+                  to={groupPath}
+                  className={cn(
+                    'flex items-center gap-2 rounded-btn py-1.5 pl-9 pr-3 text-[12px] transition-colors duration-150 ease-smooth',
+                    isGroupActive
+                      ? 'text-accent font-medium'
+                      : 'text-foreground/60 hover:text-foreground hover:bg-elevated/50',
+                  )}
+                >
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${color.dot}`} />
+                  <span className="truncate">{group.name}</span>
+                  {pctInfo && pctInfo.pct != null && (
+                    <span className={`ml-auto font-mono text-[10px] tabular-nums ${groupPctColor(pctInfo.pct)}`} title={groupPctTitle(pctInfo)}>
+                      {fmtPct(pctInfo.pct)}
+                    </span>
+                  )}
+                </NavLink>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    )
+  }
 
   const doEnableRealtime = async () => {
     await toggleQuote.mutateAsync(true)
@@ -751,134 +982,30 @@ export function Layout() {
         </div>
 
         <nav className="flex-1 min-h-0 overflow-y-auto px-2 py-3 space-y-0.5">
-          {visibleNavItems.map(({ to, label, icon: Icon, badge }) => {
-            // 「自选」项 — 开启分组侧栏且未整体收起时, 渲染为可展开父项 + 二级分组
-            const isWatchlistExpandable = to === '/watchlist' && groupsInNav && !railMode && watchlistGroups.length > 0
+          {NAV_GROUP_ORDER.map(group => {
+            const groupItems = visibleNavItems.filter(n => n.group === group)
+            if (groupItems.length === 0) return null
+            const collapsed = !!collapsedGroups[group]
             return (
-              <div key={to}>
-                {isWatchlistExpandable ? (
-                  /* 可展开的自选父项 — 点击切换展开, 不直接跳页 */
+              <div key={group} className="mb-0.5">
+                {!railMode && (
                   <button
-                    onClick={() => setWatchlistNavExpanded(v => !v)}
-                    className={cn(
-                      'group relative flex w-full items-center gap-3 rounded-btn px-3 py-2 text-sm transition-all duration-150 ease-smooth',
-                      location.pathname === '/watchlist'
-                        ? 'bg-elevated text-foreground font-medium'
-                        : 'text-foreground/75 hover:bg-elevated/70 hover:text-foreground',
-                    )}
+                    onClick={() => toggleGroup(group)}
+                    className="flex w-full items-center gap-1 rounded-btn px-3 pt-1.5 pb-0.5 text-[10px] font-medium uppercase tracking-wider text-muted/70 hover:text-foreground/80"
                   >
-                    <span
-                      className={cn(
-                        'pointer-events-none absolute left-0 top-1/2 h-4 -translate-y-1/2 w-[2.5px] rounded-full bg-accent transition-opacity duration-150',
-                        location.pathname === '/watchlist' ? 'opacity-100 shadow-[0_0_8px_rgba(59,130,246,0.6)]' : 'opacity-0',
-                      )}
-                    />
-                    <Icon className={cn('h-4 w-4 shrink-0 transition-colors', location.pathname === '/watchlist' ? 'text-accent' : 'text-foreground/60 group-hover:text-foreground/85')} />
-                    <span className="flex-1 text-left">{label}</span>
-                    {watchlistNavExpanded
-                      ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
-                      : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted" />
-                    }
+                    {collapsed ? <ChevronRight className="h-3 w-3 shrink-0" /> : <ChevronDown className="h-3 w-3 shrink-0" />}
+                    <span>{group}</span>
                   </button>
-                ) : (
-                  /* 普通菜单项 */
-                  <NavLink
-                    to={to}
-                    title={railMode ? label : undefined}
-                    className={({ isActive }) =>
-                      cn(
-                        'group relative flex items-center rounded-btn text-sm transition-all duration-150 ease-smooth',
-                        railMode ? 'justify-center px-0 py-2' : 'gap-3 px-3 py-2',
-                        isActive
-                          ? 'bg-elevated text-foreground font-medium'
-                          : 'text-foreground/75 hover:bg-elevated/70 hover:text-foreground',
-                      )
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        {/* active 左侧 accent 竖条指示 */}
-                        <span
-                          className={cn(
-                            'pointer-events-none absolute left-0 top-1/2 h-4 -translate-y-1/2 w-[2.5px] rounded-full bg-accent transition-opacity duration-150',
-                            isActive ? 'opacity-100 shadow-[0_0_8px_rgba(59,130,246,0.6)]' : 'opacity-0',
-                          )}
-                        />
-                        <Icon className={cn('h-4 w-4 shrink-0 transition-colors', isActive ? 'text-accent' : 'text-foreground/60 group-hover:text-foreground/85')} />
-                        {!railMode && <span className="flex-1">{label}</span>}
-                        {!railMode && badge && (
-                          <span className="ml-auto inline-flex items-center rounded-full border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-400 shrink-0">
-                            {badge}
-                          </span>
-                        )}
-                        {/* 数据同步状态: 同步中转圈, 刚完成显示绿色对勾闪烁 3 秒 */}
-                        {to === '/data' && isDataSyncing && !railMode && (
-                          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
-                        )}
-                        {to === '/data' && !isDataSyncing && dataSyncJustDone && !railMode && (
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-bull animate-pulse" />
-                        )}
-                        {/* 监控中心徽标: 仅非监控页且有未读时显示 */}
-                        {to === '/monitor' && !railMode && <MonitorBadge active={isActive} />}
-                      </>
-                    )}
-                  </NavLink>
                 )}
-
-                {/* 自选分组二级子菜单 — 展开时显示 */}
-                {isWatchlistExpandable && watchlistNavExpanded && (
-                  <div className="mt-0.5 space-y-0.5">
-                    <NavLink
-                      to="/watchlist"
-                      className={({ isActive }) => cn(
-                        'flex items-center gap-2 rounded-btn py-1.5 pl-9 pr-3 text-[12px] transition-colors duration-150 ease-smooth',
-                        isActive && !location.search
-                          ? 'text-accent font-medium'
-                          : 'text-foreground/60 hover:text-foreground hover:bg-elevated/50',
-                      )}
-                    >
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-muted" />
-                      <span>全部</span>
-                      {(() => {
-                        const info = navGroupPcts['all']
-                        return info && info.pct != null ? (
-                          <span className={`ml-auto font-mono text-[10px] tabular-nums ${groupPctColor(info.pct)}`} title={groupPctTitle(info)}>
-                            {fmtPct(info.pct)}
-                          </span>
-                        ) : null
-                      })()}
-                    </NavLink>
-                    {watchlistGroups.map(group => {
-                      const color = resolveWatchlistGroupColor(group.color)
-                      const groupPath = `/watchlist?group=${group.id}`
-                      const isGroupActive = location.pathname === '/watchlist' && location.search === `?group=${group.id}`
-                      const pctInfo = navGroupPcts[group.id]
-                      return (
-                        <NavLink
-                          key={group.id}
-                          to={groupPath}
-                          className={cn(
-                            'flex items-center gap-2 rounded-btn py-1.5 pl-9 pr-3 text-[12px] transition-colors duration-150 ease-smooth',
-                            isGroupActive
-                              ? 'text-accent font-medium'
-                              : 'text-foreground/60 hover:text-foreground hover:bg-elevated/50',
-                          )}
-                        >
-                          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${color.dot}`} />
-                          <span className="truncate">{group.name}</span>
-                          {pctInfo && pctInfo.pct != null && (
-                            <span className={`ml-auto font-mono text-[10px] tabular-nums ${groupPctColor(pctInfo.pct)}`} title={groupPctTitle(pctInfo)}>
-                              {fmtPct(pctInfo.pct)}
-                            </span>
-                          )}
-                        </NavLink>
-                      )
-                    })}
+                {!collapsed && (
+                  <div className="space-y-0.5">
+                    {groupItems.map(renderNavItem)}
                   </div>
                 )}
               </div>
             )
           })}
+          {visibleNavItems.filter(n => !n.group).map(renderNavItem)}
           <ExtensionSlot
             name="layout.navigation.extra"
             context={{ collapsed: railMode, pathname: location.pathname }}
@@ -1000,8 +1127,10 @@ export function Layout() {
         )}
 
         <div className={cn('border-t border-border py-3 shrink-0', railMode ? 'px-2 flex flex-col items-center gap-1' : 'px-2')}>
+          {!railMode && <UserBlock railMode={false} />}
           <div className={railMode ? 'flex flex-col items-center gap-1' : 'flex items-center gap-1'}>
             <ThemeToggle />
+            {railMode && <UserBlock railMode />}
             <NavLink
               to="/settings"
               title={railMode ? '设置' : undefined}

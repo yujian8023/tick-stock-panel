@@ -11,8 +11,9 @@ from zoneinfo import ZoneInfo
 from functools import lru_cache
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
+from app.api.admin_users import require_admin
 from app.indicators.pipeline import compute_enriched, compute_enriched_single
 from app.market_time import cn_now, cn_today, in_continuous_session
 from app.price_limits import is_no_limit_day, is_risk_warning_name, parse_listing_date, price_limit_pct
@@ -1181,6 +1182,7 @@ def sync_batch(
     request: Request,
     symbols: list[str],
     days: int = Query(250, ge=10, le=2000),
+    _: dict = Depends(require_admin),
 ):
     repo = request.app.state.repo
     capset = request.app.state.capabilities
@@ -1195,7 +1197,7 @@ def sync_batch(
 
 
 @router.post("/refresh_views")
-def refresh_views(request: Request):
+def refresh_views(request: Request, _: dict = Depends(require_admin)):
     """刷新所有 DuckDB 视图(解决视图状态不一致问题)。"""
     from app.jobs.daily_pipeline import _refresh_views
     repo = request.app.state.repo
@@ -1204,7 +1206,7 @@ def refresh_views(request: Request):
 
 
 @router.post("/sync_minute")
-async def sync_minute(request: Request):
+async def sync_minute(request: Request, _: dict = Depends(require_admin)):
     """手动触发分钟 K 同步(全市场)。返回 pipeline job_id 可轮询进度。
 
     body 可选: { "days": int } — 指定拉取天数 (不传则用偏好设置)。
@@ -1354,7 +1356,7 @@ async def sync_minute_single(request: Request, body: dict):
 
 
 @router.post("/minute-migrate")
-async def minute_migrate(request: Request):
+async def minute_migrate(request: Request, _: dict = Depends(require_admin)):
     """存量分钟K迁移为原始口径并启用读取时复权 (幂等, 见 services/minute_adjust)。
 
     - 用日K原始收盘价做锚点, 把历史"拉取时前复权"的分区换算回原始价;
@@ -1381,7 +1383,7 @@ async def minute_migrate(request: Request):
 
 
 @router.post("/clear_minute")
-async def clear_minute(request: Request):
+async def clear_minute(request: Request, _: dict = Depends(require_admin)):
     """清空全部分钟K数据 (仅 kline_minute, 不影响其他数据)。
 
     删除 data/kline_minute/ 下所有分区 parquet, 刷新视图。
@@ -1421,7 +1423,7 @@ async def clear_minute(request: Request):
 
 
 @router.post("/extend_history")
-async def extend_history(request: Request):
+async def extend_history(request: Request, _: dict = Depends(require_admin)):
     """向前扩展历史日K数据 — 独立于盘后管道。
 
     body: { "value": int, "unit": "day"|"month"|"year" }
@@ -1494,7 +1496,7 @@ async def extend_history(request: Request):
 
 
 @router.post("/repair_daily")
-async def repair_daily(request: Request):
+async def repair_daily(request: Request, _: dict = Depends(require_admin)):
     """修正 / 补全日K数据 — 从指定起始日期重拉到今天。
 
     典型场景: 昨天没看盘 / 服务挂了,本地日K缺了若干天。
@@ -1580,7 +1582,7 @@ async def repair_daily(request: Request):
 
 
 @router.post("/rebuild_enriched")
-async def rebuild_enriched(request: Request):
+async def rebuild_enriched(request: Request, _: dict = Depends(require_admin)):
     """全量重算 enriched 表 — 不获取任何数据,仅基于已有 kline_daily + adj_factor 重算复权+指标。
 
     返回 job_id,可轮询 /api/pipeline/jobs 查看进度。

@@ -102,6 +102,20 @@ def get_account(request: Request, account: str = Query(paper.DEFAULT_ACCOUNT_ID)
     return {"account": acc}
 
 
+@router.delete("/account")
+def delete_account(request: Request, account: str = Query(paper.DEFAULT_ACCOUNT_ID)):
+    """删除模拟盘账户 (连同订单/成交/净值/绑定回测/跟单规则)。默认账户不可删。"""
+    try:
+        ok = paper.delete_account(_data_dir(request), _acc(request, account))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"账户不存在: {account}")
+    return {"ok": True}
+
+
 @router.post("/account")
 def create_account(request: Request, body: AccountModel):
     try:
@@ -351,6 +365,46 @@ def delete_auto_rule(request: Request, rule_id: str, account: str = Query(paper.
     return {"ok": True}
 
 
+# ===== 绑定回测实例 (V4): 模拟盘按回测参数快照向前实盘模拟 =====
+class BoundRunModel(BaseModel):
+    run_id: str
+    frequency: str = "daily"  # daily / weekly / monthly
+
+
+@router.get("/backtest-runs")
+def list_backtest_runs(request: Request):
+    """列出当前用户可绑定到模拟盘的回测 run (参数快照, 按时间倒序)。"""
+    from app.services import backtest_runs
+    from app.services import tenant
+    return {"runs": backtest_runs.list_runs(_data_dir(request), tenant.current_user_id())}
+
+
+@router.get("/bound-run")
+def get_bound_run(request: Request, account: str = Query(paper.DEFAULT_ACCOUNT_ID)):
+    from app.strategy import paper_rebalance
+    return {"bound": paper_rebalance.get_bound(_data_dir(request), _acc(request, account))}
+
+
+@router.put("/bound-run")
+def bind_backtest_run(request: Request, body: BoundRunModel, account: str = Query(paper.DEFAULT_ACCOUNT_ID)):
+    """把模拟盘账户绑定到某次回测 (策略+参数快照+调仓频率)。"""
+    from app.services import backtest_runs
+    from app.services import tenant
+    from app.strategy import paper_rebalance
+    uid = tenant.current_user_id()
+    run = backtest_runs.load_run(_data_dir(request), uid, body.run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"回测记录不存在: {body.run_id}")
+    bound = paper_rebalance.bind_run(_data_dir(request), uid, _acc(request, account), run, body.frequency)
+    return {"bound": bound}
+
+
+@router.delete("/bound-run")
+def unbind_backtest_run(request: Request, account: str = Query(paper.DEFAULT_ACCOUNT_ID)):
+    from app.strategy import paper_rebalance
+    return {"ok": paper_rebalance.unbind_run(_data_dir(request), _acc(request, account))}
+
+
 # ===== 对比批量创建 (V3): 同规格多账户并行对比的构造入口 =====
 class ArenaSourceModel(BaseModel):
     name: str | None = None              # 账户名 (缺省用 match_id)
@@ -373,6 +427,53 @@ class ArenaBatchModel(BaseModel):
     queue_limit_orders: bool = False
 
 
+def _ensure_strategy_monitor_rule(request: Request, strategy_id: str, acc_name: str) -> dict | None:
+    """确保当前租户存在 strategy_id 的策略监控规则 (自动跟单的事件源)。
+
+    模拟盘策略跟单 (match_kind=strategy) 依赖监控引擎产出的策略信号事件
+    (source=strategy & strategy_id 匹配); 若无策略监控规则, 事件流为空,
+    arena 账户永远收不到触发。这里按策略去重补建, 保证对比账户开箱即用。
+    创建失败只记录告警, 不阻断账户创建 (账户本身已成功)。
+    """
+    try:
+        from app.strategy import monitor_rules as mr_store
+
+        data_dir = _data_dir(request)
+        existing = [
+            r for r in mr_store.load_all(data_dir)
+            if r.get("type") == "strategy" and r.get("strategy_id") == strategy_id
+        ]
+        if existing:
+            return None
+        rule = mr_store.normalize({
+            "id": f"arena_{uuid.uuid4().hex[:10]}",
+            "name": f"策略监控 · {acc_name or strategy_id}",
+            "type": "strategy",
+            "asset_type": "stock",
+            "scope": "all",
+            "symbols": [],
+            "strategy_id": strategy_id,
+            "direction": "entry",
+            "notify_events": ["pool_entry"],
+            "cooldown_seconds": 3600,
+            "severity": "info",
+            "message": f"策略监控 · {acc_name or strategy_id} · 新入选",
+            "enabled": True,
+            # 首次评估即触发: arena 跟单联动规则首个交易日有信号就开跑
+            "first_run_trigger": True,
+        })
+        mr_store.validate(rule)
+        mr_store.save_one(data_dir, rule)
+        # 同步监控引擎内存态 (与监控页保存后一致)
+        engine = getattr(request.app.state, "monitor_engine", None)
+        if engine is not None:
+            engine.set_rules(mr_store.load_all(data_dir))
+        return rule
+    except Exception as e:  # noqa: BLE001
+        logger.warning("arena strategy monitor rule ensure failed (%s): %s", strategy_id, e)
+        return None
+
+
 @router.post("/arena/batch_create")
 def arena_batch_create(request: Request, body: ArenaBatchModel):
     """对比批量创建: 同本金/同费率一次性开 N 个账户, 各绑一条自动跟单规则。
@@ -380,6 +481,9 @@ def arena_batch_create(request: Request, body: ArenaBatchModel):
     公平对比由构造保证 (同初始资金 + 同费用口径 + 同成交约束, 复用 paper 域
     的锁与校验)。先整体校验全部规则再落盘 — 任一来源非法即 400, 不留半创建
     状态; 账户 id 服务端生成 (arena_ + 随机后缀), 不接受调用方指定。
+
+    strategy 类来源额外联动创建策略监控规则 (事件源, 按策略去重), 否则
+    自动跟单永远收不到策略信号事件。
     """
     from app.strategy import paper_auto
 
@@ -422,6 +526,8 @@ def arena_batch_create(request: Request, body: ArenaBatchModel):
                 queue_limit_orders=body.queue_limit_orders,
             )
             saved = paper_auto.create_auto_rule(data_dir, rule, account_id=account_id)
+            if rule.get("match_kind") == "strategy":
+                _ensure_strategy_monitor_rule(request, rule["match_id"], acc_name)
             created.append({"account": account_id, "name": acc_name, "rule_id": saved["id"]})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

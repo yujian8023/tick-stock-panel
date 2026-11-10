@@ -97,6 +97,7 @@ class RuleModel(BaseModel):
     notify_events: list[str] | None = None
     score_min: float | None = None
     score_max: float | None = None
+    first_run_trigger: bool | None = None  # 仅 strategy 型; 前端不传时继承旧值 (arena 跟单联动规则需保持 True)
     conditions: list[ConditionModel] = []
     logic: str = "and"        # and | or
     cooldown_seconds: int = 3600
@@ -278,7 +279,7 @@ def save_rule(req: RuleModel, request: Request):
     if rule.get("type") == "strategy":
         from app.strategy.engine import StrategyDataContext
 
-        strategy_engine = getattr(request.app.state, "strategy_engine", None)
+        strategy_engine = get_strategy_engine(request)
         if strategy_engine is None:
             raise HTTPException(status_code=503, detail="策略引擎未初始化")
         try:
@@ -300,6 +301,15 @@ def save_rule(req: RuleModel, request: Request):
         raise HTTPException(status_code=409, detail="该规则由「持仓提醒」页托管, 请在持仓提醒页修改")
     if existing and existing.get("created_at"):
         rule["created_at"] = existing["created_at"]
+    # strategy 型规则: 前端保存不携带 first_run_trigger 时继承旧值。
+    # arena 跟单联动规则创建时置 True, 若被默认 False 覆盖将导致首日不触发。
+    if (
+        existing
+        and rule.get("type") == "strategy"
+        and rule.get("first_run_trigger") is None
+        and existing.get("first_run_trigger") is not None
+    ):
+        rule["first_run_trigger"] = existing["first_run_trigger"]
     try:
         monitor_rules.validate(rule)
     except ValueError as e:
@@ -368,6 +378,7 @@ def delete_rule(rule_id: str, request: Request):
 # ── 演示数据生成 (仅 Dev 页用) ─────────────────────────
 
 import time as _time
+from app.services.strategy_engines import get_strategy_engine
 
 
 def _demo_rule(rule_id: str, name: str, rtype: str, scope: str, symbols: list[str],

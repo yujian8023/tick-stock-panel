@@ -237,8 +237,14 @@ async function opInstruments(sdk, job) {
       ext: {
         total_shares: q.totalShares ?? null,
         float_shares: q.circulatingShares ?? null,
-        limit_up: q.limitUp ?? null,
-        limit_down: q.limitDown ?? null,
+        // 注意: stock-sdk batch.cn 的 limitUp/limitDown 字段是「昨收/参考价」而非当日
+        // 涨停/跌停价。直接写入维表会让 pipeline 以「权威价=昨收」判定涨停,
+        // raw_close >= 昨收-0.005 恒成立 → 红盘股全被判涨停(连板梯队虚增, 11-03 实测
+        // up:118 只、大量涨幅 0.1%~4.6% 的股票标 limit_up)。
+        // 置 null → pipeline 回退理论价(板块 pct: 主板 10% / 创业·科创 20% / ST 5% /
+        // 北交 30%, 整数算术取整), 涨停判定恢复正确。
+        limit_up: null,
+        limit_down: null,
       },
     })
   }

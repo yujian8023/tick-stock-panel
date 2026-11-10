@@ -13,6 +13,7 @@
   - id 正则与 custom_signals 一致,保证可纳入同一索引体系
 """
 from __future__ import annotations
+from app.services import tenant
 
 import json
 import logging
@@ -66,7 +67,7 @@ _SIGNAL_PREFIXES = ("signal_", "csg_")
 
 # ── 持久化 (镜像 custom_signals.py) ─────────────────────
 def _dir(data_dir: Path) -> Path:
-    d = data_dir / "user_data" / "monitor_rules"
+    d = tenant.priv_base() / "monitor_rules"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -354,6 +355,10 @@ def normalize(rule: dict) -> dict:
     if r.get("type") == "strategy":
         r.setdefault("score_min", None)
         r.setdefault("score_max", None)
+        # 首次评估即触发开关 (默认 False = 首次只建基线防全量误报)。
+        # 模拟盘 arena 自动跟单联动创建的规则置 True, 保证创建后首个交易
+        # 日策略有信号就驱动跟单 (开箱即用)。
+        r.setdefault("first_run_trigger", False)
         if r.get("notify_events") is None:
             # 兼容统一监控上线后的旧规则: 当时实际行为是同时通知进入和移出。
             r["notify_events"] = ["pool_entry", "pool_exit"]

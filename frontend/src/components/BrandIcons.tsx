@@ -203,3 +203,14 @@ export const IconData = make(
     <rect x="4.5" y="15.5" width="15" height="5" />
   </>,
 )
+
+/** 市场指标 — 高低柱 + 基准线 (指标库 / 分类读数) */
+export const IconMarketMetrics = make(
+  <>
+    <path d="M3 20.5H21" />
+    <path d="M6.5 20.5V12.5" />
+    <path d="M12 20.5V6.5" />
+    <path d="M17.5 20.5V15" />
+    <path d="M3.5 9.5H9" />
+  </>,
+)

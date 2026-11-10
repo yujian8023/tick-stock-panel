@@ -347,6 +347,9 @@ function AlertsList({ alertsQuery, confirmClear, setConfirmClear, total, enterTs
   const navigate = useNavigate()
   const [confirmTs, setConfirmTs] = useState<number | null>(null)
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const [confirmBatch, setConfirmBatch] = useState(false)
+  const [confirmRule, setConfirmRule] = useState<string | null>(null)
   const [previewEv, setPreviewEv] = useState<AlertEvent | null>(null)
   const [memberPreview, setMemberPreview] = useState<{ symbol: string; name?: string } | null>(null)
   const [previewNavList, setPreviewNavList] = useState<NavItem[]>([])
@@ -359,8 +362,24 @@ function AlertsList({ alertsQuery, confirmClear, setConfirmClear, total, enterTs
   })
   const delMut = useMutation({
     mutationFn: (ts: number) => api.alertDelete(ts),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['alerts'] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['alerts'] }); setSelected(new Set()); setConfirmBatch(false) },
   })
+  const batchDelMut = useMutation({
+    mutationFn: (tsList: number[]) => api.alertsBatchDelete({ ts_list: tsList }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['alerts'] }); setSelected(new Set()); setConfirmBatch(false); resetBadge() },
+  })
+  const ruleDelMut = useMutation({
+    mutationFn: (ruleId: string) => api.alertsBatchDelete({ rule_id: ruleId }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['alerts'] }); setConfirmRule(null); resetBadge() },
+  })
+
+  const toggleSelect = (ts: number) => {
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (next.has(ts)) next.delete(ts); else next.add(ts)
+      return next
+    })
+  }
 
   // 点击删除: 第一次进入确认态, 第二次真删, 3 秒后自动复位
   const handleClickDelete = (ts: number) => {
@@ -397,6 +416,36 @@ function AlertsList({ alertsQuery, confirmClear, setConfirmClear, total, enterTs
 
   return (
     <div className="space-y-3">
+      {/* 批量操作栏 (多选时出现) */}
+      {selected.size > 0 && (
+        <div className="flex items-center justify-between rounded-card border border-accent/30 bg-accent/5 px-3 py-2">
+          <span className="text-[11px] text-accent">已选 {selected.size} 条触发记录</span>
+          <div className="flex items-center gap-1.5">
+            {confirmBatch ? (
+              <button
+                onClick={() => batchDelMut.mutate([...selected])}
+                disabled={batchDelMut.isPending}
+                className="inline-flex h-7 items-center gap-1 rounded-btn bg-danger px-2.5 text-[11px] font-medium text-white animate-pulse cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="h-3 w-3" />确认删除 {selected.size} 条
+              </button>
+            ) : (
+              <button
+                onClick={() => setConfirmBatch(true)}
+                className="inline-flex h-7 items-center gap-1 rounded-btn border border-danger/40 bg-danger/10 px-2.5 text-[11px] font-medium text-danger cursor-pointer hover:bg-danger/20"
+              >
+                <Trash2 className="h-3 w-3" />删除
+              </button>
+            )}
+            <button
+              onClick={() => { setSelected(new Set()); setConfirmBatch(false) }}
+              className="inline-flex h-7 items-center rounded-btn border border-border px-2.5 text-[11px] text-muted cursor-pointer hover:text-foreground"
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      )}
       {alertsQuery.isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -438,6 +487,14 @@ function AlertsList({ alertsQuery, confirmClear, setConfirmClear, total, enterTs
                 )}
               >
                 <div className={cn('absolute left-0 top-0 h-full w-0.5', sev.bar)} />
+                {/* 多选 checkbox */}
+                <input
+                  type="checkbox"
+                  checked={selected.has(ev.ts)}
+                  onChange={() => toggleSelect(ev.ts)}
+                  title="选择(可批量删除)"
+                  className="mt-1.5 h-3.5 w-3.5 shrink-0 cursor-pointer accent-accent"
+                />
                 <div className={cn('mt-px shrink-0', sev.iconCls)}>
                   <SevIcon className="h-4 w-4" />
                 </div>
@@ -654,6 +711,28 @@ function AlertsList({ alertsQuery, confirmClear, setConfirmClear, total, enterTs
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
+                  )}
+                  {/* 按规则清空该规则全部历史 */}
+                  {ev.rule_id && (
+                    confirmRule === ev.rule_id ? (
+                      <button
+                        onClick={() => ruleDelMut.mutate(ev.rule_id!)}
+                        disabled={ruleDelMut.isPending}
+                        title="再次点击确认清空该规则全部记录"
+                        className="inline-flex items-center gap-1 rounded-md bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium text-danger border border-danger/30 animate-pulse cursor-pointer"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" />确认清空
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmRule(ev.rule_id!)}
+                        disabled={ruleDelMut.isPending}
+                        title="删除该规则全部触发记录(不影响规则本身)"
+                        className="rounded p-1 text-muted/0 transition-colors group-hover:text-muted/40 hover:!text-amber-400 hover:bg-amber-400/10 cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )
                   )}
                 </div>
               </motion.div>

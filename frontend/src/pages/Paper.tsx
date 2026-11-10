@@ -12,9 +12,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as echarts from 'echarts'
-import { Banknote, ChevronDown, ChevronUp, CircleDollarSign, GitCompare, PieChart, Plus, RefreshCw, Settings, TrendingUp, Wallet, X } from 'lucide-react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { Banknote, ChevronDown, ChevronUp, CircleDollarSign, GitCompare, Loader2, PieChart, Plus, RefreshCw, Settings, TrendingUp, Trash2, Wallet, X } from 'lucide-react'
 import { api, type PaperCompareRow, type PaperFill, type PaperOrder } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
+import { useDialogBackdrop } from '@/lib/useDialogBackdrop'
 import { useQuoteStatus } from '@/lib/useSharedQueries'
 import { cn } from '@/lib/cn'
 import { fmtPct, priceColorClass } from '@/lib/format'
@@ -750,223 +752,129 @@ function CompareChart({ rows }: { rows: PaperCompareRow[] }) {
   return <div ref={elRef} className="h-56 w-full" />
 }
 
-function AutoRulesPanel({ acc }: { acc: string }) {
+/** 绑定回测实例 (V4): 模拟盘按某次回测的参数快照向前实盘模拟。
+ *  每日收盘后按快照重放信号 → 次日开盘成交; 绑定替代旧的"绑定策略实时跟单"模式。 */
+function BoundRunPanel({ acc, onChanged }: { acc: string; onChanged?: () => void }) {
   const qc = useQueryClient()
-  const rulesQ = useQuery({ queryKey: QK.paperAutoRules(acc), queryFn: () => api.paperAutoRules(acc) })
-  const rules = rulesQ.data?.rules ?? []
-  const [creating, setCreating] = useState(false)
+  const boundQ = useQuery({ queryKey: QK.paperBoundRun(acc), queryFn: () => api.paperBoundRun(acc) })
+  const bound = boundQ.data?.bound ?? null
+  const runsQ = useQuery({ queryKey: QK.paperBacktestRuns, queryFn: api.paperBacktestRuns, enabled: false })
+  const [picking, setPicking] = useState(false)
+  const [runId, setRunId] = useState('')
+  const [frequency, setFrequency] = useState('daily')
+  const [msg, setMsg] = useState<string | null>(null)
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: QK.paperAutoRules(acc) })
-
-  const toggleM = useMutation({
-    mutationFn: (args: { id: string; enabled: boolean }) => api.paperAutoRuleSetEnabled(args.id, args.enabled, acc),
-    onSuccess: invalidate,
-  })
-  const deleteM = useMutation({
-    mutationFn: (id: string) => api.paperAutoRuleDelete(id, acc),
-    onSuccess: invalidate,
-  })
-
-  if (creating) {
-    return <AutoRuleForm acc={acc} onDone={() => { setCreating(false); invalidate() }} onCancel={() => setCreating(false)} />
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: QK.paperBoundRun(acc) })
+    qc.invalidateQueries({ queryKey: QK.paperCompare })
+    onChanged?.()
   }
+  const bindM = useMutation({
+    mutationFn: () => api.paperBoundRunSet({ run_id: runId, frequency }, acc),
+    onSuccess: () => { setPicking(false); setRunId(''); setMsg(null); invalidate() },
+    onError: e => setMsg(String((e as Error).message || e)),
+  })
+  const unbindM = useMutation({
+    mutationFn: () => api.paperBoundRunUnset(acc),
+    onSuccess: invalidate,
+    onError: e => setMsg(String((e as Error).message || e)),
+  })
+
+  const FREQ: Record<string, string> = { daily: '日频', weekly: '周频', monthly: '月频' }
+
   return (
     <div className="rounded-card border border-border bg-surface p-4">
       <div className="flex items-center justify-between">
-        <div className="text-sm font-medium">自动跟单规则</div>
-        <button onClick={() => setCreating(true)} className="flex items-center gap-1 rounded-btn bg-accent/10 px-2.5 py-1 text-xs text-accent transition-colors hover:bg-accent/20">
-          <Plus className="h-3 w-3" /> 新建规则
-        </button>
+        <div className="text-sm font-medium">绑定回测</div>
+        {!picking && (
+          <button
+            onClick={() => { void runsQ.refetch(); setPicking(true) }}
+            className="flex items-center gap-1 rounded-btn bg-accent/10 px-2.5 py-1 text-xs text-accent transition-colors hover:bg-accent/20"
+          >
+            <Plus className="h-3 w-3" /> 绑定回测
+          </button>
+        )}
       </div>
       <div className="mt-1 text-[11px] leading-relaxed text-muted">
-        监控规则/策略触发时自动按规则下单 (默认次日开盘成交), 同标的 {`冷却 N 天`}内不重复触发
+        锁定某次回测的策略 + 参数快照 + 调仓频率, 每日收盘后重放信号、次日开盘成交, 模拟向前实盘验证。
       </div>
-      {rules.length === 0 ? (
-        <div className="py-8 text-center text-xs text-muted">暂无规则 — 新建一条, 让策略信号自动进入模拟盘</div>
-      ) : (
+      {bound ? (
         <div className="mt-2 space-y-1">
-          {rules.map(r => (
-            <div key={r.id} className="flex items-center gap-2 rounded-btn px-2 py-1.5 text-xs transition-colors hover:bg-elevated/40">
-              <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', r.enabled ? 'bg-bear' : 'bg-muted')} />
-              <span className="w-28 shrink-0 truncate font-medium">{r.name}</span>
-              <span className="w-20 shrink-0 text-muted">{r.match_kind === 'strategy' ? '跟策略' : '跟规则'}</span>
-              <span className="w-32 shrink-0 truncate font-mono text-[11px] text-muted" title={r.match_id}>{r.match_id}</span>
-              <span className={cn('w-8 shrink-0 font-medium', r.side === 'buy' ? 'text-bull' : 'text-bear')}>{r.side === 'buy' ? '买' : '卖'}</span>
-              <span className="w-24 shrink-0 font-mono text-[11px] text-muted">
-                {r.size_mode === 'fixed_amount' ? fmtMoney(r.size_value, 0) : `${r.size_value}% 权益`}
-              </span>
-              <span className="w-16 shrink-0 text-[11px] text-muted">{ORDER_TYPE_LABEL[r.order_type]} · 冷却{r.cooldown_days}天</span>
-              <button
-                onClick={() => toggleM.mutate({ id: r.id, enabled: !r.enabled })}
-                className={cn('ml-auto shrink-0 rounded-btn px-2 py-0.5 text-[10px] transition-colors',
-                  r.enabled ? 'bg-bear/10 text-bear hover:bg-bear/20' : 'bg-elevated text-muted hover:text-secondary')}
-              >
-                {r.enabled ? '停用' : '启用'}
-              </button>
-              <button onClick={() => deleteM.mutate(r.id)} className="shrink-0 rounded p-0.5 text-muted hover:text-danger" title="删除规则">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
+          <div className="flex items-center gap-2 rounded-btn px-2 py-1.5 text-xs">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+            <span className="w-32 shrink-0 truncate font-medium">{bound.strategy_name ?? bound.strategy_id}</span>
+            <span className="w-14 shrink-0 text-muted">{FREQ[bound.frequency] ?? bound.frequency}</span>
+            <span className="truncate font-mono text-[11px] text-muted" title={bound.run_id}>{bound.run_id}</span>
+            <span className="ml-auto shrink-0 text-[10px] text-muted">绑定 {bound.bound_at ? bound.bound_at.slice(0, 10) : '—'}</span>
+            <button onClick={() => unbindM.mutate()} className="shrink-0 rounded p-0.5 text-muted hover:text-danger" title="解除绑定">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="px-2 text-[10px] text-muted">上次调仓: {bound.last_rebalance_date ?? '尚未调仓'} · 调仓日收盘后自动触发</div>
+        </div>
+      ) : (
+        <div className="py-6 text-center text-xs text-muted">
+          {picking
+            ? '从回测结果列表选择要绑定的实例…'
+            : '未绑定回测 — 到「策略回测」跑完一次回测后, 点结果页「绑定到模拟盘」'}
         </div>
       )}
-    </div>
-  )
-}
 
-function AutoRuleForm({ acc, onDone, onCancel }: { acc: string; onDone: () => void; onCancel: () => void }) {
-  const [name, setName] = useState('')
-  const [matchKind, setMatchKind] = useState<'strategy' | 'rule'>('strategy')
-  const [matchId, setMatchId] = useState('')
-  const [side, setSide] = useState<'buy' | 'sell'>('buy')
-  const [sizeMode, setSizeMode] = useState<'fixed_amount' | 'pct_equity'>('fixed_amount')
-  const [sizeValue, setSizeValue] = useState('10000')
-  const [orderType, setOrderType] = useState<'market' | 'next_open' | 'close'>('next_open')
-  const [cooldown, setCooldown] = useState('5')
-  const [msg, setMsg] = useState<string | null>(null)
-
-  const m = useMutation({
-    mutationFn: () =>
-      api.paperAutoRuleCreate({
-        name: name.trim(),
-        match_kind: matchKind,
-        match_id: matchId.trim(),
-        side,
-        size_mode: sizeMode,
-        size_value: Number(sizeValue),
-        order_type: orderType,
-        cooldown_days: Number(cooldown),
-        enabled: true,
-      }, acc),
-    onSuccess: onDone,
-    onError: e => setMsg(String((e as Error).message)),
-  })
-
-  const valid = name.trim() && matchId.trim() && Number(sizeValue) > 0
-
-  // ID 联想: 跟策略 → 策略引擎列表; 跟监控规则 → 监控规则列表。本地按中文名/ID 过滤。
-  const strategiesQ = useQuery({
-    queryKey: QK.screenerStrategies('any', 'all'),
-    queryFn: () => api.screenerStrategies(undefined, 'all'),
-    staleTime: 60_000,
-  })
-  const rulesQ = useQuery({
-    queryKey: QK.monitorRules,
-    queryFn: api.monitorRulesList,
-    staleTime: 30_000,
-  })
-  const idQuery = matchId.trim().toLowerCase()
-  const idOptions: SuggestOption[] = (() => {
-    if (matchKind === 'strategy') {
-      return (strategiesQ.data?.presets ?? [])
-        .filter(s => !idQuery || s.name.toLowerCase().includes(idQuery) || s.id.toLowerCase().includes(idQuery))
-        .slice(0, 8)
-        .map(s => ({
-          value: s.id,
-          label: s.name || s.id,
-          hint: <span className="shrink-0 font-mono text-[10px] text-muted">{s.id}</span>,
-        }))
-    }
-    return (rulesQ.data?.rules ?? [])
-      .filter(r => !idQuery || r.name.toLowerCase().includes(idQuery) || r.id.toLowerCase().includes(idQuery))
-      .slice(0, 8)
-      .map(r => ({
-        value: r.id,
-        label: r.name || r.id,
-        hint: <span className={cn('shrink-0 font-mono text-[10px]', r.enabled ? 'text-muted' : 'text-warning/70')}>{r.id}</span>,
-      }))
-  })()
-
-  return (
-    <div className="rounded-card border border-border bg-surface p-4">
-      <div className="text-sm font-medium">新建自动跟单规则</div>
-      <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div>
-          <label className="text-[11px] text-muted">规则名称</label>
-          <input value={name} onChange={e => setName(e.target.value)} placeholder="如: 跟单前高突破"
-            className="mt-1 w-full rounded-btn border border-border bg-base px-3 py-1.5 text-sm outline-none focus:border-accent/50" />
-        </div>
-        <div>
-          <label className="text-[11px] text-muted">跟什么</label>
-          <div className="mt-1 flex gap-1.5">
-            {(['strategy', 'rule'] as const).map(k => (
-              <button key={k} onClick={() => { setMatchKind(k); setMatchId('') }}
-                className={cn('flex-1 rounded-btn border py-1 text-[11px] transition-colors',
-                  matchKind === k ? 'border-accent/40 bg-accent/10 text-accent' : 'border-border text-muted hover:text-secondary')}>
-                {k === 'strategy' ? '跟策略' : '跟监控规则'}
+      {picking && (
+        <div className="mt-2 space-y-2 border-t border-border pt-3">
+          {runsQ.isLoading ? (
+            <div className="flex items-center gap-2 py-1 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" /> 加载回测记录…</div>
+          ) : (runsQ.data?.runs?.length ?? 0) === 0 ? (
+            <div className="py-3 text-center text-xs text-muted">暂无回测记录 — 先去「策略回测」跑一次</div>
+          ) : (
+            <select
+              value={runId}
+              onChange={e => setRunId(e.target.value)}
+              className="w-full h-9 rounded-btn border border-border bg-surface px-2.5 text-xs text-foreground outline-none focus:border-accent/50"
+            >
+              <option value="">选择回测实例…</option>
+              {(runsQ.data?.runs ?? []).map(r => (
+                <option key={r.run_id} value={r.run_id}>
+                  {r.strategy_name ?? r.strategy_id ?? r.run_id} · {r.created_at?.slice(0, 10)} · {FREQ[r.frequency ?? 'daily'] ?? '日频'}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="grid grid-cols-3 gap-2">
+            {(['daily', 'weekly', 'monthly'] as const).map(f => (
+              <button
+                key={f}
+                onClick={() => setFrequency(f)}
+                className={`rounded-btn border px-2 py-1.5 text-[11px] transition-colors ${
+                  frequency === f ? 'border-accent/60 bg-accent/10 text-foreground' : 'border-border bg-surface/60 text-secondary hover:border-accent/30'
+                }`}
+              >
+                {FREQ[f]}
               </button>
             ))}
           </div>
-        </div>
-        <div className="md:col-span-2">
-          <label className="text-[11px] text-muted">{matchKind === 'strategy' ? '策略 (输入中文名 / ID 联想, 留空聚焦看全部)' : '监控规则 (输入名称 / ID 联想)'}</label>
-          <SuggestInput
-            value={matchId}
-            onChange={setMatchId}
-            options={idOptions}
-            onSelect={opt => setMatchId(opt.value)}
-            loading={matchKind === 'strategy' ? strategiesQ.isPending : rulesQ.isPending}
-            placeholder={matchKind === 'strategy' ? '如: 前高突破 / sg_...' : '如: 高位放量 / mrule_...'}
-            className="mt-1 w-full rounded-btn border border-border bg-base px-3 py-1.5 font-mono text-sm outline-none focus:border-accent/50"
-          />
-        </div>
-        <div>
-          <label className="text-[11px] text-muted">方向</label>
-          <div className="mt-1 flex gap-1.5">
-            {(['buy', 'sell'] as const).map(sd => (
-              <button key={sd} onClick={() => setSide(sd)}
-                className={cn('flex-1 rounded-btn border py-1 text-[11px] font-medium transition-colors',
-                  side === sd ? (sd === 'buy' ? 'border-bull/50 bg-bull/10 text-bull' : 'border-bear/50 bg-bear/10 text-bear') : 'border-border text-muted')}>
-                {sd === 'buy' ? '买入' : '卖出'}
-              </button>
-            ))}
+          <div className="flex gap-2">
+            <button
+              onClick={() => { setPicking(false); setRunId(''); setMsg(null) }}
+              className="flex-1 rounded-btn border border-border px-3 py-1.5 text-xs text-secondary hover:text-foreground transition-colors"
+            >
+              取消
+            </button>
+            <button
+              onClick={() => bindM.mutate()}
+              disabled={!runId || bindM.isPending}
+              className="flex-1 rounded-btn bg-accent py-1.5 text-xs font-medium text-white disabled:opacity-40"
+            >
+              {bindM.isPending ? '绑定中…' : '确认绑定'}
+            </button>
           </div>
         </div>
-        <div>
-          <label className="text-[11px] text-muted">仓位</label>
-          <div className="mt-1 flex gap-1.5">
-            <button onClick={() => setSizeMode('fixed_amount')}
-              className={cn('flex-1 rounded-btn border py-1 text-[11px] transition-colors', sizeMode === 'fixed_amount' ? 'border-accent/40 bg-accent/10 text-accent' : 'border-border text-muted')}>固定金额</button>
-            <button onClick={() => setSizeMode('pct_equity')}
-              className={cn('flex-1 rounded-btn border py-1 text-[11px] transition-colors', sizeMode === 'pct_equity' ? 'border-accent/40 bg-accent/10 text-accent' : 'border-border text-muted')}>权益 %</button>
-          </div>
-        </div>
-        <div>
-          <label className="text-[11px] text-muted">{sizeMode === 'fixed_amount' ? '每笔金额 (元)' : '每笔占权益 %'}</label>
-          <input type="number" value={sizeValue} onChange={e => setSizeValue(e.target.value)}
-            className="mt-1 w-full rounded-btn border border-border bg-base px-3 py-1.5 font-mono text-sm outline-none focus:border-accent/50" />
-        </div>
-        <div>
-          <label className="text-[11px] text-muted">订单类型</label>
-          <div className="mt-1 flex gap-1.5">
-            {(['next_open', 'close', 'market'] as const).map(t => (
-              <button key={t} onClick={() => setOrderType(t)}
-                className={cn('flex-1 rounded-btn border py-1 text-[11px] transition-colors',
-                  orderType === t ? 'border-accent/40 bg-accent/10 text-accent' : 'border-border text-muted hover:text-secondary')}>
-                {ORDER_TYPE_LABEL[t]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <label className="text-[11px] text-muted">冷却天数 (同标的)</label>
-          <input type="number" value={cooldown} onChange={e => setCooldown(e.target.value)}
-            className="mt-1 w-full rounded-btn border border-border bg-base px-3 py-1.5 font-mono text-sm outline-none focus:border-accent/50" />
-        </div>
-      </div>
-      <div className="mt-3 flex gap-2">
-        <button onClick={() => valid && m.mutate()} disabled={!valid || m.isPending}
-          className="flex-1 rounded-btn bg-accent py-2 text-sm font-medium text-white transition-opacity disabled:opacity-40">
-          {m.isPending ? '创建中…' : '创建规则'}
-        </button>
-        <button onClick={onCancel} className="rounded-btn border border-border px-4 py-2 text-sm text-secondary transition-colors hover:text-foreground">取消</button>
-      </div>
+      )}
       {msg && <div className="mt-2 rounded-btn bg-danger/10 px-2 py-1.5 text-[11px] text-danger">{msg}</div>}
     </div>
   )
 }
 
-// ================================================================
 // 多账户对比 (V3): 模拟盘默认主视图 — 对比优先, 收益降序。
 // ================================================================
 
@@ -1231,18 +1139,6 @@ function CompareView({ onCreateSingle }: { onCreateSingle: () => void }) {
                               <div className="flex items-center gap-1.5">
                                 <span className="max-w-44 truncate text-xs font-medium">{r.name}</span>
                                 {r.status === 'frozen' && <span className="rounded-full bg-warning/15 px-1.5 py-px text-[9px] leading-4 text-warning">冻结</span>}
-                                {(r.auto_rules ?? []).slice(0, 2).map((ar, j) => (
-                                  <span
-                                    key={`${ar.match_id}-${j}`}
-                                    className={cn('max-w-32 truncate rounded-full px-1.5 py-px text-[9px] leading-4', ar.enabled ? 'bg-accent/10 text-accent' : 'bg-elevated text-muted')}
-                                    title={`${ar.name} · ${ar.match_kind === 'strategy' ? '跟策略' : '跟规则'} ${ar.match_id}${ar.side === 'sell' ? ' · 卖出方向' : ''}`}
-                                  >
-                                    {ar.name}{ar.side === 'sell' ? '·卖' : ''}
-                                  </span>
-                                ))}
-                                {(r.auto_rules?.length ?? 0) > 2 && (
-                                  <span className="shrink-0 text-[9px] text-muted" title={r.auto_rules!.slice(2).map(a => a.name).join(' / ')}>+{r.auto_rules!.length - 2}</span>
-                                )}
                               </div>
                               <div className="font-mono text-[10px] text-muted">{r.account}</div>
                             </td>
@@ -1270,7 +1166,7 @@ function CompareView({ onCreateSingle }: { onCreateSingle: () => void }) {
                           {open && (
                             <tr className="border-t border-border/50 bg-base/40">
                               <td colSpan={12} className="px-4 py-4">
-                                <AccountPanel acc={r.account} name={r.name} />
+                                <AccountPanel acc={r.account} name={r.name} onDeleted={() => setExpanded(null)} />
                               </td>
                             </tr>
                           )}
@@ -1606,10 +1502,11 @@ function SetupView({ draftId, setDraftId, onBack }: {
 
 /** 账户操作面板 (原单账户视图主体): 在对比榜单行展开内渲染, 免跳转。
  *  含总览卡/净值曲线/持仓/订单与成交/下单/跟单规则/费用设置/冻结。 */
-function AccountPanel({ acc, name }: { acc: string; name?: string }) {
+function AccountPanel({ acc, name, onDeleted }: { acc: string; name?: string; onDeleted?: () => void }) {
   const qc = useQueryClient()
   const [tab, setTab] = useState<'orders' | 'trades'>('orders')
   const [feeOpen, setFeeOpen] = useState(false)
+  const [delOpen, setDelOpen] = useState(false)
 
   const overviewQ = useQuery({ queryKey: QK.paperOverview(acc), queryFn: () => api.paperOverview(acc) })
   const ordersQ = useQuery({ queryKey: QK.paperOrders(acc), queryFn: () => api.paperOrders(undefined, acc) })
@@ -1711,6 +1608,13 @@ function AccountPanel({ acc, name }: { acc: string; name?: string }) {
           className="rounded-btn border border-border px-2 py-0.5 text-[11px] text-muted transition-colors hover:border-warning/40 hover:text-warning"
         >
           {ov.status === 'frozen' ? '解冻账户' : '冻结账户'}
+        </button>
+        <button
+          onClick={() => setDelOpen(true)}
+          className="rounded-btn border border-border px-2 py-0.5 text-[11px] text-muted transition-colors hover:border-danger/40 hover:text-danger"
+          title="删除账户（连同订单/成交/净值/绑定回测/跟单规则）"
+        >
+          删除账户
         </button>
       </div>
       <div>
@@ -1866,10 +1770,10 @@ function AccountPanel({ acc, name }: { acc: string; name?: string }) {
             </div>
           </div>
 
-          {/* 右列: 下单 + 自动跟单 + 策略对比 */}
+          {/* 右列: 下单 + 绑定回测 + 策略对比 */}
           <div className="space-y-4">
             <OrderForm acc={acc} onDone={invalidateAll} />
-            <AutoRulesPanel acc={acc} />
+            <BoundRunPanel acc={acc} onChanged={invalidateAll} />
             <CandidateCompareCard paper={{
               total_return_pct: nav.length >= 2 && nav[0].nav > 0 ? (nav[nav.length - 1].nav / nav[0].nav - 1) * 100 : null,
               annual_pct: nav.length >= 2 && nav[0].nav > 0
@@ -1918,6 +1822,100 @@ function AccountPanel({ acc, name }: { acc: string; name?: string }) {
           onClose={() => setFeeOpen(false)}
         />
       )}
+      {delOpen && (
+        <DeleteAccountDialog
+          accId={acc}
+          name={name}
+          onClose={() => setDelOpen(false)}
+          onDeleted={() => { onDeleted?.(); invalidateAll() }}
+        />
+      )}
     </div>
+  )
+}
+
+/** 删除模拟盘账户确认弹窗: 需输入账户 ID 二次确认, 防止误删。 */
+function DeleteAccountDialog({ accId, name, onClose, onDeleted }: {
+  accId: string
+  name?: string
+  onClose: () => void
+  onDeleted: () => void
+}) {
+  const qc = useQueryClient()
+  const backdrop = useDialogBackdrop(onClose)
+  const [typed, setTyped] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const ok = typed.trim() === accId
+  const m = useMutation({
+    mutationFn: () => api.paperAccountDelete(accId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: QK.paperAccounts })
+      qc.invalidateQueries({ queryKey: QK.paperCompare })
+      onDeleted()
+      onClose()
+    },
+    onError: e => setErr(String((e as Error).message || e)),
+  })
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-50 flex items-center justify-center">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          {...backdrop}
+        />
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95, y: 12 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.97, y: 8 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          className="relative w-[420px] rounded-card border border-border bg-base shadow-2xl overflow-hidden"
+        >
+          <div className="flex items-center justify-between px-5 py-3 border-b border-border">
+            <div className="flex items-center gap-2">
+              <Trash2 className="h-4 w-4 text-danger" />
+              <span className="text-sm font-medium text-foreground">删除模拟盘账户</span>
+            </div>
+            <button onClick={onClose} className="p-1 rounded text-secondary hover:text-foreground transition-colors">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="px-5 py-4 space-y-3">
+            <div className="rounded-btn border border-danger/30 bg-danger/8 px-3 py-2 text-[11px] leading-relaxed text-secondary">
+              将永久删除账户 <span className="font-medium text-foreground">{name ?? accId}</span>（{accId}）的
+              全部订单、成交、净值记录、绑定回测与跟单规则，<span className="text-danger">不可恢复</span>。
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[11px] text-secondary font-medium">输入账户 ID 确认删除</label>
+              <input
+                value={typed}
+                onChange={e => { setTyped(e.target.value); setErr(null) }}
+                placeholder={accId}
+                className="w-full h-9 rounded-btn border border-border bg-surface px-2.5 font-mono text-xs text-foreground outline-none focus:border-danger/50"
+              />
+            </div>
+            {err && <div className="rounded-btn bg-danger/10 px-3 py-2 text-[11px] text-danger">{err}</div>}
+          </div>
+          <div className="px-5 py-3 border-t border-border flex items-center justify-end gap-2">
+            <button
+              onClick={onClose}
+              className="inline-flex h-8 items-center rounded-btn border border-border bg-surface px-3 text-xs text-secondary hover:text-foreground transition-colors"
+            >
+              取消
+            </button>
+            <button
+              onClick={() => m.mutate()}
+              disabled={!ok || m.isPending}
+              className="inline-flex h-8 items-center gap-1.5 rounded-btn bg-danger px-3 text-xs font-medium text-white hover:opacity-90 disabled:opacity-40 transition-opacity"
+            >
+              {m.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              {m.isPending ? '删除中…' : '确认删除'}
+            </button>
+          </div>
+        </motion.div>
+      </div>
+    </AnimatePresence>
   )
 }

@@ -9,8 +9,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 
+from app.api.admin_users import require_admin, require_login
 from app.enriched_generation import EnrichedPublication
 from app.indicators.pipeline import ENRICHED_COLUMNS
 
@@ -615,7 +616,7 @@ def status(request: Request) -> dict:
 
 
 @router.post("/clear")
-def clear_data(request: Request):
+def clear_data(request: Request, _: dict = Depends(require_admin)):
     """清除所有本地 Parquet 数据（保留 capabilities.json 和目录结构）。"""
     import shutil
 
@@ -859,8 +860,12 @@ def get_version(request: Request) -> dict:
 
 
 @router.post("/refresh-cache")
-def refresh_cache(request: Request) -> dict:
+def refresh_cache(request: Request, _: dict = Depends(require_login)) -> dict:
     """重建 Polars 内存缓存 (clear + refresh), 不清数据、不清 alerts。
+
+    全登录用户可触发 (看板「重载」对所有用户开放口径): 缓存重建是只读重载
+    (从磁盘 parquet 重建内存视图), 不修改任何数据, 多用户并发仅重建同一份
+    全局缓存, 无权限风险。
 
     用于跨天后缓存残留、或维表更新后手动刷新场景。
     与设置页「清理并刷新」的区别: 那个清前端 react-query, 这个重建后端 enriched 缓存。

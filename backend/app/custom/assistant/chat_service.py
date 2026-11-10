@@ -19,6 +19,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from app.custom.assistant import actions as assistant_actions
+from app.custom.assistant import roles as assistant_roles
 from app.custom.assistant import tools as assistant_tools
 from app.custom.assistant.prompt import build_system_prompt
 from app.custom.assistant.streaming import stream_openai_round
@@ -150,8 +151,13 @@ async def chat_stream(
     depth_service: Any = None,
     capabilities: Any = None,
     financial_scheduler: Any = None,
+    user: dict | None = None,
 ) -> AsyncIterator[str]:
-    """执行一轮对话, 逐行 yield NDJSON 事件(见模块 __init__ 的协议注释)。"""
+    """执行一轮对话, 逐行 yield NDJSON 事件(见模块 __init__ 的协议注释)。
+
+    user: 当前登录用户 dict(见 services/user_store); None 表示面板密码会话
+    (兼容原单用户模式, 不施加角色过滤)。
+    """
     if not ai_configured():
         yield _line(_error_event(
             "no_key",
@@ -183,7 +189,9 @@ async def chat_stream(
         {"role": "system", "content": build_system_prompt(context)},
         *truncated,
     ]
-    schemas = assistant_tools.build_tool_schemas()
+    schemas = assistant_roles.filter_tool_schemas(
+        assistant_tools.build_tool_schemas(), user,
+    )
     tool_ctx = assistant_tools.ToolContext.build(
         repo=repo,
         quote_service=quote_service,
@@ -198,6 +206,16 @@ async def chat_stream(
     sentinel: object = object()
 
     async def execute(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        # 角色二次校验: 普通用户不可执行系统设置/数据变动类工具(防模型幻觉/前端绕过)
+        allowed, deny_reason = assistant_roles.check_tool_allowed(name, user)
+        if not allowed:
+            result = {"ok": False, "error": deny_reason}
+            return result
+        # 配额消耗: 回测等重资源工具按角色限次(admin 不限)
+        quota_ok, quota_reason = assistant_roles.consume_tool_quota(name, user)
+        if not quota_ok:
+            return {"ok": False, "error": quota_reason}
+
         call_id = assistant_actions.new_call_id()
         await queue.put({
             "type": "tool_call",

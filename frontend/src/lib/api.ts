@@ -652,6 +652,76 @@ export interface RegimeCoverage {
   latest_date: string | null
 }
 
+// ── 市场指标库（分类卡墙 + 展开详情）──
+export type MetricSignalLevel = 'hot' | 'warm' | 'neutral' | 'cool' | 'cold'
+
+export interface MarketMetricItem {
+  key: string
+  name: string
+  desc: string
+  unit: string
+  digits: number
+  heat: number
+  value: number
+  pct_roll: number | null
+  pct_all: number | null
+  heat_pct: number | null
+  signal: string
+  signal_level: MetricSignalLevel
+  p10: number | null
+  p50: number | null
+  p90: number | null
+  samples: number
+  spark: number[]
+  since: string
+}
+
+export interface MarketMetricCategory {
+  key: string
+  name: string
+  desc: string
+  metrics: MarketMetricItem[]
+}
+
+export interface MarketMetricsReadout {
+  heat: number
+  cold: number
+  level: MetricSignalLevel
+  signal: string
+  dominant: 'hot' | 'cold' | 'neutral'
+  count: number
+}
+
+export interface MarketMetricsOverview {
+  as_of: string | null
+  categories: MarketMetricCategory[]
+  readout: MarketMetricsReadout | null
+  coverage: { rows: number; start: string; end: string } | null
+}
+
+export interface MarketMetricSeriesStats {
+  value: number
+  pct_roll: number | null
+  pct_all: number | null
+  p10: number | null
+  p50: number | null
+  p90: number | null
+  signal: string
+  signal_level: MetricSignalLevel
+  heat: number
+}
+
+export interface MarketMetricSeries {
+  metric: string
+  found: boolean
+  name?: string
+  unit?: string
+  desc?: string
+  digits?: number
+  rows: { date: string; value: number }[]
+  stats: MarketMetricSeriesStats | null
+}
+
 // ── 市场阶段(情绪周期) 与 主线 ──
 export type MarketPhase = 'ice' | 'ignite' | 'rally' | 'climax' | 'ebb' | 'repair'
 
@@ -3070,6 +3140,16 @@ export const api = {
   regimeLatest: () => request<{ row: RegimeRow | null }>('/api/regime/latest'),
   regimeStates: (days = 60) => request<RegimeStates>(`/api/regime/states?days=${days}`),
   regimeCoverage: () => request<RegimeCoverage>('/api/regime/coverage'),
+
+  // 市场指标库
+  marketMetricsCatalog: () => request<{ categories: MarketMetricCategory[] }>('/api/market-metrics/catalog'),
+  marketMetricsOverview: () => request<MarketMetricsOverview>('/api/market-metrics/overview'),
+  marketMetricsSeries: (metric: string, start?: string, end?: string) => {
+    const params = new URLSearchParams({ metric })
+    if (start) params.set('start', start)
+    if (end) params.set('end', end)
+    return request<MarketMetricSeries>(`/api/market-metrics/series?${params.toString()}`)
+  },
   regimeRecompute: (start?: string, end?: string) => {
     const params = new URLSearchParams()
     if (start) params.set('start', start)

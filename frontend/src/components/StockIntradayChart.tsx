@@ -62,6 +62,14 @@ export function StockIntradayChart({
   // 指数分钟K无本地存储且不支持落库获取 (后端 sync_minute_single 显式拒绝), 不显示获取按钮
   const isIndex = minute.data?.asset_type === 'index'
 
+  // 做T分时信号 (A档): 有分钟数据才拉取; 盘中跟随分时刷新节奏
+  const tSignals = useQuery({
+    queryKey: ['t-signals', symbol, date],
+    queryFn: () => api.intradayTSignals(symbol, date ?? undefined),
+    enabled: !!symbol && !!date && minuteRows.length > 0,
+    refetchInterval: minuteRefetchInterval(refetchIntervalMs),
+  })
+
   useEffect(() => {
     setMinuteDismissed(false)
     onPriceHover?.(null)
@@ -136,6 +144,8 @@ export function StockIntradayChart({
           onPriceDoubleClick={onPriceDoubleClick}
           currentPrice={currentPrice}
           priceLines={priceLines}
+          tSignals={tSignals.data?.signals ?? []}
+          tCoefficients={tSignals.data?.coefficients}
         />
       )}
     </div>
