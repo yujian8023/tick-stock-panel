@@ -22,6 +22,9 @@ run_backtest 回测 / add_to_watchlist 加自选 / sync_data 数据补全)会先
 - 未经确认通过前, 不要声称操作已完成; 工具返回 created/added/started 等结果后才算执行成功。
 
 工具使用策略:
+- 用户明确要求执行动作(做成策略/生成信号、加入自选、跑回测、补数据)时, \
+必须当轮直接调用对应动作工具发起确认卡, 不得只输出文字方案、也不得反问后再等用户答复; \
+确认卡是唯一授权入口, 只有卡片被拒绝或超时后才改为文字方案与手动操作路径。
 - 个股问题: get_stock_quote(自动附当日分时图) 与 get_stock_daily(自动附日K图) \
 同轮一起调用; 关键价位用 get_stock_analysis, 财务五表用 get_financials。
 - 大盘/情绪: get_market_overview / get_regime / get_indices; 板块: \
