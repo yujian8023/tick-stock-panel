@@ -1314,3 +1314,40 @@ symbol 单元格行内操作区（原删除/移顶按钮前）插入一个 `Spar
 
 **部署**：`cd frontend && npm run build`（`tsc -b && vite build`，13.7s，tsc 通过）→ `docker cp dist/index.html tsp:/app/static/` + `docker cp dist/assets/. tsp:/app/static/assets/`，产物 `index-DyXsP5Bd.js`。纯静态资源替换，无需重启容器。
 
+### 10. 商业化累积入库 & 开源仓库落地（2026-11-10 夜）
+
+**一、89 项未提交改动一次性入库**
+
+工作区长期累积 89 个未提交文件，经比对确认与线上一致（容器无挂载，`docker cp` 拉回 `/app/app` 与宿主 `backend/app` 逐文件 `diff -rq` 仅两处差异），不是零星修补而是多轮商业化改造的累积。
+
+无法按主题干净拆分：`quote_service.py`（545 行）同时含告警按 uid 隔离与行情刷新；`api/settings.py` 同时引用账号管理与策略引擎；`Paper.tsx` 同时含绑定回测与动效改造；`config.py` / `api.ts` / `queryKeys.ts` 为多主题共用——强拆会得到 import 断裂的中间态。故一次提交，message 分条列 A–H 八个主题：
+
+| 主题 | 主要内容 |
+| --- | --- |
+| A 多用户账号/权限/配额 | `api/accounts.py`、`admin_users.py`、`quota.py`、`services/tenant.py`、`user_store.py`、`pages/AdminUsers.tsx` |
+| B 回测持久化 + 模拟盘绑定 | `services/backtest_runs.py`、`strategy/paper_rebalance.py`、`BindRunDialog.tsx` |
+| C 做T A 档 | `services/intraday_t_signal.py`、`EChartsIntraday.tsx`（B 红 / S 蓝） |
+| D 告警/监控 | `services/alert_store.py`（JSONL 按日轮转 + gzip 归档）、监控按标的批量筛选删除 |
+| E 竞价扫描 | `services/auction_scan.py`（9:25 终态采集按日落盘） |
+| F 行情/数据 | `tickflow/repository.py`、`api/kline.py`、`Indices.tsx` 精选 20 只 |
+| G 菜单/导航 | `Layout.tsx` 导航分组 `总览/行情分析/量化策略/盯盘监控/系统管理` |
+| H 策略池 | 5 个内置自定义策略（突破回踩 / 低位放量 / 缩量反弹 / 放量上攻 / 阳穿三线） |
+
+**校验与提交**：后端 `python -m compileall -q app` 通过；前端 `npm run build` 通过（13.18s）。提交 `693d559`，89 files changed，+11,623 / −1,202（含此前缺失的 `frontend/package-lock.json`）。
+
+**二、开源仓库（自有账号）**
+
+上游 `shy3130/tick-stock-panel` 对本机 `gh` 登录账号无写权限（push 返回 403 `Permission denied to yujian8023`），改为在自有账号下新建公开仓库承接二开代码：
+
+- 地址：<https://github.com/yujian8023/tick-stock-panel>（public，默认分支 `main`，保留 MIT License）
+- 远端：`origin` = 上游（仅 fetch 更新），`mine` = 本仓库；本地 `main` 跟踪 `mine/main`
+- 内容：`main` = `693d559`（1,042 个提交完整历史，11,804 objects / 25.15 MiB），标签 v0.3.5–v0.3.9 同步
+
+**开源前的安全检查**：跟踪文件 1,002 个；仅有 `.env.example` 且值全空；历史提交无 `.env` / `users.db` / `.pem` / 私钥；全库无 `gho_` / `sk-` / `AKIA` 等硬编码密钥模式。
+
+**推送踩坑（重要）**：首两次 push 均报 `did not receive expected object be3d7277…` / `index-pack failed`。根因不是网络抖动：本地是**浅克隆**（只有 16 个提交，边界 `634adb6177…` 的对象本地不存在），推空仓库时 git 要补边界前的历史必然失败。`git fetch --unshallow origin` 补齐到 1,042 个提交后一次推送成功。另：早前 `git fetch origin` 卡死是 git smart-HTTP 端点不可达（`api.github.com` / `github.com` 返回 200，但 `/info/refs?service=git-upload-pack` 12s 超时），非认证问题，勿反复重试。
+
+**三、README 门面**
+
+在 `README.md` 顶部加「本仓库是二次开发版本」说明块：上游地址与许可、八项主要改动（市场指标 / 页面互链 / 多用户 / 回测与模拟盘 / 做T 信号 / 告警与监控 / 策略池 / 导航分组）。
+
