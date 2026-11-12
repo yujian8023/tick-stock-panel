@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, RefreshCw, Clock, LineChart, Star, RadioTower, Maximize2, Minimize2, Activity } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { X, RefreshCw, Clock, LineChart, Star, RadioTower, Maximize2, Minimize2, Activity, Sparkles } from 'lucide-react'
 import { api } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { cn } from '@/lib/cn'
@@ -99,6 +100,7 @@ export function StockPreviewDialogContent({ symbol, name, onClose, triggerInfo, 
   const [maximized, setMaximized] = useState(false)
   const qc = useQueryClient()
   const backdrop = useDialogBackdrop(onClose)
+  const navigate = useNavigate()
 
   const watchlist = useQuery({
     queryKey: QK.watchlist,
@@ -384,6 +386,21 @@ export function StockPreviewDialogContent({ symbol, name, onClose, triggerInfo, 
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
+                {/* 个股分析: 关掉弹窗并跳到该股的个股分析页 */}
+                {symbol && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      navigate(`/stock-analysis?symbol=${encodeURIComponent(symbol)}`)
+                    }}
+                    className="rounded-btn p-1.5 text-sky-300 transition-colors cursor-pointer hover:bg-sky-400/10"
+                    title="个股分析"
+                    aria-label={`打开 ${symbol} 的个股分析`}
+                  >
+                    <Sparkles className="h-4 w-4" />
+                  </button>
+                )}
                 {/* 自选 */}
                 {inWatchlist ? (
                   <button
