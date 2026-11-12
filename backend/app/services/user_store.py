@@ -113,6 +113,16 @@ def _init_schema() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_vcodes_user ON verification_codes(user_id, purpose)"
         )
+        # 角色级配额默认值: 管理员可在后台调整, 覆盖代码里的 QUOTA_DEFAULTS
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS quota_defaults (
+                role TEXT PRIMARY KEY,
+                ai_daily INTEGER NOT NULL,
+                backtest_monthly INTEGER NOT NULL
+            )
+            """
+        )
     _migrate_schema()
 
 
@@ -169,6 +179,7 @@ def create_user(email: str, password: str, role: str = ROLE_FREE) -> dict[str, A
     if not has_users():
         role = ROLE_ADMIN
         logger.info("first user registered as admin: %s", email)
+    role_quota = get_quota_defaults().get(role, QUOTA_DEFAULTS[ROLE_FREE])
     with _connect() as conn:
         try:
             cur = conn.execute(
@@ -179,7 +190,7 @@ def create_user(email: str, password: str, role: str = ROLE_FREE) -> dict[str, A
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (email, hash_hex, salt_hex, role, time.time(),
-                 QUOTA_DEFAULTS[role]["ai_daily"], QUOTA_DEFAULTS[role]["backtest_monthly"]),
+                 role_quota["ai_daily"], role_quota["backtest_monthly"]),
             )
             user_id = cur.lastrowid
         except sqlite3.IntegrityError:
@@ -234,7 +245,7 @@ def update_user(
             raise ValueError(f"非法角色: {role}")
         sets.append("role = ?")
         params.append(role)
-        q = QUOTA_DEFAULTS.get(role, QUOTA_DEFAULTS[ROLE_FREE])
+        q = get_quota_defaults().get(role, QUOTA_DEFAULTS[ROLE_FREE])
         sets.append("ai_daily_limit = ?")
         params.append(q["ai_daily"])
         sets.append("backtest_monthly_limit = ?")
@@ -422,6 +433,51 @@ def _month() -> str:
     return date.today().strftime("%Y-%m")
 
 
+def get_quota_defaults() -> dict[str, dict[str, int]]:
+    """生效的角色配额默认值: DB 覆盖优先, 缺省回退 QUOTA_DEFAULTS。"""
+    _init_schema()
+    out = {role: dict(q) for role, q in QUOTA_DEFAULTS.items()}
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT role, ai_daily, backtest_monthly FROM quota_defaults"
+        ).fetchall()
+    for role, ai, bt in rows:
+        if role in out:
+            out[role] = {"ai_daily": int(ai), "backtest_monthly": int(bt)}
+    return out
+
+
+def set_quota_defaults(
+    role: str,
+    ai_daily: int,
+    backtest_monthly: int,
+) -> dict[str, dict[str, int]]:
+    """管理员调整某角色的配额默认值。
+
+    users 表每行都有 *_limit（注册时按当时默认值写入），consume 优先取行级值，
+    所以这里同步改写该角色所有用户的行级上限，改完立刻对所有存量账号生效。
+    """
+    if role not in ROLES:
+        raise ValueError(f"非法角色: {role}")
+    _init_schema()
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO quota_defaults(role, ai_daily, backtest_monthly)
+            VALUES (?, ?, ?)
+            ON CONFLICT(role) DO UPDATE SET
+                ai_daily = excluded.ai_daily,
+                backtest_monthly = excluded.backtest_monthly
+            """,
+            (role, ai_daily, backtest_monthly),
+        )
+        conn.execute(
+            "UPDATE users SET ai_daily_limit = ?, backtest_monthly_limit = ? WHERE role = ?",
+            (ai_daily, backtest_monthly, role),
+        )
+    return get_quota_defaults()
+
+
 def _reset_if_needed(conn: sqlite3.Connection, user: dict[str, Any]) -> None:
     """跨日/跨月自动重置配额计数。"""
     updates: list[tuple[Any, int]] = []
@@ -442,7 +498,7 @@ def get_quotas(user: dict[str, Any]) -> dict[str, dict[str, int]]:
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
     u = _row_to_user(row) or user
     role = effective_role(u)
-    base = QUOTA_DEFAULTS.get(role, QUOTA_DEFAULTS[ROLE_FREE])
+    base = get_quota_defaults().get(role, QUOTA_DEFAULTS[ROLE_FREE])
     return {
         "ai_daily": {
             "limit": u.get("ai_daily_limit") if role != ROLE_FREE or u.get("ai_daily_limit") else base["ai_daily"],
@@ -471,7 +527,7 @@ def consume_quota(user: dict[str, Any], kind: str) -> tuple[bool, str]:
             return False, "用户不存在"
         _reset_if_needed(conn, u)
         role = effective_role(u)
-        base = QUOTA_DEFAULTS.get(role, QUOTA_DEFAULTS[ROLE_FREE])
+        base = get_quota_defaults().get(role, QUOTA_DEFAULTS[ROLE_FREE])
         if kind == "ai_daily":
             limit = u.get("ai_daily_limit") if u.get("ai_daily_limit") is not None else base["ai_daily"]
             used = u.get("ai_daily_used", 0)

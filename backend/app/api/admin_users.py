@@ -75,6 +75,31 @@ def grant_pro(user_id: int, body: GrantProRequest, _: dict = Depends(require_adm
     return {"user": user_store.public_user(user)}
 
 
+class QuotaDefaultsRequest(BaseModel):
+    role: str = Field(..., description="角色: free / pro")
+    ai_daily: int = Field(..., ge=-1, description="AI 每日额度, -1 表示不限")
+    backtest_monthly: int = Field(..., ge=-1, description="回测每月额度, -1 表示不限")
+
+
+@router.get("/quota-defaults")
+def get_quota_defaults(_: dict = Depends(require_admin)) -> dict:
+    """读取各角色的配额默认额度（管理员后台可调）。"""
+    return {"defaults": user_store.get_quota_defaults()}
+
+
+@router.put("/quota-defaults")
+def set_quota_defaults(body: QuotaDefaultsRequest, _: dict = Depends(require_admin)) -> dict:
+    """调整某角色的配额默认额度。
+
+    同时改写该角色所有存量账号的行级上限（users.*_limit），改完立即生效。
+    """
+    try:
+        defaults = user_store.set_quota_defaults(body.role, body.ai_daily, body.backtest_monthly)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return {"ok": True, "defaults": defaults}
+
+
 @router.get("/ops/summary")
 def ops_summary(_: dict = Depends(require_admin)) -> dict:
     """管理员运营看板聚合数据（P2-1）。

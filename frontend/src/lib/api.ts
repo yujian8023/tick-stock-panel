@@ -2435,6 +2435,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ days }),
     }),
+  // ===== Admin 配额默认额度 =====
+  adminQuotaDefaults: () =>
+    request<{ defaults: Record<string, { ai_daily: number; backtest_monthly: number }> }>(
+      '/api/admin/quota-defaults',
+    ),
+  adminSetQuotaDefaults: (body: { role: string; ai_daily: number; backtest_monthly: number }) =>
+    request<{ ok: boolean; defaults: Record<string, { ai_daily: number; backtest_monthly: number }> }>(
+      '/api/admin/quota-defaults',
+      { method: 'PUT', body: JSON.stringify(body) },
+    ),
   // ===== Admin 运营看板 (P2-1) =====
   adminOpsSummary: () => request<AdminOpsSummary>('/api/admin/ops/summary'),
 

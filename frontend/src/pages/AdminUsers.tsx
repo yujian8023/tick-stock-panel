@@ -10,10 +10,10 @@
  * 权限: 页面内先校验当前用户角色; 非管理员显示无权限提示。
  * 后端 /api/admin/* 已二次校验角色, 前端提示只是体验兜底。
  */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Activity, AlertTriangle, Ban, CheckCircle2, Crown, Flame, Loader2, ShieldOff, TrendingUp, UserPlus, Users, UserCog } from 'lucide-react'
+import { Activity, AlertTriangle, Ban, CheckCircle2, Crown, Flame, Loader2, ShieldOff, SlidersHorizontal, TrendingUp, UserPlus, Users, UserCog } from 'lucide-react'
 import { api, type AccountUser, type AdminOpsSummary } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { PageHeader } from '@/components/PageHeader'
@@ -139,6 +139,9 @@ export function AdminUsers() {
         <OpsDashboard data={opsQuery.data} loading={opsQuery.isLoading} />
       ) : (
       <>
+      {/* 配额默认额度（管理员可调, 改完立即对该角色所有账号生效） */}
+      <QuotaDefaultsCard />
+
       {/* 角色筛选 */}
       <div className="mx-4 mb-2 flex items-center justify-end gap-2">
         <span className="text-[11px] text-muted">角色筛选</span>
@@ -396,6 +399,94 @@ function PermissionDenied() {
         >
           返回看板
         </button>
+      </div>
+    </div>
+  )
+}
+
+/** 配额默认额度设置：调整某角色（免费版/专业版）的 AI 每日与回测每月上限 */
+function QuotaDefaultsCard() {
+  const qc = useQueryClient()
+  const [role, setRole] = useState<'free' | 'pro'>('free')
+  const [ai, setAi] = useState('')
+  const [bt, setBt] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const defaultsQuery = useQuery({
+    queryKey: ['admin-quota-defaults'],
+    queryFn: () => api.adminQuotaDefaults().then(r => r.defaults),
+    staleTime: 30_000,
+  })
+  const cur = defaultsQuery.data?.[role]
+
+  useEffect(() => {
+    if (cur) {
+      setAi(String(cur.ai_daily))
+      setBt(String(cur.backtest_monthly))
+      setMsg(null)
+    }
+  }, [role, cur?.ai_daily, cur?.backtest_monthly])
+
+  const saveMut = useMutation({
+    mutationFn: () =>
+      api.adminSetQuotaDefaults({ role, ai_daily: Number(ai), backtest_monthly: Number(bt) }),
+    onSuccess: () => {
+      setMsg({ ok: true, text: '已保存，立即生效' })
+      qc.invalidateQueries({ queryKey: ['admin-quota-defaults'] })
+      qc.invalidateQueries({ queryKey: ['admin-users'] })
+      qc.invalidateQueries({ queryKey: ['account-me'] })
+    },
+    onError: (e: unknown) => setMsg({ ok: false, text: e instanceof Error ? e.message : '保存失败' }),
+  })
+
+  const inputCls =
+    'h-7 w-20 rounded-btn border border-border bg-base px-1.5 text-center font-mono text-[11px] text-foreground outline-none focus:border-accent/50'
+
+  return (
+    <div className="mx-4 mb-3 rounded-card border border-border bg-surface/60 px-3 py-2.5">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />
+        <span className="text-xs font-medium text-foreground">配额默认额度</span>
+        <span className="text-[11px] text-muted">
+          改完立即对该角色所有账号生效（已用量不清零；-1 表示不限）
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          value={role}
+          onChange={e => setRole(e.target.value as 'free' | 'pro')}
+          className="h-7 rounded-btn border border-border bg-base px-1.5 text-[11px] text-foreground outline-none focus:border-accent/50"
+        >
+          <option value="free">免费版</option>
+          <option value="pro">专业版</option>
+        </select>
+        <label className="inline-flex items-center gap-1.5 text-[11px] text-muted">
+          AI 每日
+          <input
+            type="number"
+            value={ai}
+            onChange={e => { setAi(e.target.value); setMsg(null) }}
+            className={inputCls}
+          />
+        </label>
+        <label className="inline-flex items-center gap-1.5 text-[11px] text-muted">
+          回测 每月
+          <input
+            type="number"
+            value={bt}
+            onChange={e => { setBt(e.target.value); setMsg(null) }}
+            className={inputCls}
+          />
+        </label>
+        <button
+          onClick={() => saveMut.mutate()}
+          disabled={saveMut.isPending || ai === '' || bt === ''}
+          className="inline-flex h-7 items-center gap-1 rounded-btn bg-accent px-2.5 text-[11px] font-medium text-white transition-colors hover:bg-accent/90 disabled:opacity-50 cursor-pointer"
+        >
+          {saveMut.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
+          保存
+        </button>
+        {msg && <span className={cn('text-[11px]', msg.ok ? 'text-accent' : 'text-danger')}>{msg.text}</span>}
       </div>
     </div>
   )
