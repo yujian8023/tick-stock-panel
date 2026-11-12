@@ -151,6 +151,12 @@ def run_auction_scan(repo, capset, *, force: bool = False) -> dict:
 
     hits.sort(key=lambda x: x["intensity_pct"], reverse=True)
     hits = hits[:TOP_N]
+    missing_names = sum(1 for h in hits if h["name"] == h["symbol"])
+    if missing_names:
+        logger.warning(
+            "auction_scan: %d 只标的维表暂无名称, 落盘以代码占位(展示时会用最新维表回填)",
+            missing_names,
+        )
 
     payload = {
         "date": today.isoformat(),
@@ -171,6 +177,51 @@ def run_auction_scan(repo, capset, *, force: bool = False) -> dict:
     return payload
 
 
+def _instrument_names(data_dir: Path) -> dict[str, str]:
+    """当前维表的 symbol -> name, 用于回填历史落盘里缺失的名称。"""
+    p = Path(data_dir) / "instruments" / "instruments.parquet"
+    if not p.exists():
+        return {}
+    try:
+        import polars as pl
+
+        df = pl.read_parquet(p, columns=["symbol", "name"])
+        return {
+            str(s): str(n)
+            for s, n in zip(df["symbol"].to_list(), df["name"].to_list())
+            if s and n
+        }
+    except Exception as e:  # noqa: BLE001
+        logger.warning("auction_scan: 名称回填读维表失败: %s", e)
+        return {}
+
+
+def _with_names(data: dict, data_dir: Path) -> dict:
+    """展示前用当前维表回填缺失/占位的名称。
+
+    扫描落盘时维表可能还没收录当日新增或改名的标的, 当时只能把代码写进 name,
+    前端就会显示成「代码 代码」。读取时用最新维表补一次, 历史数据也能正确展示。
+    """
+    items = data.get("items")
+    if not isinstance(items, list) or not items:
+        return data
+    need = [
+        it
+        for it in items
+        if isinstance(it, dict)
+        and it.get("symbol")
+        and (not it.get("name") or it.get("name") == it.get("symbol"))
+    ]
+    if not need:
+        return data
+    names = _instrument_names(data_dir)
+    for it in need:
+        n = names.get(it["symbol"])
+        if n:
+            it["name"] = n
+    return data
+
+
 def _read_scan(path: Path) -> dict | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -189,12 +240,12 @@ def get_scan(data_dir: Path, target: date_cls | None = None) -> dict:
         data = _read_scan(path)
         if data is None:
             return {"state": "no_data", "date": target.isoformat(), "count": 0, "items": []}
-        return data
+        return _with_names(data, data_dir)
     if not scan_root.exists():
         return {"state": "no_data", "count": 0, "items": []}
     files = sorted(scan_root.glob("*.json"), reverse=True)
     for f in files:
         data = _read_scan(f)
         if data is not None:
-            return data
+            return _with_names(data, data_dir)
     return {"state": "no_data", "count": 0, "items": []}

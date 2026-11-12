@@ -483,8 +483,13 @@ function AuctionScanCard({ onOpenStock }: {
             >
               <span className="w-4 shrink-0 text-[10px] tabular-nums text-muted/60">{i + 1}</span>
               <span className="min-w-0 flex-1 truncate">
-                <span className="text-xs font-medium text-foreground">{it.name}</span>
-                <span className="ml-2 text-[10px] tabular-nums text-muted">{it.symbol}</span>
+                {it.name && it.name !== it.symbol && (
+                  <span className="text-xs font-medium text-foreground">{it.name}</span>
+                )}
+                <span className={cn(
+                  'text-[10px] tabular-nums text-muted',
+                  it.name && it.name !== it.symbol ? 'ml-2' : 'text-xs font-medium text-foreground',
+                )}>{it.symbol}</span>
               </span>
               <span className="text-[11px] tabular-nums text-danger">+{it.gap_pct.toFixed(2)}%</span>
               <span className="text-[11px] tabular-nums text-foreground/80">竞价强度 {it.intensity_pct.toFixed(0)}%</span>
