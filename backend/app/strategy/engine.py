@@ -1013,6 +1013,26 @@ class StrategyEngine:
             if current is None:
                 raise ValueError(f"strategy {strategy_id} requires current data")
             df = current
+            # 自定义信号(csg_) 按需注入: 当日快照帧只物化内置 signal_*,
+            # 用户自定义信号列不会预先生成; 缺失时按当前租户补注入,
+            # 否则调用策略代码时抛 polars 缺列错(500)。
+            missing_csg = [
+                name for name in (s.required_features or ())
+                if name.startswith("csg_") and name not in df.columns
+            ]
+            if missing_csg:
+                from app.indicators import pipeline as _pipeline
+                from app.strategy import custom_signals
+
+                _exprs = _pipeline._get_custom_signal_exprs()
+                df = custom_signals.inject(df, _exprs, needed=set(missing_csg))
+                still = [c for c in missing_csg if c not in df.columns]
+                if still:
+                    raise ValueError(
+                        "策略引用的自定义信号不可用: "
+                        + ", ".join(sorted(still))
+                        + " — 请确认信号已创建, 且其依赖的字段列存在于当日数据"
+                    )
 
         if df.is_empty():
             return StrategyResult(

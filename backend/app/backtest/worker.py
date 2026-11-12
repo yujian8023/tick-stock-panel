@@ -191,6 +191,12 @@ def _worker_entry(task: dict[str, Any], event_queue, cancel_event) -> None:
 
         data_dir = Path(task["data_dir"])
         uid = task.get("uid")
+        if uid is not None:
+            # 子进程不继承主进程的 ContextVar; 自定义信号/租户专属配置依赖它,
+            # 不设置会导致策略引用 csg_* 时报「信号不存在」。
+            from app.services.tenant import set_current_user
+
+            set_current_user(uid)
         store = DataStore(data_dir)
         repo = KlineRepository(store)
         # 子进程不继承主进程的因子注册表; 自定义/复合因子 (uf_/cf_) 在任何

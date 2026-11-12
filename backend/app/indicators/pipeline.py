@@ -51,22 +51,28 @@ logger = logging.getLogger(__name__)
 # 和盘中增量热路径 (allow_shift=False, 跳过偏移条件)。
 # 模块级缓存：首次调用时加载，invalidate_custom_signals() 后下次重载。
 # 增量路径每秒级执行, 若不缓存则每轮 glob + 读所有 JSON + 重编译表达式。
-_custom_signal_exprs: dict[str, pl.Expr] | None = None
-_custom_signal_exprs_today: dict[str, pl.Expr] | None = None
+# 缓存必须按 user_id 键控: 信号定义位于 users/<uid>/custom_signals, 单例缓存
+# 会把首个请求租户的信号集（或全局空集）泄漏给其它租户。
+_custom_signal_exprs: dict[int | None, dict[str, pl.Expr]] = {}
+_custom_signal_exprs_today: dict[int | None, dict[str, pl.Expr]] = {}
 
 
 def _get_custom_signal_exprs() -> dict[str, pl.Expr]:
-    """懒加载自定义信号表达式（带模块级缓存，allow_shift=True）。"""
-    global _custom_signal_exprs
-    if _custom_signal_exprs is None:
+    """懒加载自定义信号表达式（按租户缓存，allow_shift=True）。"""
+    from app.services.tenant import current_user_id
+
+    uid = current_user_id()
+    cached = _custom_signal_exprs.get(uid)
+    if cached is None:
         from app.strategy import custom_signals
         try:
             sigs = custom_signals.load_all(settings.data_dir)
-            _custom_signal_exprs = custom_signals.build_expressions(sigs)
+            cached = custom_signals.build_expressions(sigs)
         except Exception as e:
             logger.warning("custom signals load failed: %s", e)
-            _custom_signal_exprs = {}
-    return _custom_signal_exprs
+            cached = {}
+        _custom_signal_exprs[uid] = cached
+    return cached
 
 
 def _get_custom_signal_exprs_today() -> dict[str, pl.Expr]:
@@ -75,23 +81,26 @@ def _get_custom_signal_exprs_today() -> dict[str, pl.Expr]:
     与全量版分开缓存：盘中单日快照上 .shift 跨 symbol 语义不正确,
     build_expressions(allow_shift=False) 会跳过带偏移的信号, 结果集不同。
     """
-    global _custom_signal_exprs_today
-    if _custom_signal_exprs_today is None:
+    from app.services.tenant import current_user_id
+
+    uid = current_user_id()
+    cached = _custom_signal_exprs_today.get(uid)
+    if cached is None:
         from app.strategy import custom_signals
         try:
             sigs = custom_signals.load_all(settings.data_dir)
-            _custom_signal_exprs_today = custom_signals.build_expressions(sigs, allow_shift=False)
+            cached = custom_signals.build_expressions(sigs, allow_shift=False)
         except Exception as e:
             logger.warning("custom signals load failed (today): %s", e)
-            _custom_signal_exprs_today = {}
-    return _custom_signal_exprs_today
+            cached = {}
+        _custom_signal_exprs_today[uid] = cached
+    return cached
 
 
 def invalidate_custom_signals() -> None:
     """失效自定义信号缓存（保存/删除信号后调用，下次计算重新加载）。"""
-    global _custom_signal_exprs, _custom_signal_exprs_today
-    _custom_signal_exprs = None
-    _custom_signal_exprs_today = None
+    _custom_signal_exprs.clear()
+    _custom_signal_exprs_today.clear()
 
 
 # enriched parquet 仅存储的列 (14 列)
