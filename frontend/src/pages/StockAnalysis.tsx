@@ -73,6 +73,32 @@ export function StockAnalysis() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
+  // 从 URL（自选页「分析」入口）或上次记录进来时只有代码, 补一次名称:
+  // 标题统一显示「名称 代码」, 与搜索选中效果一致; 顺带让 AI 分析带上正确名称。
+  useEffect(() => {
+    if (!symbol || name) return
+    const fromWl = wlQuery.data?.symbols.find((e) => e.symbol === symbol)?.name
+    if (fromWl) {
+      setName(fromWl)
+      rememberStock(symbol, fromWl)
+      return
+    }
+    let cancelled = false
+    api.instrumentNames([symbol])
+      .then((r) => {
+        const nm = r.names?.[symbol]
+        if (!cancelled && nm) {
+          setName(nm)
+          rememberStock(symbol, nm)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, name, wlQuery.data])
+
   const onSelect = (sym: string, nm: string) => {
     setSymbol(sym)
     setName(nm)
