@@ -9,7 +9,6 @@ import { useEffect } from 'react'
 import type { FrontendSlotContextMap } from '@/extensions/types'
 import { closeAssistant, setPageContext, toggleAssistant, useAssistantStore } from './store'
 import { AssistantFloatingButton } from './ui/AssistantFloatingButton'
-import { AiConfigEntry } from './ui/AiConfigEntry'
 import { AssistantDrawer } from './ui/AssistantDrawer'
 
 // 插槽注册表把组件 props 定为所有插槽上下文的联合类型(保守契约);
@@ -64,7 +63,8 @@ export function AssistantLauncher(props: AnySlotContext) {
   return (
     <>
       <AssistantFloatingButton />
-      <AiConfigEntry />
+      {/* 侧栏徽标旁的「打开 AI 助手」按钮已关闭: 需要恢复时重新引入并渲染
+          <AiConfigEntry /> (文件仍在 ./ui/AiConfigEntry.tsx)。 */}
       <AssistantDrawer />
     </>
   )
