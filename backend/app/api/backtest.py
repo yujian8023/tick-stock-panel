@@ -392,6 +392,9 @@ def strategy_run(req: StrategyBacktestRequest, request: Request):
     start = _resolve_start(req, end, FACTOR_DEFAULT_DAYS)
     _guard_server_backtest_range(start, end)
     _guard_minute_strategy_backtest(request, req.strategy_id, start, req.asset_type)
+    # P1-4: 策略回测同样消耗 backtest_monthly 配额(未登录/管理员不限)
+    from app.api.quota import require_quota
+    require_quota(request, "backtest_monthly")
 
     cfg = StrategyBacktestConfig(
         strategy_id=req.strategy_id,
@@ -570,14 +573,17 @@ async def strategy_stream(
     _cleanup_stale_jobs()
 
     # 获取或创建任务
+    # 配额守卫: 只有真正新起一次回测才消耗(同参数的重复订阅/重连不重复扣)
+    with _jobs_lock:
+        is_new = _running_jobs.get(job_key) is None
+    if is_new:
+        from app.api.quota import require_quota
+        require_quota(request, "backtest_monthly")
     with _jobs_lock:
         job = _running_jobs.get(job_key)
         if job is None:
             job = _BacktestJob(job_key)
             _running_jobs[job_key] = job
-            is_new = True
-        else:
-            is_new = False
 
     async def event_generator():
         # 范围保护: 直接报错
