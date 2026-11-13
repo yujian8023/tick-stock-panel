@@ -1,12 +1,15 @@
 """全市场竞价扫描 — 9:25 竞价终态后自动采集, 按日落盘。
 
-口径（落地实现, 与异动监控「全市场竞价扫描」占位卡对齐, 可计算可验证）:
-- 高开% = (open_price - prev_close) / prev_close * 100 ≥ 5
-- 竞价强度% = 竞价成交量(快照 volume, 股) / 昨日全天成交量(kline_daily 上一交易日 volume, 手*100) * 100 ≥ 15
-  含义: 集合竞价撮合量已达昨日全天成交的 15% 以上, 视为竞价爆量。
-  (原占位文案「竞价量比 ≥10」需要历史竞价量分母, 上游无历史竞价明细接口,
-  不可落地; 竞价强度同构、口径诚实, 9:25 竞价终态即可计算。)
-- 排除 ST / *ST / 退市警示 / 新股（昨日量缺失）。
+口径（可计算可验证）:
+- 高开% = (open_price - prev_close) / prev_close * 100
+- 竞价强度% = 竞价成交量(快照 volume, 股) / 昨日全天成交量(kline_daily 上一交易日 volume, 手*100) * 100
+  含义: 集合竞价撮合量已达昨日全天成交的多少, 视为竞价爆量。
+- 排除 ST / *ST / 退市警示; 其余条件由「竞价异动策略」决定(见 auction_strategy)。
+
+策略化(2026-11 新增):
+- 落盘时同时保存当日全市场竞价快照池(pool), 读取时可按任意策略重算,
+  用户切换策略不必等下一个交易日重新采集。
+- pool 缺失的历史日(策略上线前落盘)只能返回当时的默认策略结果, 标记 recomputed=false。
 
 数据源: fuyao 全市场快照（snapshot_all, 实测 ~5580 只约 2 秒）。
 落盘: data/auction_scan/YYYY-MM-DD.json（共享市场数据, 非租户私有, 从采集启用日起积累）。
@@ -17,15 +20,18 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from datetime import date as date_cls
 from datetime import datetime
 from pathlib import Path
+
+from app.services import auction_strategy
 
 logger = logging.getLogger(__name__)
 
 _SCAN_DIRNAME = "auction_scan"
 
-# 口径阈值
+# 口径阈值(仅作为策略默认值的兜底, 实际以 rules 为准)
 GAP_PCT_MIN = 5.0        # 高开 ≥ 5%
 INTENSITY_PCT_MIN = 15.0  # 竞价强度 ≥ 15% (竞价量占昨日全天量)
 TOP_N = 60               # 按竞价强度降序截取
@@ -48,6 +54,10 @@ def _in_window(now: datetime | None = None) -> bool:
     now = now or datetime.now()
     return _WINDOW_START <= now.strftime("%H:%M:%S") < _WINDOW_END
 
+
+# ================================================================
+# 上下文加载
+# ================================================================
 
 def _load_prev_day_volume(repo, today: date_cls) -> dict[str, float]:
     """上一交易日全天成交量(手), 按 symbol 索引。当日数据尚未落盘(盘前), 天然不含当天。"""
@@ -79,13 +89,229 @@ def _load_names(repo, data_dir: Path) -> dict[str, str]:
         return {}
 
 
-def run_auction_scan(repo, capset, *, force: bool = False) -> dict:
+def board_of(symbol: str) -> str:
+    """板块: main 主板 / star 科创板 / gem 创业板 / bj 北交所。"""
+    code = (symbol or "").split(".")[0]
+    if (symbol or "").endswith(".BJ") or code.startswith(("8", "4", "92")):
+        return "bj"
+    if code.startswith(("300", "301")):
+        return "gem"
+    if code.startswith(("688", "689")):
+        return "star"
+    return "main"
+
+
+def _limit_ratio(symbol: str) -> float:
+    """当日涨停幅度(近似; 主板 ST 的 5% 由 exclude_st 预先排除)。"""
+    return {"main": 0.10, "gem": 0.20, "star": 0.20, "bj": 0.30}[board_of(symbol)]
+
+
+def _is_limit_up(symbol: str, prev_close: float, close: float) -> bool:
+    """收盘涨停判断: 收盘价达到按板块规则算出的涨停价(四舍五入到分)。"""
+    if prev_close <= 0 or close <= 0:
+        return False
+    limit_price = math.floor(prev_close * (1.0 + _limit_ratio(symbol)) * 100 + 0.5) / 100
+    return close >= limit_price - 0.011
+
+
+def _load_prev_closes(repo, ref_date: date_cls, days: int) -> dict[str, list[float]]:
+    """ref_date 之前最近 days 个交易日的收盘价, 按 symbol 索引(0=昨日, 1=前日, ...)。"""
+    sql = """
+        SELECT symbol, rn, close FROM (
+            SELECT symbol, close,
+                   row_number() OVER (PARTITION BY symbol ORDER BY date DESC) AS rn
+            FROM kline_daily
+            WHERE date < ?
+        ) WHERE rn <= ?
+    """
+    rows = repo.execute_all(sql, [ref_date.isoformat(), days])
+    out: dict[str, list[float]] = {}
+    for sym, rn, close in rows:
+        if close is None:
+            continue
+        bucket = out.setdefault(sym, [])
+        idx = int(rn) - 1
+        while len(bucket) <= idx:
+            bucket.append(float("nan"))
+        bucket[idx] = float(close)
+    return out
+
+
+def _load_presence(repo, ref_date: date_cls, days: int) -> dict[str, int]:
+    """最近 days 个交易日里每个标的出现的天数, 用于「上市交易日数」近似判断。"""
+    day_rows = repo.execute_all(
+        "SELECT DISTINCT date FROM kline_daily WHERE date < ? ORDER BY date DESC LIMIT ?",
+        [ref_date.isoformat(), days],
+    )
+    days_list = [str(r[0]) for r in day_rows]
+    if not days_list:
+        return {}
+    marks = ",".join("?" for _ in days_list)
+    sql = f"SELECT symbol, COUNT(*) FROM kline_daily WHERE date IN ({marks}) GROUP BY symbol"
+    rows = repo.execute_all(sql, days_list)
+    return {r[0]: int(r[1]) for r in rows if r[0]}
+
+
+def _load_instrument_meta(data_dir: Path) -> dict[str, dict]:
+    """维表: symbol → {name, listing_date}。"""
+    p = Path(data_dir) / "instruments" / "instruments.parquet"
+    if not p.exists():
+        return {}
+    try:
+        import polars as pl
+
+        cols = ["symbol", "name"]
+        df = pl.read_parquet(p)
+        if "listing_date" in df.columns:
+            cols.append("listing_date")
+        out: dict[str, dict] = {}
+        for row in df.select(cols).iter_rows(named=True):
+            sym = str(row.get("symbol") or "")
+            if not sym:
+                continue
+            out[sym] = {
+                "name": str(row.get("name") or ""),
+                "listing_date": str(row.get("listing_date") or ""),
+            }
+        return out
+    except Exception as e:  # noqa: BLE001
+        logger.warning("auction_scan: 读维表(名称/上市日)失败: %s", e)
+        return {}
+
+
+def _build_context(repo, data_dir: Path, ref_date: date_cls, rules: dict) -> dict:
+    """按规则需要加载上下文(只查用得到的, 避免每次都扫全量日K)。"""
+    need_limit = bool(rules.get("prev_day_limit_up") or rules.get("prev_day_first_board"))
+    min_days = rules.get("min_listed_days")
+    ctx: dict = {
+        "meta": _load_instrument_meta(data_dir),
+        "names": {},
+        "closes": _load_prev_closes(repo, ref_date, 3 if need_limit else 1),
+        "presence": _load_presence(repo, ref_date, int(min_days) + 1) if min_days else {},
+    }
+    # 名称优先取维表; 维表缺失时用旧 SQL 兜底
+    ctx["names"] = {s: m["name"] for s, m in ctx["meta"].items() if m.get("name")}
+    if not ctx["names"]:
+        ctx["names"] = _load_names(repo, data_dir)
+    return ctx
+
+
+# ================================================================
+# 策略过滤
+# ================================================================
+
+def _apply_rules(pool: list[dict], ctx: dict, rules: dict) -> list[dict]:
+    """竞价快照池 → 按策略命中的列表(带 high-open / 强度 / 名称)。"""
+    gap_min = float(rules.get("gap_pct_min", GAP_PCT_MIN))
+    int_min = float(rules.get("intensity_pct_min", INTENSITY_PCT_MIN))
+    int_max = rules.get("intensity_pct_max")
+    int_max = float(int_max) if int_max is not None else None
+    exclude_st = bool(rules.get("exclude_st", True))
+    min_days = rules.get("min_listed_days")
+    boards = set(rules.get("boards") or [])
+    want_limit_up = bool(rules.get("prev_day_limit_up"))
+    want_first_board = bool(rules.get("prev_day_first_board"))
+    top_n = int(rules.get("top_n", TOP_N))
+
+    names = ctx.get("names") or {}
+    closes = ctx.get("closes") or {}
+    presence = ctx.get("presence") or {}
+
+    hits: list[dict] = []
+    for p in pool:
+        sym = p.get("symbol")
+        if not sym:
+            continue
+        open_px = p.get("open")
+        prev_px = p.get("prev_close")
+        vol = p.get("volume")
+        if open_px is None or prev_px in (None, 0) or vol is None:
+            continue
+
+        gap_pct = (float(open_px) - float(prev_px)) / float(prev_px) * 100.0
+        if gap_pct < gap_min:
+            continue
+
+        y_vol = p.get("prev_volume")
+        if not y_vol or float(y_vol) <= 0:
+            continue
+        intensity_pct = float(vol) / (float(y_vol) * 100.0) * 100.0
+        if intensity_pct < int_min or (int_max is not None and intensity_pct > int_max):
+            continue
+
+        name = names.get(sym) or ""
+        if exclude_st and name and ("ST" in name.upper() or "退" in name):
+            continue
+
+        if boards and board_of(sym) not in boards:
+            continue
+
+        if min_days:
+            if presence.get(sym, 0) < int(min_days) + 1:
+                continue
+
+        if want_limit_up or want_first_board:
+            seq = closes.get(sym) or []
+            if len(seq) < 2:
+                continue
+            if not _is_limit_up(sym, seq[1], seq[0]):
+                continue
+            if want_first_board:
+                if len(seq) < 3 or not seq[2] or math.isnan(seq[2]):
+                    continue
+                if _is_limit_up(sym, seq[2], seq[1]):
+                    continue  # 前日也涨停 → 不是首板
+
+        hits.append({
+            "symbol": sym,
+            "name": name or sym,
+            "open": round(float(open_px), 3),
+            "prev_close": round(float(prev_px), 3),
+            "gap_pct": round(gap_pct, 2),
+            "intensity_pct": round(intensity_pct, 1),
+            "volume_hands": int(float(vol) / 100.0),
+            "board": board_of(sym),
+        })
+
+    hits.sort(key=lambda x: x["intensity_pct"], reverse=True)
+    return hits[:top_n]
+
+
+def _rules_of(strategy: dict | None) -> tuple[dict, dict]:
+    """策略 → (rules, 元信息)。缺省用系统内置。"""
+    if strategy:
+        return strategy.get("rules") or auction_strategy.BUILTIN_RULES, {
+            "id": strategy.get("id"),
+            "name": strategy.get("name"),
+            "is_system": bool(strategy.get("is_system")),
+        }
+    builtin = auction_strategy.builtin_strategy()
+    return builtin["rules"], {
+        "id": builtin.get("id"),
+        "name": builtin.get("name"),
+        "is_system": True,
+    }
+
+
+# ================================================================
+# 采集 / 落盘
+# ================================================================
+
+def run_auction_scan(
+    repo,
+    capset,
+    *,
+    force: bool = False,
+    strategy: dict | None = None,
+) -> dict:
     """执行一次全市场竞价扫描并落盘。
 
     force=True 绕过时间窗（管理员手动补扫 / 测试用）; 仍要求 fuyao 可用。
+    落盘同时保存快照池(pool), 之后任何策略都能在读取时重算。
     """
     data_dir = Path(repo.store.data_dir)
     today = date_cls.today()
+    rules, meta = _rules_of(strategy)
 
     if not force and not _in_window():
         return {
@@ -114,43 +340,26 @@ def run_auction_scan(repo, capset, *, force: bool = False) -> dict:
         }
 
     prev_vol = _load_prev_day_volume(repo, today)
-    names = _load_names(repo, data_dir)
 
-    hits: list[dict] = []
+    # 快照池: 只要基础字段齐全就留, 供任意策略重算
+    pool: list[dict] = []
     for r in rows:
         thscode = r.get("thscode")
         open_px = r.get("open_price")
         prev_px = r.get("prev_price")
-        vol = r.get("volume")  # 股
+        vol = r.get("volume")
         if not thscode or open_px is None or prev_px in (None, 0) or vol is None:
             continue
-        # 高开%
-        gap_pct = (float(open_px) - float(prev_px)) / float(prev_px) * 100.0
-        if gap_pct < GAP_PCT_MIN:
-            continue
-        # 竞价强度% = 竞价量(股) / (昨日全天量(手) * 100) * 100
-        y_vol = prev_vol.get(thscode)
-        if not y_vol:
-            continue  # 新股/停牌久: 分母缺失, 排除
-        intensity_pct = float(vol) / (y_vol * 100.0) * 100.0
-        if intensity_pct < INTENSITY_PCT_MIN:
-            continue
-        # 名称过滤: ST / 退市警示
-        name = names.get(thscode)
-        if name and ("ST" in name.upper() or "退" in name):
-            continue
-        hits.append({
+        pool.append({
             "symbol": thscode,
-            "name": name or thscode,
             "open": round(float(open_px), 3),
             "prev_close": round(float(prev_px), 3),
-            "gap_pct": round(gap_pct, 2),
-            "intensity_pct": round(intensity_pct, 1),
-            "volume_hands": int(float(vol) / 100.0),
+            "volume": int(float(vol)),
+            "prev_volume": int(prev_vol.get(thscode, 0) or 0),
         })
 
-    hits.sort(key=lambda x: x["intensity_pct"], reverse=True)
-    hits = hits[:TOP_N]
+    ctx = _build_context(repo, data_dir, today, rules)
+    hits = _apply_rules(pool, ctx, rules)
     missing_names = sum(1 for h in hits if h["name"] == h["symbol"])
     if missing_names:
         logger.warning(
@@ -163,19 +372,26 @@ def run_auction_scan(repo, capset, *, force: bool = False) -> dict:
         "state": "ok",
         "count": len(hits),
         "scanned": len(rows),
+        "strategy": meta,
+        "rules": rules,
         "items": hits,
+        "pool": pool,
     }
     out = _scan_path(data_dir, today)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     tmp.replace(out)
     logger.info(
-        "auction_scan: %s 命中 %d 只 (扫描 %d, 高开>=%.0f%% 且竞价强度>=%.0f%%)",
-        today, len(hits), len(rows), GAP_PCT_MIN, INTENSITY_PCT_MIN,
+        "auction_scan: %s 命中 %d 只 (扫描 %d, 策略=%s)",
+        today, len(hits), len(rows), meta.get("name"),
     )
     return payload
 
+
+# ================================================================
+# 读取 / 按策略重算
+# ================================================================
 
 def _instrument_names(data_dir: Path) -> dict[str, str]:
     """当前维表的 symbol -> name, 用于回填历史落盘里缺失的名称。"""
@@ -233,7 +449,7 @@ def _read_scan(path: Path) -> dict | None:
 
 
 def get_scan(data_dir: Path, target: date_cls | None = None) -> dict:
-    """读取指定日期（缺省最近一次）的扫描结果。"""
+    """读取指定日期（缺省最近一次）的扫描结果（落盘时的策略口径）。"""
     scan_root = _scan_dir(data_dir)
     if target is not None:
         path = _scan_path(data_dir, target)
@@ -249,3 +465,37 @@ def get_scan(data_dir: Path, target: date_cls | None = None) -> dict:
         if data is not None:
             return _with_names(data, data_dir)
     return {"state": "no_data", "count": 0, "items": []}
+
+
+def get_scan_with_strategy(repo, data_dir: Path, target: date_cls | None, strategy: dict | None) -> dict:
+    """按指定策略返回扫描结果: 有快照池则即时重算, 否则退回落盘结果并标记。"""
+    data = get_scan(data_dir, target)
+    if data.get("state") == "no_data":
+        return data
+
+    rules, meta = _rules_of(strategy)
+    data["strategy"] = meta
+    data["rules"] = rules
+
+    pool = data.get("pool")
+    if not isinstance(pool, list) or not pool:
+        data["recomputed"] = False
+        data["note"] = "该日未保存竞价快照池(策略功能上线前采集), 仅能展示默认策略结果"
+        return _with_names(data, data_dir)
+
+    try:
+        ref = date_cls.fromisoformat(str(data.get("date")))
+    except ValueError:
+        data["recomputed"] = False
+        return _with_names(data, data_dir)
+
+    ctx = _build_context(repo, data_dir, ref, rules)
+    hits = _apply_rules(pool, ctx, rules)
+    missing_names = sum(1 for h in hits if h["name"] == h["symbol"])
+    if missing_names:
+        logger.warning("auction_scan: 重算后 %d 只标的名称缺失, 展示时会回填", missing_names)
+
+    data["items"] = hits
+    data["count"] = len(hits)
+    data["recomputed"] = True
+    return _with_names(data, data_dir)

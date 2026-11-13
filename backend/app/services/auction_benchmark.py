@@ -271,7 +271,59 @@ def _respond(
         "count": base.get("count") or 0,
         "items": _enrich(data_dir, trade_date, base.get("raw_items") or []),
     }
+    # 自定义策略容器额外字段: 策略元信息 / 是否重算 / 重算不可用说明
+    for k in ("strategy", "recomputed", "note"):
+        if k in base:
+            payload[k] = base[k]
     return payload
+
+
+def get_strategy_benchmark(repo, data_dir: Path, target: date_cls | None = None, strategy: dict | None = None) -> dict:
+    """按自定义竞价策略生成「盘前风向标」(本地 9:26 快照重算 + 真实收益)。
+
+    返回容器与同花顺名单保持同一结构(items 字段一致), 前端卡片可复用;
+    额外带 strategy 元信息, 前端据此切换说明文案、隐藏同花顺口径的「追高风险」标。
+    """
+    from app.services import auction_scan
+
+    scan = auction_scan.get_scan_with_strategy(repo, data_dir, target, strategy)
+    if scan.get("state") == "no_data":
+        return {"state": "no_data", "message": scan.get("message") or "该日暂无竞价快照"}
+
+    try:
+        trade_date = date_cls.fromisoformat(str(scan.get("date")))
+    except (TypeError, ValueError):
+        return {"state": "no_data", "message": "落盘日期无效"}
+
+    strategy_name = (scan.get("strategy") or {}).get("name") or "自定义策略"
+    board_label = {"main": "主板", "star": "科创板", "gem": "创业板", "bj": "北交所"}
+    raw_items: list[dict] = []
+    for it in scan.get("items") or []:
+        sym = it.get("symbol")
+        if not sym:
+            continue
+        tags = [strategy_name]
+        bl = board_label.get(str(it.get("board") or ""))
+        if bl:
+            tags.append(bl)
+        raw_items.append({
+            "thscode": sym,
+            "ticker": sym,
+            "name": it.get("name"),
+            "auction_pct": it.get("gap_pct"),
+            "tags": tags,
+        })
+
+    base = {
+        "state": "ok",
+        "requested_date": trade_date.isoformat(),
+        "trade_date": trade_date.isoformat(),
+        "count": len(raw_items),
+        "raw_items": raw_items,
+        "strategy": scan.get("strategy"),
+        "recomputed": bool(scan.get("recomputed")),
+    }
+    return _respond(data_dir, trade_date, base, "ok")
 
 
 def build_recap_context(data_dir: Path) -> str:

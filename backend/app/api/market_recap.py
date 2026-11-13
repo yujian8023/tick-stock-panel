@@ -19,7 +19,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.services import auction_benchmark, auction_scan, dragon_tiger, market_recap_reports, preferences
+from app.services import (
+    auction_benchmark,
+    auction_scan,
+    auction_strategy,
+    dragon_tiger,
+    market_recap_reports,
+    preferences,
+)
 from app.services.market_recap import recap_market_stream
 from app.services.ndjson_heartbeat import with_heartbeat
 from app.api.admin_users import require_admin
@@ -27,6 +34,28 @@ from app.api.admin_users import require_admin
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/market-recap", tags=["market-recap"])
+
+
+def _current_user(request: Request) -> dict | None:
+    return getattr(request.state, "user", None)
+
+
+def _resolve_auction_strategy(request: Request, strategy_id: int | None, *, for_windvane: bool):
+    """解析本次请求用哪个竞价策略。
+
+    strategy_id 缺省 → 用当前账号在偏好里选的策略;
+    返回 None 表示「系统默认」(扫描) 或「同花顺原生名单」(风向标)。
+    """
+    user = _current_user(request)
+    uid = int(user["id"]) if user else 0
+    sid = strategy_id
+    if sid is None:
+        prefs = auction_strategy.get_prefs(uid) if user else {"scan_strategy_id": 0, "windvane_strategy_id": None}
+        sid = prefs.get("windvane_strategy_id") if for_windvane else prefs.get("scan_strategy_id")
+    if sid in (None, 0):
+        return None
+    return auction_strategy.resolve(uid, int(sid), fallback_to_builtin=False)
+
 
 
 class AnalyzeRequest(BaseModel):
@@ -59,10 +88,12 @@ def get_dragon_tiger(
 def get_auction_benchmark(
     request: Request,
     date: str | None = Query(default=None, description="复盘目标日 YYYY-MM-DD, 缺省取最近交易日"),
+    strategy_id: int | None = Query(default=None, description="竞价策略 id; 缺省按账号偏好, 0=同花顺原生名单"),
 ):
-    """盘前风向标 (同花顺竞价筛选名单 + 当日/次日真实收益)。
+    """盘前风向标。
 
-    fuyao 专有, 未配置时 state=source_unavailable; 非交易日由服务层自动回退。
+    未选自定义策略时: 同花顺竞价筛选名单 (fuyao 专有, 含当日/次日真实收益);
+    选了自定义竞价策略时: 用本地 9:26 落盘的竞价快照按该策略重算, 收益同样现算。
     """
     target = None
     if date:
@@ -70,19 +101,24 @@ def get_auction_benchmark(
             target = date_cls.fromisoformat(date)
         except ValueError:
             raise HTTPException(400, f"date 格式应为 YYYY-MM-DD, 收到: {date}")
-    return auction_benchmark.get_auction_benchmark(
-        request.app.state.repo.store.data_dir, target
-    )
+    data_dir = request.app.state.repo.store.data_dir
+    strategy = _resolve_auction_strategy(request, strategy_id, for_windvane=True)
+    if strategy is not None:
+        return auction_benchmark.get_strategy_benchmark(
+            request.app.state.repo, data_dir, target, strategy
+        )
+    return auction_benchmark.get_auction_benchmark(data_dir, target)
 
 
 @router.get("/auction-scan")
 def get_auction_scan(
     request: Request,
     date: str | None = Query(default=None, description="目标日 YYYY-MM-DD, 缺省取最近一次扫描"),
+    strategy_id: int | None = Query(default=None, description="竞价策略 id; 缺省按账号偏好, 0=系统默认策略"),
 ):
     """全市场竞价扫描结果 (9:25 竞价终态后自动采集, 按日落盘)。
 
-    口径: 高开 ≥5% 且竞价量比 ≥10。登录用户可读; 无数据时 state=no_data。
+    落盘里带了当日快照池时可即时按任意策略重算; 策略功能上线前的历史日落回默认结果。
     """
     target = None
     if date:
@@ -90,15 +126,22 @@ def get_auction_scan(
             target = date_cls.fromisoformat(date)
         except ValueError:
             raise HTTPException(400, f"date 格式应为 YYYY-MM-DD, 收到: {date}")
-    return auction_scan.get_scan(request.app.state.repo.store.data_dir, target)
+    strategy = _resolve_auction_strategy(request, strategy_id, for_windvane=False)
+    return auction_scan.get_scan_with_strategy(
+        request.app.state.repo, request.app.state.repo.store.data_dir, target, strategy
+    )
 
 
 @router.post("/auction-scan/run")
 def run_auction_scan(request: Request, _: dict = Depends(require_admin)):
-    """管理员手动触发全市场竞价扫描 (force 绕过时间窗, 用于补扫/测试)。"""
+    """管理员手动触发全市场竞价扫描 (force 绕过时间窗, 用于补扫/测试)。
+
+    按当前账号选用的扫描策略执行, 落盘同时保存快照池。
+    """
     repo = request.app.state.repo
     capset = getattr(request.app.state, "capabilities", None)
-    return auction_scan.run_auction_scan(repo, capset, force=True)
+    strategy = _resolve_auction_strategy(request, None, for_windvane=False)
+    return auction_scan.run_auction_scan(repo, capset, force=True, strategy=strategy)
 
 
 @router.post("/analyze")

@@ -16,6 +16,7 @@ from app.api import (
     abnormal,
     alerts,
     analysis,
+    auction_strategy as auction_strategy_api,
     backtest,
     chan,
     data,
@@ -124,6 +125,15 @@ async def _application_lifespan(app: FastAPI):
                     logger.warning("admin bootstrap skipped: %s", e)
     except Exception as e:  # noqa: BLE001
         logger.warning("user store init failed: %s", e)
+
+    # 竞价异动策略: 系统内置策略落库 + 为管理员账号预置「追涨猫」(幂等)
+    try:
+        from app.services import auction_strategy
+        seed = auction_strategy.ensure_admin_seed()
+        if seed.get("created"):
+            logger.info("auction strategies seeded for admins: %s", seed["created"])
+    except Exception as e:  # noqa: BLE001
+        logger.warning("auction strategy seed failed: %s", e)
 
     # 数据层
     store = DataStore()
@@ -564,6 +574,7 @@ app.include_router(ext_data.router)
 app.include_router(financials.router)
 app.include_router(stock_analysis.router)
 app.include_router(market_recap.router)
+app.include_router(auction_strategy_api.router)
 app.include_router(settings_api.router)
 app.include_router(strategy.router)
 app.include_router(signals.router)

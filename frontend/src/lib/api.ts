@@ -875,6 +875,51 @@ export interface AuctionBenchmarkPayload {
   count?: number
   message?: string
   items?: AuctionBenchmarkItem[]
+  /** 自定义竞价策略元信息; 缺省表示同花顺原生名单 */
+  strategy?: AuctionStrategyMeta | null
+  recomputed?: boolean
+  note?: string
+}
+
+// ===== 竞价异动策略 =====
+export interface AuctionStrategyMeta {
+  id: number | null
+  name: string
+  is_system: boolean
+}
+
+export interface AuctionStrategyRules {
+  gap_pct_min: number              // 开盘涨幅下限 %
+  intensity_pct_min: number        // 竞价强度下限 % (竞价量/昨日全天量)
+  intensity_pct_max: number | null // 上限 %, null=不限
+  exclude_st: boolean              // 排除 ST / 退市
+  min_listed_days: number | null   // 上市交易日数下限
+  boards: string[]                 // main/star/gem/bj, 空=不限
+  prev_day_limit_up: boolean       // 昨日涨停
+  prev_day_first_board: boolean    // 昨日首板
+  top_n: number
+}
+
+export interface AuctionStrategy {
+  id: number
+  owner_id: number
+  name: string
+  description: string
+  rules: AuctionStrategyRules
+  is_system: boolean
+  enabled: boolean
+  updated_at: number
+}
+
+export interface AuctionStrategyListPayload {
+  items: AuctionStrategy[]
+  defaults: AuctionStrategyRules
+  boards: Record<string, string>
+}
+
+export interface AuctionPrefs {
+  scan_strategy_id: number
+  windvane_strategy_id: number | null
 }
 
 export interface AuctionScanItem {
@@ -885,6 +930,7 @@ export interface AuctionScanItem {
   gap_pct: number
   intensity_pct: number
   volume_hands: number
+  board?: string
 }
 
 export interface AuctionScanPayload {
@@ -894,6 +940,11 @@ export interface AuctionScanPayload {
   scanned?: number
   message?: string
   items?: AuctionScanItem[]
+  /** 本次结果所用策略 (included in scan payload) */
+  strategy?: AuctionStrategyMeta | null
+  rules?: AuctionStrategyRules
+  recomputed?: boolean
+  note?: string
 }
 
 // ===== Strategy Engine =====
@@ -3869,18 +3920,41 @@ export const api = {
     ),
 
   /** 盘前风向标 (fuyao 专有; 同花顺竞价筛选名单, 含当日/次日真实收益) */
-  auctionBenchmark: (date?: string) =>
-    request<AuctionBenchmarkPayload>(
-      `/api/market-recap/auction-benchmark${date ? `?date=${encodeURIComponent(date)}` : ''}`,
-    ),
+  auctionBenchmark: (date?: string, strategyId?: number | null) => {
+    const qs = new URLSearchParams()
+    if (date) qs.set('date', date)
+    if (strategyId != null) qs.set('strategy_id', String(strategyId))
+    const q = qs.toString()
+    return request<AuctionBenchmarkPayload>(`/api/market-recap/auction-benchmark${q ? `?${q}` : ''}`)
+  },
 
-  auctionScan: (date?: string) =>
-    request<AuctionScanPayload>(
-      `/api/market-recap/auction-scan${date ? `?date=${encodeURIComponent(date)}` : ''}`,
-    ),
+  auctionScan: (date?: string, strategyId?: number | null) => {
+    const qs = new URLSearchParams()
+    if (date) qs.set('date', date)
+    if (strategyId != null) qs.set('strategy_id', String(strategyId))
+    const q = qs.toString()
+    return request<AuctionScanPayload>(`/api/market-recap/auction-scan${q ? `?${q}` : ''}`)
+  },
 
   auctionScanRun: () =>
     request<AuctionScanPayload>(`/api/market-recap/auction-scan/run`, { method: 'POST' }),
+
+  // ===== 竞价异动策略 (账号私有, 系统内置只读) =====
+  auctionStrategies: () => request<AuctionStrategyListPayload>('/api/auction/strategies'),
+
+  auctionStrategyCreate: (payload: { name: string; description?: string; rules: Partial<AuctionStrategyRules> }) =>
+    request<AuctionStrategy>('/api/auction/strategies', { method: 'POST', body: JSON.stringify(payload) }),
+
+  auctionStrategyUpdate: (id: number, patch: { name?: string; description?: string; rules?: Partial<AuctionStrategyRules> }) =>
+    request<AuctionStrategy>(`/api/auction/strategies/${id}`, { method: 'PUT', body: JSON.stringify(patch) }),
+
+  auctionStrategyDelete: (id: number) =>
+    request<{ ok: boolean }>(`/api/auction/strategies/${id}`, { method: 'DELETE' }),
+
+  auctionPrefs: () => request<AuctionPrefs>('/api/auction/prefs'),
+
+  auctionSetPrefs: (payload: AuctionPrefs) =>
+    request<AuctionPrefs>('/api/auction/prefs', { method: 'PUT', body: JSON.stringify(payload) }),
 
   reviewReportSave: (r: {
     as_of: string; focus?: string; content: string

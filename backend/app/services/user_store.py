@@ -123,6 +123,34 @@ def _init_schema() -> None:
             )
             """
         )
+        # 竞价异动策略 (owner_id=0 为系统内置, 全员可见; 其余为各账号自建)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auction_strategies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_id INTEGER NOT NULL DEFAULT 0,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                rules TEXT NOT NULL,
+                is_system INTEGER NOT NULL DEFAULT 0,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                UNIQUE(owner_id, name)
+            )
+            """
+        )
+        # 每个账号选用的策略: 全市场扫描 / 盘前风向标 (0/NULL = 系统默认/同花顺原生名单)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auction_strategy_prefs (
+                user_id INTEGER PRIMARY KEY,
+                scan_strategy_id INTEGER,
+                windvane_strategy_id INTEGER,
+                updated_at REAL NOT NULL
+            )
+            """
+        )
     _migrate_schema()
 
 

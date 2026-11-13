@@ -8,7 +8,7 @@ import {
 import {
   api, type AbnormalIntradayRow, type AbnormalOverview, type AbnormalRow,
   type AbnormalStatus, type AuctionBenchmarkItem, type AuctionBenchmarkPayload,
-  type AuctionScanItem, type IntradaySignalKey,
+  type AuctionPrefs, type AuctionScanItem, type AuctionStrategyRules, type IntradaySignalKey,
 } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { storage } from '@/lib/storage'
@@ -18,6 +18,8 @@ import { fmtPrice, fmtPct, priceColorClass } from '@/lib/format'
 import { boardTag } from '@/components/stock-table/primitives'
 import { PageHeader } from '@/components/PageHeader'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
+import { AuctionStrategyDialog } from '@/components/auction/AuctionStrategyDialog'
+import { toast } from '@/components/Toast'
 import { useQuoteStatus } from '@/lib/useSharedQueries'
 
 /**
@@ -168,16 +170,52 @@ const _BENCH_CHASE_RISK_PCT = 5
 function AuctionView({ onOpenStock }: {
   onOpenStock: (symbol: string, name?: string, navList?: NavItem[]) => void
 }) {
+  const qc = useQueryClient()
+  const [dialogOpen, setDialogOpen] = useState(false)
+
+  // 策略清单 + 账号选用偏好
+  const strategiesQ = useQuery({
+    queryKey: ['auction-strategies'],
+    queryFn: () => api.auctionStrategies(),
+    staleTime: 60_000,
+    retry: 1,
+  })
+  const prefsQ = useQuery({
+    queryKey: ['auction-prefs'],
+    queryFn: () => api.auctionPrefs(),
+    staleTime: 60_000,
+    retry: 1,
+  })
+
+  const prefs = prefsQ.data
+  const scanId = prefs?.scan_strategy_id ?? 0
+  const windvaneId = prefs?.windvane_strategy_id ?? null
+
+  const savePrefs = useMutation({
+    mutationFn: (p: AuctionPrefs) => api.auctionSetPrefs(p),
+    onSuccess: r => {
+      qc.setQueryData(['auction-prefs'], r)
+      qc.invalidateQueries({ queryKey: ['auction-scan'] })
+      qc.invalidateQueries({ queryKey: ['auction-benchmark'] })
+    },
+    onError: e => toast((e as Error)?.message?.slice(0, 80) || '保存失败', 'error'),
+  })
+
   const q = useQuery({
-    queryKey: ['auction-benchmark', 'latest'],
-    queryFn: () => api.auctionBenchmark(),
+    queryKey: ['auction-benchmark', 'latest', windvaneId],
+    queryFn: () => api.auctionBenchmark(undefined, windvaneId),
     staleTime: 5 * 60_000,
     retry: 1,
   })
 
+  const strategies = strategiesQ.data?.items ?? []
+  const defaults = strategiesQ.data?.defaults
+  const boardLabels = strategiesQ.data?.boards ?? {}
+
   // fuyao 未配置: 整个 tab 的统一引导态 (风向标与全市场扫描都依赖 fuyao),
   // 不再展示零散的降级卡/占位卡 — 与偏移 tab「监控未开启」空态同款式
-  if (q.data?.state === 'source_unavailable') {
+  // 注: 风向标选了自建策略时走本地快照, 不依赖 fuyao, 不触发该引导
+  if (q.data?.state === 'source_unavailable' && windvaneId == null) {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="m-auto rounded-card border border-border bg-surface p-8 text-center">
@@ -201,19 +239,119 @@ function AuctionView({ onOpenStock }: {
     )
   }
 
+  const windvaneStrategy = windvaneId == null ? null : strategies.find(s => s.id === windvaneId) ?? null
+
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 overflow-y-auto">
+      {/* 策略选择条: 扫描策略 / 风向标数据源 / 管理 */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-border bg-surface/60 px-3 py-2">
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-muted">
+          <Settings2 className="h-3 w-3" />
+          竞价策略
+        </span>
+        <label className="inline-flex items-center gap-1.5 text-[10px] text-muted">
+          扫描
+          <select
+            value={scanId}
+            onChange={e => savePrefs.mutate({ scan_strategy_id: Number(e.target.value), windvane_strategy_id: windvaneId })}
+            disabled={strategiesQ.isLoading || savePrefs.isPending}
+            className="h-7 max-w-[220px] rounded-btn border border-border bg-base px-1.5 text-[11px] text-foreground outline-none focus:border-accent"
+          >
+            {strategies.map(s => (
+              <option key={s.id} value={s.id}>{s.is_system ? `${s.name}(内置)` : s.name}</option>
+            ))}
+            {strategies.length === 0 && <option value={0}>默认 · 高开≥5% + 竞价爆量≥15%</option>}
+          </select>
+        </label>
+        <label className="inline-flex items-center gap-1.5 text-[10px] text-muted">
+          风向标
+          <select
+            value={windvaneId ?? ''}
+            onChange={e => {
+              const v = e.target.value
+              savePrefs.mutate({ scan_strategy_id: scanId, windvane_strategy_id: v === '' ? null : Number(v) })
+            }}
+            disabled={strategiesQ.isLoading || savePrefs.isPending}
+            className="h-7 max-w-[220px] rounded-btn border border-border bg-base px-1.5 text-[11px] text-foreground outline-none focus:border-accent"
+          >
+            <option value="">同花顺原生名单</option>
+            {strategies.map(s => (
+              <option key={s.id} value={s.id}>{s.is_system ? `${s.name}(内置)` : s.name}</option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={() => setDialogOpen(true)}
+          className="ml-auto inline-flex h-7 items-center gap-1 rounded-btn border border-border px-2.5 text-[11px] text-foreground transition-colors hover:bg-elevated"
+        >
+          <Settings2 className="h-3 w-3" />
+          策略管理
+        </button>
+      </div>
+
       <BenchmarkCard q={q} onOpenStock={onOpenStock} />
 
       {/* 全市场竞价扫描: 9:25 竞价终态后自动采集, 按日落盘 */}
-      <AuctionScanCard onOpenStock={onOpenStock} />
+      <AuctionScanCard strategyId={scanId} onOpenStock={onOpenStock} />
 
       <p className="px-1 text-[10px] leading-relaxed text-muted/70">
-        风向标为同花顺盘前竞价筛选名单 (每日约 5~6 只)。60 日回测: 名单当日开盘买入均值 +0.54%
-        (超额 +0.44%), 但高开 ≥5% 子集当日 -1.97% — 追高是陷阱, 次日无显著优势, 仅作当日观察。
+        {windvaneStrategy ? (
+          <>
+            风向标使用自建策略「{windvaneStrategy.name}」: {rulesSummary(windvaneStrategy.rules)}。
+            名单与收益均由本地 9:26 落盘的竞价快照重算, 条件越宽样本越多; 与同花顺名单口径不同, 不可直接混比。
+          </>
+        ) : (
+          <>
+            风向标为同花顺盘前竞价筛选名单 (每日约 5~6 只)。60 日回测: 名单当日开盘买入均值 +0.54%
+            (超额 +0.44%), 但高开 ≥5% 子集当日 -1.97% — 追高是陷阱, 次日无显著优势, 仅作当日观察。
+          </>
+        )}
       </p>
+
+      {dialogOpen && (
+        <AuctionStrategyDialog
+          strategies={strategies}
+          defaults={defaults ?? DEFAULT_AUCTION_RULES}
+          boards={boardLabels}
+          onClose={() => setDialogOpen(false)}
+          onSaved={() => {
+            qc.invalidateQueries({ queryKey: ['auction-strategies'] })
+            qc.invalidateQueries({ queryKey: ['auction-scan'] })
+            qc.invalidateQueries({ queryKey: ['auction-benchmark'] })
+          }}
+        />
+      )}
     </div>
   )
+}
+
+/** 兜底默认条件(接口未返回时用于新建表单) */
+const DEFAULT_AUCTION_RULES: AuctionStrategyRules = {
+  gap_pct_min: 5,
+  intensity_pct_min: 15,
+  intensity_pct_max: null,
+  exclude_st: true,
+  min_listed_days: null,
+  boards: [],
+  prev_day_limit_up: false,
+  prev_day_first_board: false,
+  top_n: 60,
+}
+
+/** 一句话条件摘要, 用于页脚与风向标说明 */
+function rulesSummary(r: AuctionStrategyRules): string {
+  const parts: string[] = []
+  parts.push(`高开≥${r.gap_pct_min}%`)
+  parts.push(r.intensity_pct_max != null
+    ? `竞价强度 ${r.intensity_pct_min}%~${r.intensity_pct_max}%`
+    : `竞价强度≥${r.intensity_pct_min}%`)
+  if (r.exclude_st) parts.push('非ST')
+  if (r.min_listed_days) parts.push(`上市≥${r.min_listed_days}日`)
+  if (r.prev_day_limit_up) parts.push(r.prev_day_first_board ? '昨日首板' : '昨日涨停')
+  const boardMap: Record<string, string> = { main: '主板', star: '科创板', gem: '创业板', bj: '北交所' }
+  if (r.boards?.length) parts.push(r.boards.map(b => boardMap[b] ?? b).join('/'))
+  return parts.join(' · ')
 }
 
 function BenchmarkCard({ q, onOpenStock }: {
@@ -281,16 +419,21 @@ function BenchmarkCard({ q, onOpenStock }: {
             )}
           </span>
           <span className="mt-0.5 block text-[10px] text-muted">
-            {d.trade_date} · {items.length} 只 · 同花顺竞价筛选
+            {d.trade_date} · {items.length} 只 · {d.strategy ? `策略 · ${d.strategy.name}` : '同花顺竞价筛选'}
             {avgOc != null && (
               <> · 当日开盘买均值 <span className={priceColorClass(avgOc)}>{fmtPct(avgOc)}</span></>
             )}
           </span>
         </span>
         <span className="ml-auto text-right text-[9px] leading-tight text-muted/70">
-          次日无优势<br />仅当日观察
+          {d.strategy ? '本地快照重算' : '次日无优势'}
+          <br />{d.strategy ? (d.recomputed === false ? '历史日无快照池' : '按策略条件筛选') : '仅当日观察'}
         </span>
       </div>
+
+      {d.note && (
+        <p className="border-t border-border/60 bg-warning/5 px-4 py-1.5 text-[10px] text-warning">{d.note}</p>
+      )}
 
       {/* 名单 */}
       {items.length === 0 ? (
@@ -305,7 +448,8 @@ function BenchmarkCard({ q, onOpenStock }: {
           </div>
           {items.map((i: AuctionBenchmarkItem) => {
             const gap = i.auction_pct ?? null
-            const chase = (gap ?? 0) >= _BENCH_CHASE_RISK_PCT
+            // 「追高风险」是同花顺 60 日回测口径, 自建策略下不适用
+            const chase = !d.strategy && (gap ?? 0) >= _BENCH_CHASE_RISK_PCT
             return (
               <button
                 key={i.thscode}
@@ -361,13 +505,14 @@ function BenchmarkCard({ q, onOpenStock }: {
 // 全市场竞价扫描卡 (9:25 竞价终态后自动采集)
 // ================================================================
 
-function AuctionScanCard({ onOpenStock }: {
+function AuctionScanCard({ strategyId, onOpenStock }: {
+  strategyId?: number
   onOpenStock: (symbol: string, name?: string, navList?: NavItem[]) => void
 }) {
   const qc = useQueryClient()
   const q = useQuery({
-    queryKey: ['auction-scan', 'latest'],
-    queryFn: () => api.auctionScan(),
+    queryKey: ['auction-scan', 'latest', strategyId ?? 0],
+    queryFn: () => api.auctionScan(undefined, strategyId ?? null),
     staleTime: 5 * 60_000,
     retry: 1,
   })
@@ -425,8 +570,8 @@ function AuctionScanCard({ onOpenStock }: {
               </span>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-              工作日 9:26 自动扫描全市场 (实测 5580 只约 2 秒), 筛出高开 ≥5% 且竞价强度 ≥15%（竞价量占昨日全天量）
-              的标的并按日落盘积累历史。竞价明细无历史接口, 数据从首个交易日采集起积累。
+              工作日 9:26 自动扫描全市场 (实测 5580 只约 2 秒), 按上方所选策略条件筛选并按日落盘积累历史。
+              落盘同时保留当日全市场竞价快照, 之后切换策略可即时重算, 不必等下一交易日。
               {d?.state === 'window_closed' ? ' 当前不在竞价窗口, 本日已跳过。' : ''}
             </p>
             {isAdmin && (
@@ -459,7 +604,10 @@ function AuctionScanCard({ onOpenStock }: {
             <span className="text-[13px] font-semibold text-foreground">全市场竞价扫描</span>
           </span>
           <span className="mt-0.5 block text-[10px] text-muted">
-            {d.date} · 命中 {items.length} 只 (扫描 {d.scanned ?? '—'} 只) · 高开≥5% 且竞价强度≥15%
+            {d.date} · 命中 {items.length} 只 (扫描 {d.scanned ?? '—'} 只)
+            {d.strategy ? ` · ${d.strategy.name}` : ''}
+            {d.rules ? ` · ${rulesSummary(d.rules)}` : ''}
+            {d.recomputed === false ? ' · 历史日无快照池' : ''}
           </span>
         </span>
         {isAdmin && (
@@ -473,6 +621,9 @@ function AuctionScanCard({ onOpenStock }: {
           </button>
         )}
       </div>
+      {d.note && (
+        <p className="border-t border-border/60 bg-warning/5 px-4 py-1.5 text-[10px] text-warning">{d.note}</p>
+      )}
       {items.length > 0 && (
         <div className="max-h-[320px] overflow-y-auto border-t border-border">
           {items.map((it, i) => (
