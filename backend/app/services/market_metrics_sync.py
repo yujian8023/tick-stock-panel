@@ -162,6 +162,18 @@ def build(data_dir: Path) -> pl.DataFrame:
     else:
         logger.warning("market_metrics: 行业拥挤度表缺失 %s", crowd_p)
 
+    # 核心 ETF 篮子成交额序列（flow 分类 3 列）。缺失时留 null, 页面按无数据处理。
+    try:
+        from app.services import etf_flow
+
+        etf_series = etf_flow.build_series(data_dir)
+        if not etf_series.is_empty():
+            base = base.join(etf_series, on="date", how="left")
+        else:
+            logger.warning("market_metrics: ETF 篮子序列为空，etf_* 指标置空")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("market_metrics: ETF 篮子序列构建失败 %s", exc)
+
     return base.with_columns(pl.col("date").cast(pl.Date)).sort("date")
 
 
@@ -176,6 +188,13 @@ def rebuild(data_dir: Path) -> dict:
         industry_crowd_sync.rebuild(data_dir)
     except Exception as exc:  # noqa: BLE001
         logger.warning("industry_crowd rebuild failed (soft): %s", exc)
+    # ETF 篮子成交额是 flow 分类 3 列的来源；增量拉取失败不阻断宽表（列记空值）。
+    try:
+        from app.services import etf_flow
+
+        etf_flow.sync(data_dir, days=30)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("etf_flow sync failed (soft): %s", exc)
     base = build(data_dir)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_p.with_suffix(".parquet.tmp")
