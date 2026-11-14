@@ -58,6 +58,7 @@ LOCAL_INDEX = {
     "hs300": "000300.SH",
     "csi1000": "000852.SH",
     "cyb": "399006.SZ",
+    "csi_div": "000922.SH",
 }
 
 
@@ -148,12 +149,17 @@ def build(data_dir: Path) -> pl.DataFrame:
     base = reg
     ext_dir = Path(data_dir) / EXT_DIRNAME
     for name, mapping in EXT_SERIES:
-        frame = None
+        frame = _pick_ext(ext_dir, name, mapping)
         sym = LOCAL_INDEX.get(name)
         if sym and mapping.get("close"):
-            frame = _load_local_index(data_dir, sym, mapping["close"])
-        if frame is None:
-            frame = _pick_ext(ext_dir, name, mapping)
+            local = _load_local_index(data_dir, sym, mapping["close"])
+            if local is not None:
+                # 本地权威值覆盖同日 ext；ext 独有的尾部日期保留（本地尚未同步到的部分）
+                frame = local if frame is None else (
+                    pl.concat([local, frame], how="vertical")
+                    .unique(subset=["date"], keep="first")
+                    .sort("date")
+                )
         if frame is None:
             logger.warning("market_metrics: ext 序列缺失 %s，相关指标置空", name)
             for src, dst in mapping.items():
