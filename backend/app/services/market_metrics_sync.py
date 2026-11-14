@@ -174,6 +174,18 @@ def build(data_dir: Path) -> pl.DataFrame:
     except Exception as exc:  # noqa: BLE001
         logger.warning("market_metrics: ETF 篮子序列构建失败 %s", exc)
 
+    # 沪市核心 ETF 净申购序列（flow 分类 2 列）。份额源为上交所披露，缺数据时留 null。
+    try:
+        from app.services import etf_share
+
+        net_series = etf_share.build_series(data_dir)
+        if not net_series.is_empty():
+            base = base.join(net_series, on="date", how="left")
+        else:
+            logger.warning("market_metrics: ETF 净申购序列为空，etf_net_sub_* 置空")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("market_metrics: ETF 净申购序列构建失败 %s", exc)
+
     return base.with_columns(pl.col("date").cast(pl.Date)).sort("date")
 
 
@@ -195,6 +207,14 @@ def rebuild(data_dir: Path) -> dict:
         etf_flow.sync(data_dir, days=30)
     except Exception as exc:  # noqa: BLE001
         logger.warning("etf_flow sync failed (soft): %s", exc)
+    # ETF 每日份额是 flow 分类 etf_net_sub_* 两列的来源；增量回补最近窗口，失败不阻断宽表。
+    try:
+        from app.services import etf_share
+
+        etf_share.sync_shares(data_dir, days=10)
+        etf_share.sync_nav_if_stale(data_dir)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("etf_share sync failed (soft): %s", exc)
     base = build(data_dir)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_p.with_suffix(".parquet.tmp")
