@@ -307,8 +307,12 @@ def sync_nav(data_dir: str | Path, sleep: float = 0.1, beg: str | None = None) -
             "start": str(merged["date"].min()), "as_of": str(merged["date"].max())}
 
 
-def sync_nav_if_stale(data_dir: str | Path, max_lag_days: int = 5) -> dict:
-    """净值只在缺失或落后于份额时整段重拉，避免盘后每天都打 16 次接口。"""
+def sync_nav_if_stale(data_dir: str | Path, max_lag_days: int = 0) -> dict:
+    """净值只在缺失或落后于份额时整段重拉，避免盘后每天都打 16 次接口。
+
+    容差必须是 0：份额每天更新，若给几天缓冲，净值会一直停在旧日期，
+    新日期的净申购就会用过期净值折算。
+    """
     nv = load_nav(data_dir)
     sh = load_shares(data_dir)
     if nv.is_empty() or sh.is_empty():
