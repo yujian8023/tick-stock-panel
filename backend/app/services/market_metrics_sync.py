@@ -59,6 +59,8 @@ LOCAL_INDEX = {
     "csi1000": "000852.SH",
     "cyb": "399006.SZ",
     "csi_div": "000922.SH",
+    "allshare_value": "000058.SH",
+    "allshare_growth": "000057.SH",
 }
 
 
@@ -254,6 +256,13 @@ def rebuild(data_dir: Path) -> dict:
         etf_share.sync_nav_if_stale(data_dir)
     except Exception as exc:  # noqa: BLE001
         logger.warning("etf_share sync failed (soft): %s", exc)
+    # 国债收益率 / 沪深300 估值这两个外部序列本地库没有，需自己续到最新交易日。
+    try:
+        from app.services import ext_series
+
+        ext_series.sync(data_dir)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("ext_series sync failed (soft): %s", exc)
     base = build(data_dir)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_p.with_suffix(".parquet.tmp")
