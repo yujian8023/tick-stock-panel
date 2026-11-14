@@ -6,7 +6,7 @@
  * - 条件字段与后端 auction_strategy.normalize_rules 一一对应。
  */
 import { useMemo, useState } from 'react'
-import { Plus, Sparkles, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Plus, Sparkles, X } from 'lucide-react'
 import { Modal } from '@/components/Modal'
 import { toast } from '@/components/Toast'
 import { api, type AuctionStrategy, type AuctionStrategyRules } from '@/lib/api'
@@ -50,6 +50,7 @@ export function AuctionStrategyDialog({ strategies, defaults, boards, onClose, o
   const [err, setErr] = useState('')
   const [aiPrompt, setAiPrompt] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
 
   const current = selectedId === 'new' ? null : strategies.find(s => s.id === selectedId) ?? null
   const readonly = !!current?.is_system
@@ -226,6 +227,43 @@ export function AuctionStrategyDialog({ strategies, defaults, boards, onClose, o
               </button>
             </div>
             <p className="mt-1 text-[9px] text-muted">生成只回填下方表单、不会直接保存；可再手动微调后点保存。</p>
+
+            <button
+              type="button"
+              onClick={() => setHelpOpen(v => !v)}
+              className="mt-1.5 flex items-center gap-1 text-[9px] text-muted transition-colors hover:text-foreground"
+            >
+              {helpOpen
+                ? <ChevronDown className="h-2.5 w-2.5 shrink-0" />
+                : <ChevronRight className="h-2.5 w-2.5 shrink-0" />}
+              可用的 9 个条件 — 流通市值、换手率、封单额等暂不支持
+            </button>
+
+            {helpOpen && (
+              <div className="mt-1.5 rounded-btn border border-border/70 bg-base/60 px-2 py-1.5">
+                <ul className="grid grid-cols-2 gap-x-3 gap-y-1 text-[9px] leading-snug text-muted">
+                  {[
+                    ['开盘涨幅 ≥', '竞价相对昨收的涨幅(%)'],
+                    ['竞价强度 ≥', '竞价量 / 昨日全天量(%)'],
+                    ['竞价强度 ≤', '上限, 留空 = 不限'],
+                    ['排除 ST / 退市', '简称过滤'],
+                    ['上市交易日 ≥', '近似: 最近 N+1 日都有日K'],
+                    ['板块', '主板 / 科创 / 创业 / 北交'],
+                    ['昨日涨停', '上一交易日收盘涨停'],
+                    ['昨日首板', '昨涨停且前日未涨停'],
+                    ['命中条数上限', '按竞价强度降序截取'],
+                  ].map(([k, v]) => (
+                    <li key={k} className="min-w-0">
+                      <span className="text-foreground/80">{k}</span>
+                      <span className="ml-1 text-muted/85">{v}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1.5 border-t border-border/60 pt-1 text-[9px] text-muted/85">
+                  这些也是扫描唯一能算的量: 竞价只有开盘价和竞价成交量, 其余指标要等 9:30 之后才有。
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
