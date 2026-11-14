@@ -51,6 +51,34 @@ EXT_SERIES: list[tuple[str, dict[str, str]]] = [
     ("hs300_pe", {"date": "date", "pe_ttm": "hs300_pe"}),
 ]
 
+# ext/*.parquet 是离线快照，没有自动同步任务，会冻结在最后回补日（且可能抓到盘中价）。
+# 这四类宽基指数在本地指数库 kline_index_daily 里有每日更新的权威收盘价，优先取本地。
+LOCAL_INDEX = {
+    "sh": "000001.SH",
+    "hs300": "000300.SH",
+    "csi1000": "000852.SH",
+    "cyb": "399006.SZ",
+}
+
+
+def _load_local_index(data_dir: Path, symbol: str, target_col: str) -> pl.DataFrame | None:
+    root = Path(data_dir) / "kline_index_daily"
+    if not root.exists():
+        return None
+    try:
+        df = (
+            pl.scan_parquet(str(root / "date=*" / "*.parquet"))
+            .filter(pl.col("symbol") == symbol)
+            .select([pl.col("date"), pl.col("close").cast(pl.Float64).alias(target_col)])
+            .collect()
+            .sort("date")
+            .unique(subset=["date"], keep="last")
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("market_metrics: 本地指数 %s 读取失败 %s", symbol, exc)
+        return None
+    return df if not df.is_empty() else None
+
 
 def _paths(data_dir: Path) -> tuple[Path, Path, Path]:
     root = Path(data_dir)
@@ -120,7 +148,12 @@ def build(data_dir: Path) -> pl.DataFrame:
     base = reg
     ext_dir = Path(data_dir) / EXT_DIRNAME
     for name, mapping in EXT_SERIES:
-        frame = _pick_ext(ext_dir, name, mapping)
+        frame = None
+        sym = LOCAL_INDEX.get(name)
+        if sym and mapping.get("close"):
+            frame = _load_local_index(data_dir, sym, mapping["close"])
+        if frame is None:
+            frame = _pick_ext(ext_dir, name, mapping)
         if frame is None:
             logger.warning("market_metrics: ext 序列缺失 %s，相关指标置空", name)
             for src, dst in mapping.items():
