@@ -70,9 +70,11 @@ METRICS: list[dict] = [
     {"key": "etf_breadth", "cat": "flow", "name": "ETF放量广度", "unit": "%", "heat": 1, "digits": 0,
      "desc": "20 只中 20 日中位倍数 ≥1.5 的占比，衡量放量扩散范围", "since": "2021"},
     {"key": "etf_net_sub_yi", "cat": "flow", "name": "沪市核心ETF净申购", "unit": "亿", "heat": 0, "digits": 0,
-     "desc": "16 只沪市核心 ETF 当日一级市场净申购（份额变化×单位净值），正为净申购、负为净赎回；仅沪市口径，不含深市", "since": "2015"},
+     "desc": "16 只沪市核心 ETF 当日一级市场净申购（份额变化×单位净值），正为净申购、负为净赎回；仅沪市口径，不含深市", "since": "2015",
+     "overlay": "sh_close", "overlay_name": "上证综指"},
     {"key": "etf_net_sub_5d", "cat": "flow", "name": "沪市核心ETF净申购5日", "unit": "亿", "heat": 0, "digits": 0,
-     "desc": "近 5 个交易日净申购累计（亿），用于看资金进出的持续方向，抵消单日噪声", "since": "2015"},
+     "desc": "近 5 个交易日净申购累计（亿），用于看资金进出的持续方向，抵消单日噪声", "since": "2015",
+     "overlay": "sh_close", "overlay_name": "上证综指"},
     {"key": "ind_conc5", "cat": "crowd", "name": "前5行业成交占比", "unit": "%", "heat": 1, "digits": 1,
      "scale": 100, "desc": "成交额前 5 行业占全市场比重，越高越集中", "since": "2005"},
     {"key": "ind_dispersion", "cat": "crowd", "name": "行业涨跌离散度", "unit": "", "heat": 0, "digits": 2,
@@ -251,10 +253,22 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
         sel = sel.filter(pl.col("date") <= pl.lit(end).str.to_date(strict=False))
     digits = int(meta.get("digits", 2))
     scale = float(meta.get("scale", 1.0))
+    sel_rows = sel.to_dicts()
     rows = [
         {"date": str(r["date"]), "value": round(r["_v"] * scale, digits)}
-        for r in sel.to_dicts() if r["_v"] is not None
+        for r in sel_rows if r["_v"] is not None
     ]
+    # 参照序列（如 sh_close）：只做可视化对照，不参与本指标的分位/极值统计。
+    ov_key = meta.get("overlay")
+    overlay = None
+    if ov_key and ov_key in sel.columns:
+        overlay = {
+            "name": meta.get("overlay_name", ov_key),
+            "rows": [
+                {"date": str(r["date"]), "value": round(float(r[ov_key]), 2)}
+                for r in sel_rows if r.get(ov_key) is not None
+            ],
+        }
     return {
         "metric": key,
         "found": True,
@@ -263,6 +277,7 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
         "desc": meta.get("desc", ""),
         "digits": meta.get("digits", 2),
         "rows": rows,
+        "overlay": overlay,
         "stats": {k: payload.get(k) for k in ("value", "pct_roll", "pct_all", "p10", "p50", "p90", "signal", "signal_level", "heat")},
     }
 

@@ -403,6 +403,8 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
               p10={series.data.stats?.p10 ?? null}
               p90={series.data.stats?.p90 ?? null}
               color={metric.heat === 0 ? '#64748b' : LEVEL_COLOR[metric.signal_level]}
+              overlay={series.data.overlay ?? null}
+              unit={metric.unit}
             />
           ) : (
             <div className="flex h-72 items-center justify-center text-xs text-muted">
@@ -416,6 +418,11 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
             样本 {metric.samples.toLocaleString()} 个交易日，自 {metric.since} 起。
             灰色虚线为近 5 年的 10% / 90% 分位值；默认展示最近 5 年，可拖动下方滑块查看全历史。
           </p>
+          {series.data?.overlay && series.data.overlay.rows.length > 0 && (
+            <p className="mt-1">
+              橙色线为{series.data.overlay.name}（右轴），仅作走势对照，不参与本指标的分位与极值计算。
+            </p>
+          )}
           {metric.heat !== 0 && (
             <p className="mt-1">
               冷热方向：{metric.heat > 0 ? '数值越高越偏热' : '数值越高越偏冷（利于抄底）'}；
@@ -442,11 +449,15 @@ function SeriesChart({
   p10,
   p90,
   color,
+  overlay,
+  unit,
 }: {
   rows: { date: string; value: number }[]
   p10: number | null
   p90: number | null
   color: string
+  overlay?: { name: string; rows: { date: string; value: number }[] } | null
+  unit?: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const instRef = useRef<echarts.EChartsType | null>(null)
@@ -456,14 +467,41 @@ function SeriesChart({
     const xs = rows.map((r) => r.date)
     const ys = rows.map((r) => r.value)
     const zoomStart = Math.max(0, xs.length - 1250)
+    const hasOverlay = !!overlay && overlay.rows.length > 0
+    // 参照序列按主序列的日期轴对齐，缺日期留 null（不连接），避免错位
+    const ovMap = hasOverlay ? new Map(overlay!.rows.map((r) => [r.date, r.value])) : null
+    const ovYs = ovMap ? xs.map((d) => (ovMap.has(d) ? ovMap.get(d)! : null)) : []
     return {
       animation: false,
-      grid: { left: 52, right: 16, top: 12, bottom: 44 },
+      grid: { left: 52, right: hasOverlay ? 54 : 16, top: hasOverlay ? 26 : 12, bottom: 44 },
+      legend: hasOverlay
+        ? {
+            data: ['指标值', overlay!.name],
+            top: 2,
+            itemWidth: 12,
+            itemHeight: 8,
+            textStyle: { fontSize: 10, color: '#94a3b8' },
+          }
+        : undefined,
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'line' },
         textStyle: { fontSize: 11 },
-        valueFormatter: (v) => (v === undefined || v === null ? '—' : Number(v).toString()),
+        formatter: (params: any) => {
+          const arr = (Array.isArray(params) ? params : [params]) as {
+            marker?: string
+            seriesName?: string
+            value?: number | null
+            axisValue?: string
+            seriesIndex?: number
+          }[]
+          const head = arr[0]?.axisValue ?? ''
+          const lines = arr.map((p) => {
+            const v = p.value === null || p.value === undefined ? '—' : String(p.value)
+            return `${p.marker ?? ''} ${p.seriesName ?? ''}: ${v}${p.seriesIndex === 0 ? (unit ?? '') : ''}`
+          })
+          return [head, ...lines].join('<br/>')
+        },
       },
       xAxis: {
         type: 'category',
@@ -472,12 +510,29 @@ function SeriesChart({
         axisLabel: { fontSize: 10, hideOverlap: true, color: '#94a3b8' },
         axisLine: { lineStyle: { color: '#cbd5e1' } },
       },
-      yAxis: {
-        type: 'value',
-        scale: true,
-        axisLabel: { fontSize: 10, color: '#94a3b8' },
-        splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
-      },
+      yAxis: hasOverlay
+        ? [
+            {
+              type: 'value',
+              scale: true,
+              axisLabel: { fontSize: 10, color: '#94a3b8' },
+              splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+            },
+            {
+              type: 'value',
+              scale: true,
+              position: 'right',
+              axisLabel: { fontSize: 10, color: '#f59e0b' },
+              splitLine: { show: false },
+              axisLine: { show: true, lineStyle: { color: '#f59e0b' } },
+            },
+          ]
+        : {
+            type: 'value',
+            scale: true,
+            axisLabel: { fontSize: 10, color: '#94a3b8' },
+            splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+          },
       dataZoom: [
         { type: 'inside', startValue: zoomStart },
         { type: 'slider', height: 16, bottom: 10, startValue: zoomStart, labelFormatter: () => '' },
@@ -502,9 +557,24 @@ function SeriesChart({
             ],
           },
         },
+        ...(hasOverlay
+          ? [
+              {
+                name: overlay!.name,
+                type: 'line' as const,
+                yAxisIndex: 1,
+                data: ovYs,
+                showSymbol: false,
+                connectNulls: false,
+                lineStyle: { width: 1, color: '#f59e0b', opacity: 0.9 },
+                z: 1,
+                silent: true,
+              },
+            ]
+          : []),
       ],
     }
-  }, [rows, p10, p90, color])
+  }, [rows, p10, p90, color, overlay, unit])
 
   useEffect(() => {
     const onResize = () => instRef.current?.resize()
