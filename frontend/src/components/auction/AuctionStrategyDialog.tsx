@@ -6,7 +6,7 @@
  * - 条件字段与后端 auction_strategy.normalize_rules 一一对应。
  */
 import { useMemo, useState } from 'react'
-import { Plus, X } from 'lucide-react'
+import { Plus, Sparkles, X } from 'lucide-react'
 import { Modal } from '@/components/Modal'
 import { toast } from '@/components/Toast'
 import { api, type AuctionStrategy, type AuctionStrategyRules } from '@/lib/api'
@@ -48,6 +48,8 @@ export function AuctionStrategyDialog({ strategies, defaults, boards, onClose, o
   })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [aiPrompt, setAiPrompt] = useState('')
+  const [aiBusy, setAiBusy] = useState(false)
 
   const current = selectedId === 'new' ? null : strategies.find(s => s.id === selectedId) ?? null
   const readonly = !!current?.is_system
@@ -74,6 +76,35 @@ export function AuctionStrategyDialog({ strategies, defaults, boards, onClose, o
       const next = cur.includes(b) ? cur.filter(x => x !== b) : [...cur, b]
       return { ...f, rules: { ...f.rules, boards: next } }
     })
+  }
+
+  const generate = async () => {
+    const desc = aiPrompt.trim()
+    if (!desc) {
+      setErr('先写一句策略思路，例如「主板昨日首板、高开 5% 以上、竞价量占昨日 8~15%」')
+      return
+    }
+    setErr('')
+    setAiBusy(true)
+    try {
+      const draft = await api.auctionStrategyAiDraft(desc)
+      setForm({
+        name: draft.name,
+        description: draft.description,
+        rules: { ...draft.rules, boards: [...(draft.rules.boards ?? [])] },
+      })
+      // 内置策略只读: 把 AI 结果落到「新建」, 避免回填后字段不可编辑
+      if (readonly) {
+        setSelectedId('new')
+        toast('AI 结果已放入「新建策略」，确认后点「创建策略」', 'success')
+      } else {
+        toast('AI 已生成条件，可微调后保存', 'success')
+      }
+    } catch (e) {
+      setErr((e as Error)?.message?.slice(0, 160) || 'AI 生成失败')
+    } finally {
+      setAiBusy(false)
+    }
   }
 
   const save = async () => {
@@ -171,6 +202,31 @@ export function AuctionStrategyDialog({ strategies, defaults, boards, onClose, o
               系统内置策略只读。改参数后点「另存为新策略」即可复制一份自己的。
             </p>
           )}
+
+          <div className="mb-3 rounded-btn border border-accent/30 bg-accent/[0.06] p-2.5">
+            <div className="flex items-center gap-1.5 text-[10px] font-medium text-accent">
+              <Sparkles className="h-3 w-3" /> AI 生成策略
+            </div>
+            <div className="mt-1.5 flex gap-2">
+              <textarea
+                value={aiPrompt}
+                onChange={e => setAiPrompt(e.target.value)}
+                rows={2}
+                maxLength={500}
+                placeholder="一句话描述，例如：竞价量占昨日 8~15%，主板昨日首板、高开超 5%，上市不足 5 天不要"
+                className="min-w-0 flex-1 resize-none rounded-btn border border-border bg-base px-2 py-1.5 text-[11px] leading-snug text-foreground outline-none placeholder:text-muted/70 focus:border-accent"
+              />
+              <button
+                type="button"
+                onClick={generate}
+                disabled={aiBusy || busy}
+                className="h-[52px] shrink-0 rounded-btn bg-accent px-3 text-[11px] font-medium text-white disabled:opacity-50"
+              >
+                {aiBusy ? '生成中…' : 'AI 生成'}
+              </button>
+            </div>
+            <p className="mt-1 text-[9px] text-muted">生成只回填下方表单、不会直接保存；可再手动微调后点保存。</p>
+          </div>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="col-span-2 block">

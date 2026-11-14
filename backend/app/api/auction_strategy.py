@@ -48,6 +48,10 @@ class PrefsPayload(BaseModel):
     windvane_strategy_id: int | None = Field(None, description="盘前风向标数据源, null=同花顺原生名单")
 
 
+class AiDraftPayload(BaseModel):
+    description: str = Field(..., description="一句话描述竞价思路")
+
+
 @router.get("/strategies")
 def list_strategies(request: Request):
     """当前账号可见的策略(系统内置 + 自建)。"""
@@ -71,6 +75,41 @@ def create_strategy(request: Request, payload: StrategyPayload):
     except auction_strategy.StrategyError as e:
         raise HTTPException(400, str(e))
     return item
+
+
+@router.post("/strategies/ai-draft")
+async def ai_draft_strategy(request: Request, payload: AiDraftPayload):
+    """一句话描述 → AI 生成策略草案。
+
+    不落库: 只返回 {name, description, rules} 供前端回填表单, 由用户确认后走
+    常规 create/update 流程。校验复用 auction_strategy.normalize_rules()(安全闸门)。
+    """
+    from app.services import auction_strategy_ai
+    from app.services.ai_provider import ai_configured, generate_ai_text
+
+    _require_user(request)
+    desc = (payload.description or "").strip()
+    if not desc:
+        raise HTTPException(400, "请先描述竞价思路")
+    if len(desc) > 500:
+        raise HTTPException(400, "描述过长（最多 500 字）")
+    if not ai_configured():
+        raise HTTPException(400, "尚未配置 AI 模型，请先到「设置 → AI」中配置")
+
+    messages = auction_strategy_ai.build_messages(desc)
+    try:
+        # max_tokens=None 不传上限: 推理模型思考 token 计入预算, 显式限制会挤占正文
+        # 导致 JSON 截断(与 /api/signals/ai/generate 同因)
+        text = await generate_ai_text(messages, temperature=0.2, max_tokens=None)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:
+        raise HTTPException(400, f"AI 生成失败: {e}") from e
+
+    try:
+        return auction_strategy_ai.parse_and_validate(text)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @router.put("/strategies/{strategy_id}")

@@ -3951,6 +3951,12 @@ export const api = {
   auctionStrategyDelete: (id: number) =>
     request<{ ok: boolean }>(`/api/auction/strategies/${id}`, { method: 'DELETE' }),
 
+  auctionStrategyAiDraft: (description: string) =>
+    request<{ name: string; description: string; rules: AuctionStrategyRules }>(
+      '/api/auction/strategies/ai-draft',
+      { method: 'POST', body: JSON.stringify({ description }) },
+    ),
+
   auctionPrefs: () => request<AuctionPrefs>('/api/auction/prefs'),
 
   auctionSetPrefs: (payload: AuctionPrefs) =>
