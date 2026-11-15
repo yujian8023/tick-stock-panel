@@ -578,10 +578,17 @@ def run_now(
                 emit("sync_index", 88, "同步 ETF 维表…")
                 etf_count = index_sync.sync_etf_instruments(repo)
                 emit("sync_index", 88, f"ETF 维表完成,{etf_count} 只")
-                etf_symbols: list[str] = []
-                etf_inst = repo.get_etf_instruments()
-                if not etf_inst.is_empty() and "symbol" in etf_inst.columns:
-                    etf_symbols = sorted(set(etf_inst["symbol"].to_list()))
+                # 只同步核心 ETF 清单 (etf_flow.CORE_ETFS); 免费源拉维表全量 1769 只过重。
+                from app.services.etf_flow import CORE_ETFS
+                etf_symbols: list[str] = sorted(
+                    code + (".SH" if code.startswith(("51", "56", "58")) else ".SZ")
+                    for code, _ in CORE_ETFS
+                )
+                # 清单为空时退回维表全量, 避免静默一条都不同步
+                if not etf_symbols:
+                    etf_inst = repo.get_etf_instruments()
+                    if not etf_inst.is_empty() and "symbol" in etf_inst.columns:
+                        etf_symbols = sorted(set(etf_inst["symbol"].to_list()))
                 if etf_symbols and capset.has(Cap.ADJ_FACTOR):
                     try:
                         emit("sync_index", 88, "同步 ETF 除权因子…")
@@ -622,6 +629,7 @@ def run_now(
                     capset,
                     start_date=_dt.combine(etf_start, _dt.min.time()),
                     end_date=_dt.combine(today, _dt.min.time()),
+                    symbols_override=etf_symbols,
                     on_chunk_done=_etf_chunk,
                 )
                 emit("sync_index", 88, f"ETF 日K完成,{written_etf_daily} 行")
