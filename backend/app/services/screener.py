@@ -52,6 +52,33 @@ _HISTORY_CACHE_TTL = 120.0  # 秒
 _PRIOR_PARTITION_SCAN = 10
 
 
+def _join_instruments(df: pl.DataFrame, instruments: pl.DataFrame) -> pl.DataFrame:
+    """关联标的维表；name 列存在但部分为空时按行补齐，不只处理整列缺失。"""
+    if instruments.is_empty():
+        return df
+    if "name" not in df.columns:
+        columns = [c for c in ["symbol", "name", "total_shares", "float_shares"] if c in instruments.columns]
+        return df.join(instruments.select(columns), on="symbol", how="left")
+    if "name" not in instruments.columns:
+        return df
+    missing = pl.col("name").is_null() | (pl.col("name").cast(pl.Utf8).str.strip_chars() == "")
+    if not df.select(missing.any()).item():
+        return df
+    # 实时/历史缓存可能已有 name 列却只有部分名称，按行补齐且保持缓存本身不变。
+    return (
+        df.join(
+            instruments.select("symbol", pl.col("name").alias("_instrument_name")),
+            on="symbol", how="left", maintain_order="left",
+        )
+        .with_columns(
+            pl.when(missing).then(
+                pl.col("_instrument_name").cast(pl.Utf8).str.strip_chars().replace("", None)
+            ).otherwise(pl.col("name")).alias("name")
+        )
+        .drop("_instrument_name")
+    )
+
+
 @dataclass
 class ScreenerResult:
     as_of: date
@@ -102,13 +129,7 @@ class ScreenerService:
         # 优先使用 repo 最新日缓存
         cache, cache_date = self.repo.get_enriched_latest_asset(self.asset_type)
         if cache is not None and not cache.is_empty() and cache_date == target_date:
-            df = cache
-            # JOIN instruments
-            df_i = self.repo.get_instruments_asset(self.asset_type)
-            if not df_i.is_empty():
-                inst_cols = [c for c in ["symbol", "name", "total_shares", "float_shares"] if c in df_i.columns]
-                if "name" not in df.columns:
-                    df = df.join(df_i.select(inst_cols), on="symbol", how="left")
+            df = _join_instruments(cache, self.repo.get_instruments_asset(self.asset_type))
             return self._join_chan_snapshot(df, target_date)
 
         # 尝试从 repo 级预计算历史缓存中提取目标日期 (仅 stock: 该缓存为股票专用)
@@ -118,12 +139,7 @@ class ScreenerService:
                 df = cached_hist.filter(pl.col("date") == target_date)
                 if not df.is_empty():
                     logger.debug("_load_enriched_for_date: repo history cache for %s", target_date)
-                    # JOIN instruments
-                    df_i = self.repo.get_instruments_asset(self.asset_type)
-                    if not df_i.is_empty():
-                        inst_cols = [c for c in ["symbol", "name", "total_shares", "float_shares"] if c in df_i.columns]
-                        if "name" not in df.columns:
-                            df = df.join(df_i.select(inst_cols), on="symbol", how="left")
+                    df = _join_instruments(df, self.repo.get_instruments_asset(self.asset_type))
                     return self._join_chan_snapshot(df, target_date)
 
         # 历史日期: 从 parquet 读取 14 列, 即时计算指标 (慢路径)
@@ -264,10 +280,7 @@ class ScreenerService:
         df_result = df_full.filter(pl.col("date") == target_date)
 
         # JOIN instruments (name, total_shares, float_shares)
-        if not instruments.is_empty():
-            inst_cols = [c for c in ["symbol", "name", "total_shares", "float_shares"] if c in instruments.columns]
-            if "name" not in df_result.columns:
-                df_result = df_result.join(instruments.select(inst_cols), on="symbol", how="left")
+        df_result = _join_instruments(df_result, instruments)
 
         return self._join_chan_snapshot(df_result, target_date)
 
@@ -284,10 +297,8 @@ class ScreenerService:
             if cached is not None and not cached.is_empty():
                 # JOIN instruments (repo 缓存不含 name 等列)
                 instruments = self.repo.get_instruments_asset(self.asset_type)
-                if instruments is not None and not instruments.is_empty() and "name" not in cached.columns:
-                    inst_cols = [c for c in ["symbol", "name", "total_shares", "float_shares"]
-                                 if c in instruments.columns]
-                    cached = cached.join(instruments.select(inst_cols), on="symbol", how="left")
+                if instruments is not None and not instruments.is_empty():
+                    cached = _join_instruments(cached, instruments)
                 # JOIN 缠论快照 (阶段3: chan 状态列供 matrix/polars 历史策略结果展示; 仅 stock)
                 cached = self._join_chan_snapshot(cached, target_date)
                 elapsed = (time.perf_counter() - t0) * 1000
@@ -350,9 +361,7 @@ class ScreenerService:
             )
 
         if instruments is not None and not instruments.is_empty():
-            inst_cols = [c for c in ["symbol", "name", "total_shares", "float_shares"] if c in instruments.columns]
-            if "name" not in df_full.columns:
-                df_full = df_full.join(instruments.select(inst_cols), on="symbol", how="left")
+            df_full = _join_instruments(df_full, instruments)
 
         # 裁剪掉 warmup 部分, 只保留 lookback 范围 (减少 group_by 开销)。
         # 按交易日计数: 从数据里实际存在的交易日序列取最后 lookback_days 个交易日,
