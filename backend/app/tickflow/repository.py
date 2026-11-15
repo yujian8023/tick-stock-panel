@@ -1123,8 +1123,20 @@ class KlineRepository:
     def _refresh_instruments(self) -> None:
         """加载 instruments 到内存。"""
         try:
-            df = guarded_collect(pl.scan_parquet(self._inst_glob), priority="background")
+            files = sorted((self.store.data_dir / "instruments").rglob("*.parquet"))
+            if not files:
+                return
+            # 先合并各文件的字段，旧文件缺少 as_of 时也能使用新文件的日期。
+            df = guarded_collect(
+                pl.concat([pl.scan_parquet(path) for path in files], how="diagonal_relaxed"),
+                priority="background",
+            )
             if not df.is_empty():
+                # 旧 part.parquet 与当前 instruments.parquet 可能共存。
+                # 缓存必须每标的一行，按元数据日期保留最新整行。
+                if "as_of" in df.columns:
+                    df = df.sort("as_of", descending=True, nulls_last=True, maintain_order=True)
+                df = df.unique(subset=["symbol"], keep="first", maintain_order=True)
                 self._instruments_cache = df
                 self._name_map_cache = None
                 logger.info("instruments 缓存已加载: %d 只", len(df))
