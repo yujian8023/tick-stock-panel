@@ -6,9 +6,9 @@
  *          小盘 -0.08%/胜率41%, 中盘 +5.97%, 大盘 +7.36%/胜率59% → 信号只推 ≥50 亿。
  */
 import { useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
-  RefreshCw, Loader2, Radio, Layers, Info, X,
+  Loader2, Radio, Layers, Info, X,
 } from 'lucide-react'
 import { api, type CycleRow, type CycleStageMeta } from '@/lib/api'
 import { PageHeader } from '@/components/PageHeader'
@@ -38,13 +38,11 @@ function stageLabel(name: string, stageId: number | null, metas: CycleStageMeta[
 }
 
 export function Cycle() {
-  const qc = useQueryClient()
   const [stage, setStage] = useState<number | null>(null)
   const [capGroup, setCapGroup] = useState<string>('')
   const [signalOnly, setSignalOnly] = useState(false)
   const [detail, setDetail] = useState<string | null>(null)
   const [q, setQ] = useState('')
-  const [refreshing, setRefreshing] = useState(false)
 
   const summary = useQuery({
     queryKey: ['cycle-summary'],
@@ -75,27 +73,6 @@ export function Cycle() {
   const rows = scan.data?.rows ?? []
   const breakdown = summary.data?.breakout
 
-  const onRefresh = async () => {
-    setRefreshing(true)
-    try {
-      await api.cycleRefresh()
-      const started = Date.now()
-      // 全市场扫描约 10s, 轮询到完成后刷新页面数据
-      for (let i = 0; i < 30; i++) {
-        const st = await api.cycleScanStatus()
-        if (!st.running) break
-        await new Promise(r => setTimeout(r, 2000))
-      }
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ['cycle-summary'] }),
-        qc.invalidateQueries({ queryKey: ['cycle-scan'] }),
-      ])
-      void started
-    } finally {
-      setRefreshing(false)
-    }
-  }
-
   const stageColor = (id: number | null) =>
     stages.find(s => s.id === id)?.color ?? '#94a3b8'
 
@@ -105,21 +82,11 @@ export function Cycle() {
         title="周期定位"
         subtitle="六阶段判定 · 回测: 中大盘事件式启动 20 日超额 +6%~+7%, 小盘无效不推信号"
         right={
-          <div className="flex items-center gap-2">
-            {summary.data?.date && (
-              <span className="rounded-md border border-border bg-surface px-2 py-1 text-[10px] text-muted">
-                快照 {summary.data.date}
-              </span>
-            )}
-            <button
-              onClick={onRefresh}
-              disabled={refreshing}
-              className="flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1.5 text-xs text-secondary hover:text-foreground disabled:opacity-60"
-            >
-              {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              重算快照
-            </button>
-          </div>
+          summary.data?.date ? (
+            <span className="rounded-md border border-border bg-surface px-2 py-1 text-[10px] text-muted">
+              盘后自动更新 · 快照 {summary.data.date}
+            </span>
+          ) : null
         }
       />
 
@@ -131,7 +98,7 @@ export function Cycle() {
         <EmptyState
           icon={Radio}
           title="还没有周期快照"
-          hint="点击右上角「重算快照」跑一次全市场扫描（约 10 秒）"
+          hint="快照在每日盘后管道自动生成；若为空请先跑一次盘后同步"
         />
       ) : (
         <>

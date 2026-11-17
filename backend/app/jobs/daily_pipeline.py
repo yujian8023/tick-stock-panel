@@ -830,6 +830,18 @@ def run_now(
         logger.warning("paper_settle failed (soft): %s", e)
         stage_errors.append(f"paper_settle: {e}")
 
+    # Step 2.9: 个股周期快照 — 全市场六阶段判定落盘(约 8s, 软失败不阻断管道)
+    # 周期页不带手动重扫入口, 快照只由盘后管道生成。
+    cycle_rows = 0
+    emit("cycle_scan", 95, "计算个股周期阶段…")
+    try:
+        from app.services import cycle_stage
+        cycle_rows = cycle_stage.scan_market(tail_files=500).height
+        emit("cycle_scan", 95, f"周期快照完成,{cycle_rows} 只")
+    except Exception as e:
+        logger.warning("cycle_scan failed (soft): %s", e)
+        stage_errors.append(f"cycle_scan: {e}")
+
     # Step 3: 刷新视图
     emit("refresh_views", 95, "刷新 DuckDB 视图…")
     _refresh_views(repo)
@@ -851,6 +863,7 @@ def run_now(
         "regime_days": regime_days,
         "mainline_rows": mainline_rows,
         "paper_settle": paper_summary,
+        "cycle_rows": cycle_rows,
         "lagging_symbols": len(lagging_symbols),
         "enriched_total_days": enriched_total_days,
         "integrity_repair_from": repair_start.isoformat() if repair_start else None,
