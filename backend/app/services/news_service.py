@@ -75,6 +75,19 @@ def _clean(value) -> str:
     return html.unescape(_TAG_RE.sub("", str(value))).strip()
 
 
+_CODE_RE = re.compile(r"(\d{6})")
+
+
+def _code6(symbol: str) -> str:
+    """从 002121.SZ / 600881.SH 里取 6 位代码。
+
+    东财的个股新闻与公告接口只认 6 位代码: 传完整 symbol 时, 搜索会以
+    "002121.SZ" 为关键词返回大量同后缀的其他标的稿件, 公告则直接空结果。
+    """
+    m = _CODE_RE.search(symbol or "")
+    return m.group(1) if m else (symbol or "").strip()
+
+
 def _clip(text: str, n: int) -> str:
     text = (text or "").strip()
     return text if len(text) <= n else text[: n - 1] + "…"
@@ -291,7 +304,7 @@ def _fetch_ths_flash(limit: int) -> list[dict]:
 
 def stock_news(symbol: str, limit: int = 20) -> dict:
     """东财个股新闻(akshare: stock_news_em), 按 6 位代码搜索。"""
-    symbol = (symbol or "").strip()
+    symbol = _code6(symbol)
     key = f"stock:{symbol}:{limit}"
     hit = _cache_get(key, _TTL_STOCK)
     if hit:
@@ -366,7 +379,8 @@ def stock_news(symbol: str, limit: int = 20) -> dict:
 
 def announcements(symbol: str, limit: int = 20) -> dict:
     """东财个股公告(akshare: stock_notice_report / 个股公告接口)。"""
-    symbol = (symbol or "").strip()
+    full_symbol = (symbol or "").strip()
+    symbol = _code6(full_symbol)
     key = f"ann:{symbol}:{limit}"
     hit = _cache_get(key, _TTL_ANN)
     if hit:
@@ -408,12 +422,12 @@ def announcements(symbol: str, limit: int = 20) -> dict:
                     "source": "东财公告",
                     "kind": "announcement",
                     "url": (
-                        f"https://data.eastmoney.com/notices/detail/{symbol}/{art}.html"
+                        f"https://data.eastmoney.com/notices/detail/{full_symbol or symbol}/{art}.html"
                         if art
                         else ""
                     ),
                     "level": "",
-                    "symbols": [{"symbol": symbol, "name": names[0] if names else ""}],
+                    "symbols": [{"symbol": full_symbol or symbol, "name": names[0] if names else ""}],
                 }
             )
         return out

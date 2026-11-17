@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -167,12 +168,19 @@ _SYSTEM_PROMPT = """你是一位拥有 15 年 A 股一线研究经验的技术�
 
 **绝对不要**在无数据时编造 ROE / 增速等数字。
 
-### 5. 📰 消息面(价量异动推断)
-**注意:本期无直接新闻数据输入。** 请基于 K 线的**异动信号**进行客观推断(如:
+### 5. 📰 消息面(公开新闻 + 价量印证)
+**当用户消息中提供了「近期公开新闻与公告」时**,本节以这些真实消息为准:
+- 通读后只挑出**能解释近期走势**的 1-3 条,逐条写清发布时间与来源(如"11-17 16:57 东方财富:龙虎榜披露…")
+- 把消息与**技术信号做对照**:公告/新闻发布日是否与放量、涨停、跳空缺口的时间吻合;若吻合则指出这一消息是当日异动的驱动因素
+- 消息面与价量结论冲突时(如利好但放量下跌),客观并列表述两者,不强行统一
+- 未获新闻覆盖的部分,单独标注"[价量推断]"
+- **不要罗列全部新闻**,也不要转述与走势无关的泛化资讯
+
+**当用户消息标注「本期无直接新闻数据输入」时**,基于 K 线的**异动信号**客观推断(如:
 - 涨停/连板/炸板 → 可能存在利好或资金关注
 - 放量暴跌 → 可能存在未公开扰动
 - 突破放量 → 可能存在催化剂
-明确标注"[推断]",告诉读者这是基于价量的客观推测,真实消息面数据待接入。若无明显异动,直说"近期价量平稳,无明显异动信号"。
+明确标注"[推断]",告诉读者这是基于价量的客观推测。若无明显异动,直说"近期价量平稳,无明显异动信号"。
 
 ### 6. ⚖️ 综合研判与风险提示
 2-3 段,只做客观描述,不下操作结论:
@@ -301,6 +309,103 @@ def _chan_state_part(data_dir: Path, symbol: str, last_date) -> str:
         return ""
 
 
+_MAX_NEWS = 8
+_MAX_ANN = 6
+_FETCH_NEWS = 30
+
+
+def _clip_text(text: str, n: int) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[:n] + "…"
+
+
+_name_cache: dict[str, tuple[float, str]] = {}
+
+
+def _symbol_name(symbol: str, data_dir: str) -> str:
+    """从维表取标的名称, 用于新闻相关性判断。10 分钟缓存, 失败返回空串。"""
+    import time as _time
+
+    hit = _name_cache.get(symbol)
+    if hit and _time.monotonic() - hit[0] < 600:
+        return hit[1]
+    try:
+        path = Path(data_dir) / "instruments" / "instruments.parquet"
+        if not path.exists():
+            return ""
+        df = pl.read_parquet(path, columns=["symbol", "name"])
+        row = df.filter(pl.col("symbol").cast(pl.Utf8) == symbol)
+        name = str(row["name"][0] or "") if row.height else ""
+    except Exception as e:  # noqa: BLE001
+        logger.warning("读取标的名称失败(新闻相关性过滤跳过): %s", e)
+        return ""
+    _name_cache[symbol] = (_time.monotonic(), name)
+    return name
+
+
+def _news_context_part(symbol: str, data_dir: str) -> str:
+    """拉取该标的近期公开新闻与公告, 构造提示词片段。
+
+    东财个股新闻是关键词搜索口径, 会混入大量与本公司无关的稿件(研报/ETF 推广/
+    其他个股), 因此只保留标题或正文出现过本标的名称/代码的条目, 其余丢弃——
+    宁可少给, 也不能把噪音喂给模型当成该股消息面。
+
+    免费公开源无 SLA: 任何异常都静默降级为空串, 分析流程继续走价量推断。
+    """
+    try:
+        from app.services import news_service
+
+        news = (news_service.stock_news(symbol, limit=_FETCH_NEWS) or {}).get("items") or []
+        anns = (news_service.announcements(symbol, limit=_MAX_ANN) or {}).get("items") or []
+    except Exception as e:  # noqa: BLE001
+        logger.warning("拉取个股新闻失败(跳过注入): %s", e)
+        return ""
+
+    name = _symbol_name(symbol, data_dir)
+    code = "".join(ch for ch in symbol.split(".")[0] if ch.isdigit())
+
+    def _related(item: dict) -> bool:
+        blob = f"{item.get('title') or ''} {item.get('content') or ''}"
+        return (bool(name) and name in blob) or (bool(code) and code in blob)
+
+    related_news = [it for it in news if _related(it)][:_MAX_NEWS]
+
+    lines: list[str] = []
+    if related_news:
+        lines.append("个股新闻(东财, 仅保留与本标的直接相关的稿件):")
+        for it in related_news:
+            title = _clip_text(it.get("title") or "", 90)
+            summary = _clip_text(it.get("content") or "", 80)
+            if summary and summary.replace(" ", "") == title.replace(" ", ""):
+                summary = ""
+            when = (it.get("time") or "")[:16]
+            src = it.get("source") or ""
+            row = f"- {when} [{src}] {title}"
+            if summary:
+                row += f" | {summary}"
+            lines.append(row)
+    elif news:
+        lines.append(f"公开接口未检索到与{name or symbol}直接相关的新闻(关键词搜索返回的均为其他标的稿件, 已省略)。")
+
+    if anns:
+        if lines:
+            lines.append("")
+        lines.append("公司公告(东财):")
+        for it in anns[:_MAX_ANN]:
+            title = _clip_text(it.get("title") or "", 100)
+            when = (it.get("time") or "")[:10]
+            lines.append(f"- {when} {title}")
+
+    if not lines:
+        return ""
+    return (
+        "以下是该标的近期的公开新闻与公告(经公开接口抓取, 未做人工核验, 仅作消息面参考):\n"
+        + "\n".join(lines)
+        + "\n(以上为真实抓取内容; 未覆盖的部分按系统提示词第 5 节标注[价量推断]。)"
+    )
+
+
+
 def _build_user_prompt(
     kline_tail: list[dict],
     fins: dict[str, list[dict]],
@@ -312,11 +417,13 @@ def _build_user_prompt(
     paper_positions: list[dict] | None = None,
     raw_close: float | None = None,
     chan_state: str = "",
+    news_part: str = "",
 ) -> str:
-    """构建用户消息:标的 + 价位摘要 + 技术指标 JSON + 财务摘要 + 关注点 (+ 虚拟持仓 + 缠论状态)。
+    """构建用户消息:标的 + 价位摘要 + 技术指标 JSON + 财务摘要 + 新闻 + 关注点 (+ 虚拟持仓 + 缠论状态)。
 
     asset_type 用于区分无财务数据时的文案:指数/ETF 无财务是常态,不走 Free 文案。
     chan_state 为缠论结构摘要(分型/笔/中枢/信号),czsc 未装或快照缺失时为空串。
+    news_part 为该标的近期公开新闻与公告; 为空时提示词走价量推断分支。
     """
     parts: list[str] = [
         f"标的标准代码: {symbol}",
@@ -362,6 +469,11 @@ def _build_user_prompt(
             "(该标的暂无财务数据:当前为 Free 模式或尚未同步财务报表。"
             "请按系统提示词第 4 节的说明,在基本面/财务面维度给出\"接入中\"的友好提示,不要编造数据。)",
         ])
+
+    if news_part:
+        parts.extend(["", news_part])
+    elif asset_type == "stock":
+        parts.extend(["", "本期无直接新闻数据输入(新闻源暂未取到该标的新闻), 消息面维度基于价量异动推断即可。"])
 
     from app.services.ai_provider import build_focus_instruction
     focus_instruction = build_focus_instruction(focus, report_name="个股分析报告")
@@ -458,9 +570,18 @@ async def analyze_stock_stream(
         kline_tail = _clean_rows(df, _KLINE_KEEP_COLS)
         last_date = df.tail(1)["date"][0] if "date" in df.columns else None
         chan_state = _chan_state_part(data_dir, symbol, last_date)
+        # 消息面注入: 仅股票拉公开新闻(指数/ETF 无公司新闻); 阻塞抓取丢线程池,
+        # 任何失败都降级为空串, 由提示词走价量推断分支, 不影响分析本身。
+        news_part = ""
+        if asset_type == "stock":
+            try:
+                news_part = await asyncio.to_thread(_news_context_part, symbol, str(data_dir))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("新闻注入失败(降级为价量推断): %s", e)
         user_prompt = _build_user_prompt(kline_tail, fins, levels, close, symbol, focus,
-                                         asset_type=asset_type, paper_positions=paper_positions,
-                                         raw_close=raw_close, chan_state=chan_state)
+                                          asset_type=asset_type, paper_positions=paper_positions,
+                                          raw_close=raw_close, chan_state=chan_state,
+                                          news_part=news_part)
         got_content = False
         async for delta in stream_ai_text(
             [
