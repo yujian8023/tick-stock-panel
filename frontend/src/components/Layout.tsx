@@ -43,6 +43,7 @@ import {
   LogOut,
   Users,
   Newspaper,
+  Activity,
 } from 'lucide-react'
 import {
   IconDashboard,
@@ -109,6 +110,7 @@ const nav = [
   { to: '/industry-analysis', label: '行业分析', icon: IconIndustry, group: '行情分析' as NavGroup },
   { to: '/financials',       label: '财务分析', icon: IconFinancials, group: '行情分析' as NavGroup },
   { to: '/limit-ladder',     label: '连板梯队', icon: IconLadder,    group: '行情分析' as NavGroup },
+  { to: '/cycle',            label: '周期定位', icon: Activity,      group: '行情分析' as NavGroup },
   { to: '/screener',         label: '策略',     icon: IconStrategy,  group: '量化策略' as NavGroup },
   { to: '/factors',          label: '因子',     icon: IconFactors,   group: '量化策略' as NavGroup },
   { to: '/backtest',         label: '回测',     icon: IconBacktest,  group: '量化策略' as NavGroup },

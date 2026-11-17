@@ -19,6 +19,7 @@ from app.api import (
     auction_strategy as auction_strategy_api,
     backtest,
     chan,
+    cycle,
     data,
     ext_data,
     events,
@@ -556,6 +557,7 @@ app.include_router(accounts_api.router)
 app.include_router(admin_users_api.router)
 app.include_router(kline.router)
 app.include_router(chan.router)
+app.include_router(cycle.router)
 app.include_router(watchlist.router)
 app.include_router(screener.router)
 app.include_router(backtest.router)

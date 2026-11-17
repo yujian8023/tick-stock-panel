@@ -2402,9 +2402,104 @@ export interface SectorRotationUniverseItem {
   excluded?: boolean
 }
 
+
+// ===== 个股周期阶段 =====
+export interface CycleStageMeta {
+  id: number
+  name: string
+  color: string
+  desc: string
+  action: string
+  count?: number
+  high_conf?: number
+}
+
+export interface CycleRow {
+  symbol: string
+  name: string | null
+  date: string
+  close: number | null
+  stage: number | null
+  stage_name: string
+  stage_conf: string | null
+  stage_score: number | null
+  stage_gap: number | null
+  days_in_stage: number | null
+  pos250: number | null
+  vol_ratio20: number | null
+  turnover_rank60: number | null
+  atr_pct: number | null
+  ret5: number | null
+  ret20: number | null
+  ma20: number | null
+  ma60: number | null
+  ma120: number | null
+  cap_yi: number | null
+  cap_group: string | null
+  breakout: boolean | null
+  breakout_signal: boolean | null
+}
+
+export interface CycleScan {
+  date: string
+  total: number
+  returned: number
+  rows: CycleRow[]
+}
+
+export interface CycleSummary {
+  date: string
+  total: number
+  stages: CycleStageMeta[]
+  breakout: { total: number; signal: number; by_cap: { name: string; count: number }[] } | null
+  cap_groups: { name: string; count: number }[]
+}
+
+export interface CycleStock {
+  symbol: string
+  name: string | null
+  current: CycleRow
+  series: Pick<
+    CycleRow,
+    'date' | 'close' | 'stage' | 'stage_name' | 'stage_score' | 'stage_conf' | 'days_in_stage' | 'pos250' | 'vol_ratio20'
+  >[]
+  stage_meta: CycleStageMeta[]
+}
+
 // ===== API surface =====
 export const api = {
   health: () => request<{ status: string; version: string; mode: string }>('/health'),
+
+  // ===== 个股周期阶段 =====
+  cycleStages: () =>
+    request<{ stages: CycleStageMeta[]; backtest: Record<string, unknown> }>('/api/cycle/stages'),
+  cycleSummary: () => request<CycleSummary>('/api/cycle/summary'),
+  cycleScan: (params: {
+    q?: string | null
+    stage?: number | null
+    cap_group?: string | null
+    conf?: string | null
+    signal_only?: boolean
+    limit?: number
+    order_by?: string
+  } = {}) => {
+    const q = new URLSearchParams()
+    if (params.q) q.set('q', params.q)
+    if (params.stage != null) q.set('stage', String(params.stage))
+    if (params.cap_group) q.set('cap_group', params.cap_group)
+    if (params.conf) q.set('conf', params.conf)
+    if (params.signal_only) q.set('signal_only', 'true')
+    if (params.limit) q.set('limit', String(params.limit))
+    if (params.order_by) q.set('order_by', params.order_by)
+    const qs = q.toString()
+    return request<CycleScan>(`/api/cycle/scan${qs ? `?${qs}` : ''}`)
+  },
+  cycleStock: (symbol: string, days = 180) =>
+    request<CycleStock>(`/api/cycle/stock/${encodeURIComponent(symbol)}?days=${days}`),
+  cycleRefresh: () =>
+    request<{ ok: boolean; message: string }>('/api/cycle/scan/run', { method: 'POST', timeoutMs: COMPUTE_REQUEST_TIMEOUT_MS }),
+  cycleScanStatus: () =>
+    request<{ running: boolean; last: Record<string, unknown> | null; error: string | null }>('/api/cycle/scan/status'),
 
   // ===== 消息面 (快讯/个股新闻/公告) =====
   newsFlash: (params?: { limit?: number; sources?: string }) => {

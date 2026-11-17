@@ -37,6 +37,7 @@ const News = lazy(() => import('./pages/News').then(m => ({ default: m.News })))
 const Branding = lazy(() => import('./pages/Branding').then(m => ({ default: m.Branding })))
 const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.Settings })))
 const Regime = lazy(() => import('./pages/Regime').then(m => ({ default: m.Regime })))
+const Cycle = lazy(() => import('./pages/Cycle').then(m => ({ default: m.Cycle })))
 const MarketIndicators = lazy(() => import('./pages/MarketIndicators').then(m => ({ default: m.MarketIndicators })))
 const AbnormalMoves = lazy(() => import('./pages/AbnormalMoves').then(m => ({ default: m.AbnormalMoves })))
 const Dev = lazy(() => import('./pages/Dev').then(m => ({ default: m.Dev })))
@@ -68,6 +69,7 @@ const CORE_ROUTE_PATHS = new Set([
   '/limit-ladder',
   '/indices',
   '/regime',
+  '/cycle',
   '/abnormal',
   '/branding',
   '/settings',
@@ -256,6 +258,7 @@ export const router = createBrowserRouter([
       { path: 'limit-ladder', element: <LimitUpLadder /> },
       { path: 'indices', element: <Indices /> },
     { path: 'regime', element: <Regime /> },
+    { path: 'cycle', element: <Cycle /> },
       { path: 'market-indicators', element: <MarketIndicators /> },
       { path: 'news', element: <News /> },
       { path: 'abnormal', element: <AbnormalMoves /> },
