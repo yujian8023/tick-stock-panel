@@ -2406,6 +2406,19 @@ export interface SectorRotationUniverseItem {
 export const api = {
   health: () => request<{ status: string; version: string; mode: string }>('/health'),
 
+  // ===== 消息面 (快讯/个股新闻/公告) =====
+  newsFlash: (params?: { limit?: number; sources?: string }) => {
+    const q = new URLSearchParams()
+    if (params?.limit) q.set('limit', String(params.limit))
+    if (params?.sources) q.set('sources', params.sources)
+    const qs = q.toString()
+    return request<NewsPayload>(`/api/news/flash${qs ? `?${qs}` : ''}`)
+  },
+  newsStock: (symbol: string, limit = 20) =>
+    request<NewsPayload>(`/api/news/stock?symbol=${encodeURIComponent(symbol)}&limit=${limit}`),
+  newsAnnouncements: (symbol: string, limit = 20) =>
+    request<NewsPayload>(`/api/news/announcements?symbol=${encodeURIComponent(symbol)}&limit=${limit}`),
+
   // ===== Auth (访问认证) =====
   authStatus: () =>
     request<{ configured: boolean; authenticated: boolean }>('/api/auth/status'),
@@ -4707,4 +4720,39 @@ export interface AnalysisMenu {
   created_at?: string | null
   updated_at?: string | null
   builtin?: boolean
+}
+
+// ===== 消息面类型 =====
+export interface NewsSymbolRef {
+  symbol: string
+  name: string
+}
+
+export interface NewsItem {
+  id: string
+  /** 'YYYY-MM-DD HH:MM:SS' */
+  time: string
+  title: string
+  content: string
+  source: string
+  kind: 'flash' | 'news' | 'announcement'
+  url: string
+  /** 财联社电报等级: A/B 为重点, C 为普通; 其它源为空 */
+  level: string
+  symbols: NewsSymbolRef[]
+}
+
+export interface NewsSourceStatus {
+  name: string
+  ok: boolean
+  count: number
+  elapsed_ms: number
+  error: string
+}
+
+export interface NewsPayload {
+  items: NewsItem[]
+  sources: NewsSourceStatus[]
+  fetched_at: string
+  error?: string
 }

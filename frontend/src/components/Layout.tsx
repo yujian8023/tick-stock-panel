@@ -42,6 +42,7 @@ import {
   Download,
   LogOut,
   Users,
+  Newspaper,
 } from 'lucide-react'
 import {
   IconDashboard,
@@ -102,6 +103,7 @@ const nav = [
   { to: '/market-indicators', label: '市场指标', icon: IconMarketMetrics, group: '总览' as NavGroup },
   { to: '/indices',          label: '指数',     icon: IconIndices,   group: '总览' as NavGroup },
   { to: '/review',           label: '复盘',     icon: IconReview,    group: '总览' as NavGroup },
+  { to: '/news',             label: '消息面',   icon: Newspaper,     group: '总览' as NavGroup },
   { to: '/stock-analysis',   label: '个股分析', icon: IconStockFocus, group: '行情分析' as NavGroup },
   { to: '/concept-analysis', label: '概念分析', icon: IconConcept,   group: '行情分析' as NavGroup },
   { to: '/industry-analysis', label: '行业分析', icon: IconIndustry, group: '行情分析' as NavGroup },

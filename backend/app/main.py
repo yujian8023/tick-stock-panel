@@ -32,6 +32,7 @@ from app.api import (
     market_recap,
     mining,
     monitor_rules,
+    news,
     overview,
     paper,
     pipeline,
@@ -579,6 +580,7 @@ app.include_router(settings_api.router)
 app.include_router(strategy.router)
 app.include_router(signals.router)
 app.include_router(monitor_rules.router)
+app.include_router(news.router)
 app.include_router(lots.router)
 app.include_router(alerts.router)
 app.include_router(events.router)
