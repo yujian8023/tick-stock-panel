@@ -551,6 +551,15 @@ def _with_names(data: dict, data_dir: Path) -> dict:
         n = names.get(it["symbol"])
         if n:
             it["name"] = n
+    # 维表受数据源权限限制覆盖不全(仅 2469/5583 只), 仍缺名的再走东财全市场兜底;
+    # 该兜底按自然日缓存, 已拉过则命中缓存、无网络开销。
+    rest = [it for it in need if it.get("name") == it.get("symbol")]
+    if rest:
+        em = _load_names_em(data_dir)
+        for it in rest:
+            n = em.get(it["symbol"])
+            if n:
+                it["name"] = n
     return data
 
 
