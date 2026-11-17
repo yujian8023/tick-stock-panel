@@ -78,6 +78,7 @@ def sync_instruments(data_dir: Path) -> int:
     返回写入的行数。
     """
     all_rows = _fetch_instruments_via_provider()
+    failed: list[str] = []
     if all_rows is None:
         # 未命中非 tickflow provider → 走 tickflow 直连
         tf = get_client()
@@ -88,15 +89,22 @@ def sync_instruments(data_dir: Path) -> int:
                 if items:
                     all_rows.extend(_flatten_instruments(items))
                     logger.info("instruments %s: %d stocks", ex, len(items))
+                else:
+                    failed.append(ex)
             except Exception as e:
+                failed.append(ex)
                 logger.warning("get_instruments(%s) failed: %s", ex, e)
 
     if not all_rows:
+        logger.warning("instruments 同步全部失败, 保留现有维表不覆盖")
         return 0
 
     df = pl.DataFrame(all_rows)
     df = _preserve_instrument_fields(df, data_dir)
     df = df.with_columns(pl.lit(date.today()).alias("as_of"))
+    # 部分交易所拉取失败时沿用旧维表中该交易所的行:
+    # 上游偶发 503 曾把沪深北三所维表覆盖成只剩上交所, 深市标的全部从搜索/分析里消失。
+    df = _carry_over_missing_exchanges(df, data_dir, failed)
 
     out = data_dir / "instruments" / "instruments.parquet"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -110,6 +118,47 @@ def sync_instruments(data_dir: Path) -> int:
 # 这些字段缺失会让 enriched 的 turnover_rate / 市值为空, 进而使
 # 依赖换手率与流通市值的策略筛不出任何标的 —— 因此绝不能用 null 覆盖已有值。
 # 涨跌停价随交易日变化，不从历史维表继承。
+def _carry_over_missing_exchanges(
+    df: pl.DataFrame, data_dir: Path, failed: list[str]
+) -> pl.DataFrame:
+    """把本次拉取失败的交易所的旧维表行补回, 避免部分失败覆盖成全市场缺失。
+
+    旧行的 as_of 保留原值; 旧维表没有该交易所的行时无从补起(首次同步即失败)。
+    """
+    if not failed:
+        return df
+    path = data_dir / "instruments" / "instruments.parquet"
+    if not path.exists():
+        return df
+    try:
+        old = pl.read_parquet(path)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("读取旧维表失败, 跳过交易所回填: %s", e)
+        return df
+    if "exchange" not in old.columns:
+        return df
+
+    keep = old.filter(pl.col("exchange").cast(pl.Utf8).is_in(failed))
+    if keep.is_empty():
+        return df
+
+    # 与本次结果对齐列: 缺失列补 null, 列序一致
+    keep = keep.select(
+        [pl.col(c).alias(c) if c in keep.columns else pl.lit(None).alias(c) for c in df.columns]
+    )
+    if "as_of" in df.columns:
+        keep = keep.with_columns(
+            pl.col("as_of").cast(df.schema["as_of"]).fill_null(date.today())
+        )
+
+    merged = pl.concat([df, keep], how="vertical_relaxed")
+    logger.warning(
+        "instruments 部分交易所同步失败 %s, 沿用旧维表 %d 行 (合计 %d 行)",
+        failed, keep.height, merged.height,
+    )
+    return merged
+
+
 _SHARE_FIELDS = (
     "listing_date", "total_shares", "float_shares", "tick_size",
 )
