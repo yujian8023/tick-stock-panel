@@ -432,8 +432,47 @@ def run_auction_scan(
             "prev_volume": int(prev_vol.get(thscode, 0) or 0),
         })
 
+    # 数据源就绪校验: 集合竞价撮合前, 快照 volume 可能仍是昨日成交量(恰好等于昨量×100),
+    # 此时算出的强度恒为 100%, 落盘即产出一份"所有高开股都命中"的假数据。
+    suspect = sum(
+        1
+        for p in pool
+        if p["prev_volume"] and p["volume"] == p["prev_volume"] * 100
+    )
+    if pool and suspect / len(pool) > 0.3:
+        logger.warning(
+            "auction_scan: %s 快照未进入竞价态(%.1f%% 标的 volume=昨量×100), 放弃落盘",
+            today,
+            suspect / len(pool) * 100,
+        )
+        return {
+            "state": "source_not_ready",
+            "date": today.isoformat(),
+            "count": 0,
+            "items": [],
+            "message": "快照未进入竞价态(成交量仍为昨日量), 本日不落盘, 请 9:26 后重试",
+        }
+
     ctx = _build_context(repo, data_dir, today, rules)
     hits = _apply_rules(pool, ctx, rules)
+
+    # 命中集二次校验: 真实竞价强度恰好等于 100.0% 几乎不可能, 若过半命中都是 100%
+    # 说明这些标的快照 volume 取的仍是昨日量(未参与撮合), 结果为假命中。
+    exact100 = sum(1 for h in hits if abs(float(h["intensity_pct"]) - 100.0) < 0.01)
+    if hits and exact100 / len(hits) > 0.5:
+        logger.warning(
+            "auction_scan: %s 命中集 %d/%d 强度恰为 100%%, 判定快照未就绪, 放弃落盘",
+            today,
+            exact100,
+            len(hits),
+        )
+        return {
+            "state": "source_not_ready",
+            "date": today.isoformat(),
+            "count": 0,
+            "items": [],
+            "message": "命中集强度全部为 100%(快照成交量仍为昨日量), 本日不落盘, 请 9:26 后重试",
+        }
     missing_names = sum(1 for h in hits if h["name"] == h["symbol"])
     if missing_names:
         logger.warning(

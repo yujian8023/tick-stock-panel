@@ -935,7 +935,7 @@ export interface AuctionScanItem {
 }
 
 export interface AuctionScanPayload {
-  state: 'ok' | 'no_data' | 'source_unavailable' | 'window_closed'
+  state: 'ok' | 'no_data' | 'source_unavailable' | 'window_closed' | 'source_not_ready'
   date?: string | null
   count?: number
   scanned?: number

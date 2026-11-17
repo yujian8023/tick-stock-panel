@@ -545,7 +545,12 @@ function AuctionScanCard({ onOpenStock }: {
 
   const items = (d?.items ?? []) as AuctionScanItem[]
 
-  if (!d || d.state === 'no_data' || d.state === 'window_closed') {
+  if (
+    !d ||
+    d.state === 'no_data' ||
+    d.state === 'window_closed' ||
+    d.state === 'source_not_ready'
+  ) {
     return (
       <div className="rounded-card border border-dashed border-border bg-surface/50 px-4 py-4">
         <div className="flex items-start gap-3">
@@ -563,6 +568,9 @@ function AuctionScanCard({ onOpenStock }: {
               工作日 9:26 自动扫描全市场 (实测 5580 只约 2 秒), 按固定默认口径筛选并按日落盘积累历史。
               落盘同时保留当日全市场竞价快照, 之后切换策略可即时重算, 不必等下一交易日。
               {d?.state === 'window_closed' ? ' 当前不在竞价窗口, 本日已跳过。' : ''}
+              {d?.state === 'source_not_ready'
+                ? ' 快照尚未进入竞价态(成交量仍为昨日量), 本日未落盘。'
+                : ''}
             </p>
             {isAdmin && (
               <button
