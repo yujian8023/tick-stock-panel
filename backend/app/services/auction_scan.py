@@ -89,6 +89,78 @@ def _load_names(repo, data_dir: Path) -> dict[str, str]:
         return {}
 
 
+# 名称兜底: 本地维表由 TickFlow instruments 生成, 免费版权限只覆盖部分标的(实测 2469/5583),
+# 导致扫描结果大量只剩代码。这里用东财免费列表接口补齐全市场名称, 按自然日缓存。
+_EM_LIST_URL = (
+    "https://push2.eastmoney.com/api/qt/clist/get"
+    "?pn={pn}&pz=1000&po=1&np=1&fltt=2&invt=2&fid=f12"
+    "&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048&fields=f12,f14"
+)
+_EM_HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}
+
+
+def _em_symbol(code: str) -> str:
+    """东财 6 位代码 → symbol(带交易所后缀)。"""
+    c = str(code or "").strip()
+    if not c:
+        return ""
+    if c.startswith(("6", "5")):
+        return f"{c}.SH"
+    if c.startswith(("8", "4", "9")):
+        return f"{c}.BJ"
+    return f"{c}.SZ"
+
+
+def _load_names_em(data_dir: Path) -> dict[str, str]:
+    """全市场名称 symbol → name, 东财免费接口, 当日缓存(data/cache/em_names.json)。"""
+    cache = Path(data_dir) / "cache" / "em_names.json"
+    today = datetime.now().date().isoformat()
+    try:
+        if cache.exists():
+            cached = json.loads(cache.read_text(encoding="utf-8"))
+            if cached.get("date") == today and cached.get("names"):
+                return dict(cached["names"])
+    except Exception:  # noqa: BLE001
+        pass
+    names: dict[str, str] = {}
+    try:
+        import time as _time
+        import urllib.request
+
+        pn = 1
+        while pn <= 70:
+            req = urllib.request.Request(_EM_LIST_URL.format(pn=pn), headers=_EM_HEADERS)
+            raw = urllib.request.urlopen(req, timeout=10).read().decode("utf-8")
+            data = json.loads(raw).get("data") or {}
+            rows = data.get("diff") or []
+            if not rows:
+                break
+            total = int(data.get("total") or 0)
+            for r in rows:
+                sym = _em_symbol(r.get("f12"))
+                nm = str(r.get("f14") or "").strip()
+                if sym and nm and nm != "-":
+                    names[sym] = nm
+            # 东财每页固定上限 100 条(实测 pz 不生效), 只能按 total 翻页
+            if total and len(names) >= total:
+                break
+            pn += 1
+            _time.sleep(0.08)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("auction_scan: 东财名称列表拉取失败, 仅用本地维表: %s", e)
+        return {}
+    if names:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(
+                json.dumps({"date": today, "names": names}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception as e:  # noqa: BLE001
+            logger.warning("auction_scan: 名称缓存写入失败: %s", e)
+    return names
+
+
 def board_of(symbol: str) -> str:
     """板块: main 主板 / star 科创板 / gem 创业板 / bj 北交所。"""
     code = (symbol or "").split(".")[0]
@@ -189,10 +261,12 @@ def _build_context(repo, data_dir: Path, ref_date: date_cls, rules: dict) -> dic
         "closes": _load_prev_closes(repo, ref_date, 3 if need_limit else 1),
         "presence": _load_presence(repo, ref_date, int(min_days) + 1) if min_days else {},
     }
-    # 名称优先取维表; 维表缺失时用旧 SQL 兜底
+    # 名称优先取维表; 维表缺失时用旧 SQL 兜底, 仍缺的再用东财全市场列表补
     ctx["names"] = {s: m["name"] for s, m in ctx["meta"].items() if m.get("name")}
     if not ctx["names"]:
         ctx["names"] = _load_names(repo, data_dir)
+    for sym, nm in _load_names_em(data_dir).items():
+        ctx["names"].setdefault(sym, nm)
     return ctx
 
 
@@ -376,6 +450,9 @@ def run_auction_scan(
         "rules": rules,
         "items": hits,
         "pool": pool,
+        # 采集时点与窗口标记: 窗口外(force 重扫)快照 volume 已含连续竞价, 强度口径失效
+        "captured_at": datetime.now().isoformat(timespec="seconds"),
+        "out_of_window": not _in_window(),
     }
     out = _scan_path(data_dir, today)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -476,6 +553,12 @@ def get_scan_with_strategy(repo, data_dir: Path, target: date_cls | None, strate
     rules, meta = _rules_of(strategy)
     data["strategy"] = meta
     data["rules"] = rules
+
+    if data.get("out_of_window"):
+        data["note"] = (
+            f"该日数据为收盘后强制重扫（{data.get('captured_at') or '未知时点'}）："
+            "快照成交量为全天累计量，竞价强度口径失效，结果仅作参考，请以 9:26 自动采集为准"
+        )
 
     pool = data.get("pool")
     if not isinstance(pool, list) or not pool:

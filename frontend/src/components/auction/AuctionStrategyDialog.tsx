@@ -152,7 +152,7 @@ export function AuctionStrategyDialog({ strategies, defaults, boards, onClose, o
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <div>
           <h2 id="auction-strategy-title" className="text-sm font-semibold text-foreground">竞价异动策略</h2>
-          <p className="mt-0.5 text-[10px] text-muted">自定义扫描条件, 并决定「全市场竞价扫描 / 盘前风向标」用哪一套</p>
+          <p className="mt-0.5 text-[10px] text-muted">自定义竞价条件, 保存后用于「盘前风向标」; 全市场竞价扫描口径固定, 不受影响</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -260,7 +260,7 @@ export function AuctionStrategyDialog({ strategies, defaults, boards, onClose, o
                   ))}
                 </ul>
                 <p className="mt-1.5 border-t border-border/60 pt-1 text-[9px] text-muted/85">
-                  这些也是扫描唯一能算的量: 竞价只有开盘价和竞价成交量, 其余指标要等 9:30 之后才有。
+                  这些也是竞价唯一能算的量: 竞价只有开盘价和竞价成交量, 其余指标要等 9:30 之后才有。
                 </p>
               </div>
             )}
@@ -406,7 +406,7 @@ export function AuctionStrategyDialog({ strategies, defaults, boards, onClose, o
                 删除
               </button>
             )}
-            <span className="ml-auto text-[9px] text-muted">保存后立即对扫描与风向标生效</span>
+            <span className="ml-auto text-[9px] text-muted">保存后立即对盘前风向标生效</span>
           </div>
         </div>
       </div>

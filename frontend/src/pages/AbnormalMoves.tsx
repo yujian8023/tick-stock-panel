@@ -188,7 +188,8 @@ function AuctionView({ onOpenStock }: {
   })
 
   const prefs = prefsQ.data
-  const scanId = prefs?.scan_strategy_id ?? 0
+  // 全市场竞价扫描口径固定为系统默认策略(BUILTIN_RULES), 不再随偏好切换;
+  // 保存偏好时仍回写 scan_strategy_id=0, 维持接口字段兼容。
   const windvaneId = prefs?.windvane_strategy_id ?? null
 
   const savePrefs = useMutation({
@@ -243,33 +244,19 @@ function AuctionView({ onOpenStock }: {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 overflow-y-auto">
-      {/* 策略选择条: 扫描策略 / 风向标数据源 / 管理 */}
+      {/* 策略选择条: 仅风向标可切换策略, 扫描口径固定 */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-border bg-surface/60 px-3 py-2">
         <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-muted">
           <Settings2 className="h-3 w-3" />
-          竞价策略
+          风向标策略
         </span>
         <label className="inline-flex items-center gap-1.5 text-[10px] text-muted">
-          扫描
-          <select
-            value={scanId}
-            onChange={e => savePrefs.mutate({ scan_strategy_id: Number(e.target.value), windvane_strategy_id: windvaneId })}
-            disabled={strategiesQ.isLoading || savePrefs.isPending}
-            className="h-7 max-w-[220px] rounded-btn border border-border bg-base px-1.5 text-[11px] text-foreground outline-none focus:border-accent"
-          >
-            {strategies.map(s => (
-              <option key={s.id} value={s.id}>{s.is_system ? `${s.name}(内置)` : s.name}</option>
-            ))}
-            {strategies.length === 0 && <option value={0}>默认 · 高开≥5% + 竞价爆量≥15%</option>}
-          </select>
-        </label>
-        <label className="inline-flex items-center gap-1.5 text-[10px] text-muted">
-          风向标
+          数据源
           <select
             value={windvaneId ?? ''}
             onChange={e => {
               const v = e.target.value
-              savePrefs.mutate({ scan_strategy_id: scanId, windvane_strategy_id: v === '' ? null : Number(v) })
+              savePrefs.mutate({ scan_strategy_id: 0, windvane_strategy_id: v === '' ? null : Number(v) })
             }}
             disabled={strategiesQ.isLoading || savePrefs.isPending}
             className="h-7 max-w-[220px] rounded-btn border border-border bg-base px-1.5 text-[11px] text-foreground outline-none focus:border-accent"
@@ -292,10 +279,13 @@ function AuctionView({ onOpenStock }: {
 
       <BenchmarkCard q={q} onOpenStock={onOpenStock} />
 
-      {/* 全市场竞价扫描: 9:25 竞价终态后自动采集, 按日落盘 */}
-      <AuctionScanCard strategyId={scanId} onOpenStock={onOpenStock} />
+      {/* 全市场竞价扫描: 9:25 竞价终态后自动采集, 按日落盘; 口径固定系统默认策略 */}
+      <AuctionScanCard onOpenStock={onOpenStock} />
 
       <p className="px-1 text-[10px] leading-relaxed text-muted/70">
+        <span className="mb-1 block">
+          全市场竞价扫描口径固定为系统默认策略（高开 ≥5% + 竞价爆量 ≥15%，排除 ST/退市），不随上方策略调整。
+        </span>
         {windvaneStrategy ? (
           <>
             风向标使用自建策略「{windvaneStrategy.name}」: {rulesSummary(windvaneStrategy.rules)}。
@@ -505,14 +495,14 @@ function BenchmarkCard({ q, onOpenStock }: {
 // 全市场竞价扫描卡 (9:25 竞价终态后自动采集)
 // ================================================================
 
-function AuctionScanCard({ strategyId, onOpenStock }: {
-  strategyId?: number
+function AuctionScanCard({ onOpenStock }: {
   onOpenStock: (symbol: string, name?: string, navList?: NavItem[]) => void
 }) {
   const qc = useQueryClient()
   const q = useQuery({
-    queryKey: ['auction-scan', 'latest', strategyId ?? 0],
-    queryFn: () => api.auctionScan(undefined, strategyId ?? null),
+    // 扫描口径固定系统默认策略, 不带 strategy_id
+    queryKey: ['auction-scan', 'latest', 0],
+    queryFn: () => api.auctionScan(undefined),
     staleTime: 5 * 60_000,
     retry: 1,
   })
@@ -570,7 +560,7 @@ function AuctionScanCard({ strategyId, onOpenStock }: {
               </span>
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-              工作日 9:26 自动扫描全市场 (实测 5580 只约 2 秒), 按上方所选策略条件筛选并按日落盘积累历史。
+              工作日 9:26 自动扫描全市场 (实测 5580 只约 2 秒), 按固定默认口径筛选并按日落盘积累历史。
               落盘同时保留当日全市场竞价快照, 之后切换策略可即时重算, 不必等下一交易日。
               {d?.state === 'window_closed' ? ' 当前不在竞价窗口, 本日已跳过。' : ''}
             </p>
@@ -629,18 +619,15 @@ function AuctionScanCard({ strategyId, onOpenStock }: {
           {items.map((it, i) => (
             <button
               key={it.symbol}
-              onClick={() => onOpenStock(it.symbol, it.name, navItems)}
+              onClick={() => onOpenStock(it.symbol, it.name && it.name !== it.symbol ? it.name : undefined, navItems)}
               className="flex w-full items-center gap-3 border-b border-border/60 px-4 py-2 text-left transition-colors last:border-b-0 hover:bg-elevated/60"
             >
               <span className="w-4 shrink-0 text-[10px] tabular-nums text-muted/60">{i + 1}</span>
               <span className="min-w-0 flex-1 truncate">
-                {it.name && it.name !== it.symbol && (
-                  <span className="text-xs font-medium text-foreground">{it.name}</span>
-                )}
-                <span className={cn(
-                  'text-[10px] tabular-nums text-muted',
-                  it.name && it.name !== it.symbol ? 'ml-2' : 'text-xs font-medium text-foreground',
-                )}>{it.symbol}</span>
+                <span className="text-xs font-medium text-foreground">
+                  {it.name && it.name !== it.symbol ? it.name : '—'}
+                </span>
+                <span className="ml-2 text-[10px] tabular-nums text-muted">{it.symbol}</span>
               </span>
               <span className="text-[11px] tabular-nums text-danger">+{it.gap_pct.toFixed(2)}%</span>
               <span className="text-[11px] tabular-nums text-foreground/80">竞价强度 {it.intensity_pct.toFixed(0)}%</span>
