@@ -13,7 +13,6 @@ import {
 import { QK } from '@/lib/queryKeys'
 import { storage } from '@/lib/storage'
 import { toNavItems, type NavItem } from '@/lib/listNav'
-import { cn } from '@/lib/cn'
 import { fmtPrice, fmtPct, priceColorClass } from '@/lib/format'
 import { boardTag } from '@/components/stock-table/primitives'
 import { PageHeader } from '@/components/PageHeader'
@@ -498,28 +497,12 @@ function BenchmarkCard({ q, onOpenStock }: {
 function AuctionScanCard({ onOpenStock }: {
   onOpenStock: (symbol: string, name?: string, navList?: NavItem[]) => void
 }) {
-  const qc = useQueryClient()
   const q = useQuery({
     // 扫描口径固定系统默认策略, 不带 strategy_id
     queryKey: ['auction-scan', 'latest', 0],
     queryFn: () => api.auctionScan(undefined),
     staleTime: 5 * 60_000,
     retry: 1,
-  })
-  // 当前用户角色 (管理员可手动触发补扫)
-  const { data: me } = useQuery({
-    queryKey: ['account-me'],
-    queryFn: () => api.accountMe().then(r => r.user),
-    retry: false,
-    staleTime: 60_000,
-  })
-  const isAdmin = me?.role === 'admin'
-
-  const runScan = useMutation({
-    mutationFn: () => api.auctionScanRun(),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['auction-scan'] })
-    },
   })
 
   const d = q.data
@@ -566,25 +549,12 @@ function AuctionScanCard({ onOpenStock }: {
             </div>
             <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
               工作日 9:26 自动扫描全市场 (实测 5580 只约 2 秒), 按固定默认口径筛选并按日落盘积累历史。
-              落盘同时保留当日全市场竞价快照, 之后切换策略可即时重算, 不必等下一交易日。
+              当日数据采集完成后不再变动, 避免用收盘后的成交量重算出失真的竞价强度。
               {d?.state === 'window_closed' ? ' 当前不在竞价窗口, 本日已跳过。' : ''}
               {d?.state === 'source_not_ready'
                 ? ' 快照尚未进入竞价态(成交量仍为昨日量), 本日未落盘。'
                 : ''}
             </p>
-            {isAdmin && (
-              <button
-                onClick={() => runScan.mutate()}
-                disabled={runScan.isPending}
-                className="mt-2.5 inline-flex h-7 items-center gap-1.5 rounded-btn bg-accent px-3 text-[11px] font-medium text-white transition-colors hover:bg-accent/90 disabled:opacity-60"
-              >
-                <RefreshCw className={cn('h-3 w-3', runScan.isPending && 'animate-spin')} />
-                {runScan.isPending ? '扫描中…' : '立即扫描 (管理员)'}
-              </button>
-            )}
-            {runScan.isError && (
-              <p className="mt-1.5 text-[10px] text-danger">扫描失败: {(runScan.error as Error)?.message?.slice(0, 80) ?? '未知错误'}</p>
-            )}
           </div>
         </div>
       </div>
@@ -608,16 +578,6 @@ function AuctionScanCard({ onOpenStock }: {
             {d.recomputed === false ? ' · 历史日无快照池' : ''}
           </span>
         </span>
-        {isAdmin && (
-          <button
-            onClick={() => runScan.mutate()}
-            disabled={runScan.isPending}
-            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-btn bg-accent px-3 text-[11px] font-medium text-white transition-colors hover:bg-accent/90 disabled:opacity-60"
-          >
-            <RefreshCw className={cn('h-3 w-3', runScan.isPending && 'animate-spin')} />
-            {runScan.isPending ? '扫描中…' : '重新扫描'}
-          </button>
-        )}
       </div>
       {d.note && (
         <p className="border-t border-border/60 bg-warning/5 px-4 py-1.5 text-[10px] text-warning">{d.note}</p>
@@ -643,11 +603,6 @@ function AuctionScanCard({ onOpenStock }: {
             </button>
           ))}
         </div>
-      )}
-      {runScan.isError && (
-        <p className="border-t border-border px-4 py-1.5 text-[10px] text-danger">
-          扫描失败: {(runScan.error as Error)?.message?.slice(0, 80) ?? '未知错误'}
-        </p>
       )}
     </div>
   )
