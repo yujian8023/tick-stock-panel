@@ -19,6 +19,8 @@ const SettingsDataSourcesPanel = lazy(() => import('./settings/DataSources').the
 const SettingsTradingPanel = lazy(() => import('./settings/Trading').then(m => ({ default: m.SettingsTradingPanel })))
 import { PageHeader } from '@/components/PageHeader'
 import { cn } from '@/lib/cn'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '@/lib/api'
 
 // ===== Tab 定义 =====
 
@@ -28,26 +30,38 @@ type TabDef = {
   icon: ComponentType<{ className?: string }>
   panel: ComponentType<{ highlight?: string }>
   badge?: string
+  /** 管理员专属: 普通用户不渲染该 Tab (数据源/AI/系统配置等) */
+  adminOnly?: boolean
 }
 
 const TABS: readonly TabDef[] = [
-  { key: 'data-sources', label: '数据源',     icon: Database,  panel: SettingsDataSourcesPanel },
-  { key: 'ai',         label: 'AI 设置',    icon: Sparkles,  panel: SettingsAIPanel },
+  { key: 'data-sources', label: '数据源',     icon: Database,  panel: SettingsDataSourcesPanel, adminOnly: true },
+  { key: 'ai',         label: 'AI 设置',    icon: Sparkles,  panel: SettingsAIPanel, adminOnly: true },
   { key: 'monitoring', label: '实时监控',   icon: Radio,     panel: SettingsMonitoringPanel },
-  { key: 'ext-pages',  label: '扩展页面',   icon: BarChart3, panel: SettingsExtPagesPanel },
-  { key: 'timeout',    label: '网络设置',   icon: Clock3,    panel: SettingsTimeoutPanel },
-  { key: 'menus',      label: '菜单设置',   icon: SlidersHorizontal, panel: SettingsMenuSettingsPanel },
-  { key: 'api-tokens', label: '开放接口',   icon: KeyRound, panel: SettingsApiTokensPanel },
+  { key: 'ext-pages',  label: '扩展页面',   icon: BarChart3, panel: SettingsExtPagesPanel, adminOnly: true },
+  { key: 'timeout',    label: '网络设置',   icon: Clock3,    panel: SettingsTimeoutPanel, adminOnly: true },
+  { key: 'menus',      label: '菜单设置',   icon: SlidersHorizontal, panel: SettingsMenuSettingsPanel, adminOnly: true },
+  { key: 'api-tokens', label: '开放接口',   icon: KeyRound, panel: SettingsApiTokensPanel, adminOnly: true },
   { key: 'trading',    label: '做T设置',    icon: LineChart, panel: SettingsTradingPanel },
-  { key: 'system',     label: '系统设置',   icon: Settings2, panel: SettingsSystemPanel },
+  { key: 'system',     label: '系统设置',   icon: Settings2, panel: SettingsSystemPanel, adminOnly: true },
 ]
 
 type TabKey = (typeof TABS)[number]['key']
 
 export function Settings() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const meQuery = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
+  // 管理员专属 Tab 对普通用户整体隐藏; 数据未回来前不过滤, 避免 Tab 闪烁
+  const visibleTabs = meQuery.data === undefined
+    ? TABS
+    : TABS.filter((t) => !t.adminOnly || meQuery.data?.role === 'admin')
   const tabParam = searchParams.get('tab') as TabKey | null
-  const activeTab = TABS.find((t) => t.key === tabParam) ?? TABS[0]
+  const activeTab = visibleTabs.find((t) => t.key === tabParam) ?? visibleTabs[0]
   const highlight = searchParams.get('highlight') ?? ''
 
   // 设置菜单收起状态 — 持久化到 localStorage
@@ -91,7 +105,7 @@ export function Settings() {
               </button>
 
               {/* Tab 按钮列表 — 收起时只显示图标 */}
-              {TABS.map(({ key, label, icon: Icon, badge }) => (
+              {visibleTabs.map(({ key, label, icon: Icon, badge }) => (
                 <button
                   key={key}
                   onClick={() => setSearchParams({ tab: key }, { replace: true })}

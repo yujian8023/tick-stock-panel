@@ -854,7 +854,12 @@ export function Layout() {
       queryFn: api.quoteStatus,
     })
     if (!fresh.realtime_allowed) {
-      toast('当前数据源无实时行情能力, 请先配置数据源', 'error')
+      toast(
+        me?.role === 'admin'
+          ? '当前数据源无实时行情能力, 请先配置数据源'
+          : '当前账号无实时行情权限, 请联系管理员开通',
+        'error',
+      )
       return
     }
     // 有排队中的挖掘任务时确认: 实时落盘会让排队任务开跑即失败
@@ -1042,14 +1047,20 @@ export function Layout() {
                 </span>
               </div>
               <div className="mt-1.5 text-[10px] leading-snug text-muted">
-                当前数据源无实时行情权限,
-                <button
-                  type="button"
-                  onClick={() => navigate('/settings?tab=data-sources&highlight=data-sources')}
-                  className="mx-0.5 text-accent/80 hover:text-accent hover:underline"
-                >
-                  去配置数据源
-                </button>
+                {me?.role === 'admin' ? (
+                  <>
+                    当前数据源无实时行情权限,
+                    <button
+                      type="button"
+                      onClick={() => navigate('/settings?tab=data-sources&highlight=data-sources')}
+                      className="mx-0.5 text-accent/80 hover:text-accent hover:underline"
+                    >
+                      去配置数据源
+                    </button>
+                  </>
+                ) : (
+                  <>实时行情由管理员统一开通, 开通后此处自动显示行情</>
+                )}
               </div>
             </div>
           ) : (

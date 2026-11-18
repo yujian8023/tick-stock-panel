@@ -172,6 +172,15 @@ function AuctionView({ onOpenStock }: {
   const qc = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
 
+  // 数据源配置属管理员职责: 普通用户只提示, 不给配置入口
+  const meQuery = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const isAdmin = meQuery.data?.role === 'admin'
+
   // 策略清单 + 账号选用偏好
   const strategiesQ = useQuery({
     queryKey: ['auction-strategies'],
@@ -227,13 +236,17 @@ function AuctionView({ onOpenStock }: {
             竞价异动 (同花顺盘前风向标与全市场竞价扫描) 依赖 fuyao 数据源,
             复盘页的龙虎榜同样来自该数据源。在「设置 → 数据源」配置 fuyao API Key 后即可使用。
           </p>
-          <Link
-            to="/settings?tab=data-sources"
-            className="mt-5 inline-flex h-9 items-center gap-2 rounded-btn bg-accent px-4 text-xs font-medium text-white transition-colors hover:bg-accent/90"
-          >
-            前往配置数据源
-            <ChevronRight className="h-3.5 w-3.5" />
-          </Link>
+          {isAdmin ? (
+            <Link
+              to="/settings?tab=data-sources"
+              className="mt-5 inline-flex h-9 items-center gap-2 rounded-btn bg-accent px-4 text-xs font-medium text-white transition-colors hover:bg-accent/90"
+            >
+              前往配置数据源
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          ) : (
+            <p className="mt-5 text-xs text-muted">该数据源由管理员统一配置, 配置完成后此页自动可用</p>
+          )}
         </div>
       </div>
     )

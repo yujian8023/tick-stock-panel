@@ -139,6 +139,14 @@ const cardCls = 'rounded-card border border-border bg-surface/80 shadow-[0_1px_2
 // ── 主组件 ────────────────────────────────────────────────
 export function Regime() {
   const qc = useQueryClient()
+  // 重算/主线过滤属全局数据生成, 仅管理员可触发
+  const meQuery = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const isAdmin = meQuery.data?.role === 'admin'
   const [range, setRange] = useState<RangePreset>('1y')
   // 视图 tab: 市场环境(状态/趋势/日历) 与 情绪周期(阶段/主线) 两组内容同页切换,
   // 避免单页过长需要大幅滚动。两组共用时间范围与重算入口。
@@ -695,12 +703,14 @@ export function Regime() {
                 {customLabel}
               </button>
             </div>
-            {/* 重算 */}
+            {/* 重算 — 全局数据生成, 仅管理员可见 */}
+            {isAdmin && (
             <button onClick={handleRecompute} disabled={recomputing}
               className="inline-flex items-center gap-1.5 h-7 px-3 rounded-btn border border-border bg-base text-xs text-secondary hover:text-accent disabled:opacity-50">
               {recomputing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               {recomputing ? '重算中…' : '重算'}
             </button>
+            )}
           </div>
         </div>
       </div>
@@ -789,7 +799,7 @@ export function Regime() {
         </div>
       ) : (
         <div className="rounded-card border border-dashed border-border p-4 text-center text-xs text-muted">
-          市场阶段(情绪周期)数据尚未生成 — 点击右上角「重算」即可回填全部历史阶段与主线
+          市场阶段(情绪周期)数据尚未生成 — {isAdmin ? '点击右上角「重算」即可回填全部历史阶段与主线' : '请联系管理员生成后查看'}
         </div>
       )}
 
@@ -1016,7 +1026,7 @@ export function Regime() {
                         </button>
                       </span>
                     )
-                    : <span className="text-muted">暂无主线数据 — 点击「重算」回填, 或检查过滤设置</span>}
+                    : <span className="text-muted">{isAdmin ? '暂无主线数据 — 点击「重算」回填, 或检查过滤设置' : '暂无主线数据, 请联系管理员生成'}</span>}
                 </td></tr>
               )}
             </tbody>
@@ -1118,7 +1128,7 @@ export function Regime() {
                 </button>
               </span>
             )
-            : <span className="text-muted">暂无环境数据，请先运行盘后管道或点击「重算」</span>}
+            : <span className="text-muted">{isAdmin ? '暂无环境数据，请先运行盘后管道或点击「重算」' : '暂无环境数据, 请联系管理员运行盘后管道'}</span>}
         </div>
       )}
 

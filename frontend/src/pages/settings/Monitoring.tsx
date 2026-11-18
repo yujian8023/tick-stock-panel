@@ -46,6 +46,14 @@ const EMPTY_EMAIL_SMTP: EmailSmtpConfig = {
 
 export function SettingsMonitoringPanel({ highlight }: { highlight?: string } = {}) {
   const qc = useQueryClient()
+  const meQuery = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
+  // 推送通道 (SMTP/Webhook) 是全局唯一配置, 只对管理员展示
+  const isAdmin = meQuery.data?.role === 'admin'
   const { data: prefs } = usePreferences()
   const { data: caps } = useCapabilities()
   const { data: quoteStatus } = useQuoteStatus()
@@ -361,6 +369,7 @@ export function SettingsMonitoringPanel({ highlight }: { highlight?: string } = 
       {/* ========== 左列 ========== */}
       <div className="space-y-6">
         {/* 行情状态 — 开关 + 间隔 */}
+        {isAdmin && (
         <Card icon={Activity} title="行情轮询" anchor="quotes">
           <ToggleRow
             label="实时行情"
@@ -403,6 +412,7 @@ export function SettingsMonitoringPanel({ highlight }: { highlight?: string } = 
             </div>
           </div>
         </Card>
+        )}
 
         <Card icon={Wifi} title="页面实时刷新">
           <p className="text-xs text-secondary mb-4">
@@ -464,6 +474,7 @@ export function SettingsMonitoringPanel({ highlight }: { highlight?: string } = 
       {/* ========== 右列 ========== */}
       <div className="space-y-6">
         {/* 全量分钟: 盘中全市场分钟落盘, 按能力路由 (TickFlow Expert 或声明 full_minute 的插件/自定义源) */}
+        {isAdmin && (
         <Card icon={Zap} title="全量分钟" anchor="minute-refresh">
           <ToggleRow
             label="全量分钟落盘"
@@ -513,8 +524,10 @@ export function SettingsMonitoringPanel({ highlight }: { highlight?: string } = 
             )}
           </div>
         </Card>
+        )}
 
         {/* 连板梯队降级修正 */}
+        {isAdmin && (
         <Card
           icon={Flame}
           title="连板梯队降级修正"
@@ -556,10 +569,10 @@ export function SettingsMonitoringPanel({ highlight }: { highlight?: string } = 
             <DepthConfigContent disabled />
           )}
         </Card>
+        )}
 
-        {/* 推送通知 — 监控告警的外部推送渠道 (全局配置)。
-            飞书 / 企业微信 / 第三方 Webhook / 邮件。
-            每个渠道合并成一行: 勾选=新建规则默认推送, 点行展开地址配置。 */}
+        {/* 推送通知 — 全局唯一通道 (SMTP/Webhook), 仅管理员可配置 */}
+        {isAdmin && (
         <Card icon={Webhook} title="推送通知" anchor="webhooks">
           <p className="text-xs text-secondary mb-3">
             监控规则命中后,可把告警推送到外部。勾选渠道作为<b className="text-foreground/80">新建规则的默认推送</b>,
@@ -972,6 +985,7 @@ export function SettingsMonitoringPanel({ highlight }: { highlight?: string } = 
 
           </div>
         </Card>
+        )}
       </div>
     </div>
     </HighlightContext.Provider>

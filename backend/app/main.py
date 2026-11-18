@@ -486,6 +486,50 @@ _AUTH_WHITELIST_EXACT = (
     "/api/events",
 )
 
+# ── 全局资源写操作保护 ──────────────────────────────────────────────
+# A股数据、数据源、系统级配置只允许管理员修改/录入; 普通用户仅有使用权。
+# 规则集中在此, 避免逐个端点漏挂 require_admin 造成越权。
+_ADMIN_ONLY_WRITE_PREFIXES = (
+    "/api/settings/preferences/",   # 系统配置/推送通道 (个人界面偏好见下方白名单)
+    "/api/settings/data-sources",
+    "/api/settings/plugins/",
+    "/api/settings/plugin-key",
+    "/api/settings/ai",
+    "/api/settings/tickflow-key",
+    "/api/settings/api-tokens",
+    "/api/settings/switch_endpoint",
+    "/api/settings/onboarding/complete",
+    "/api/analysis-menus",          # 分析菜单为全局结构
+    "/api/regime/",                 # 市场环境/主线重算
+    "/api/cycle/",                  # 周期扫描
+    "/api/kline/sync",              # K线同步写入
+    "/api/capabilities/",           # 能力路由重探测
+    "/api/backtest/mining",         # 因子挖掘与发布
+    "/api/ext-data/",               # 扩展数据源写入
+)
+
+# 个人界面偏好: 虽存放在全局 preferences, 语义上属个人, 允许普通用户写
+_ADMIN_ONLY_WRITE_EXEMPT = (
+    "/api/settings/preferences/t-signals",
+    "/api/settings/preferences/nav-order",
+    "/api/settings/preferences/nav-hidden",
+    "/api/settings/preferences/dashboard-layout",
+    "/api/settings/preferences/watchlist-columns",
+    "/api/settings/preferences/screener-result-columns",
+    "/api/settings/preferences/watchlist-groups-in-nav",
+    # 页面刷新 / 分时图刷新 / 策略监控: 个人看盘偏好, 非全局数据配置
+    "/api/settings/preferences/realtime-monitor",
+)
+
+_ADMIN_ONLY_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _needs_admin_write(method: str, path: str) -> bool:
+    """判断该请求是否属于「仅管理员可写」的全局资源。"""
+    if method not in _ADMIN_ONLY_METHODS or path in _ADMIN_ONLY_WRITE_EXEMPT:
+        return False
+    return any(path.startswith(prefix) for prefix in _ADMIN_ONLY_WRITE_PREFIXES)
+
 
 @app.middleware("http")
 async def auth_middleware(request: Request, call_next):
@@ -543,6 +587,17 @@ async def auth_middleware(request: Request, call_next):
             # 注入租户上下文: 该请求的私有业务数据落盘到用户专属目录
             from app.services import tenant as tenant_service
             tenant_service.set_current_user(current_user["id"])
+            # A股数据/系统配置的写操作只放行管理员, 其余角色仅可读
+            if _needs_admin_write(request.method, path) and (
+                user_store_service.effective_role(current_user) != user_store_service.ROLE_ADMIN
+            ):
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": "该功能仅管理员可操作, 数据由管理员统一维护",
+                        "code": "ADMIN_ONLY",
+                    },
+                )
             return await call_next(request)
     if token and auth_service.is_valid_session(token):
         return await call_next(request)
