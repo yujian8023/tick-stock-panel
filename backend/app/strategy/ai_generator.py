@@ -347,6 +347,7 @@ META = {{...}}，{entrypoint_requirement}。只输出完整 Python 代码。
         "app.backtest.matrix",
         "app.strategy.builtin.factor_rank_research",
         "app.strategy.market_data",   # 新增: 策略可读取指数/ETF 日K
+        "app.services.cycle_core",    # 周期六阶段纯数值核心(仅 numpy/pandas, 无 IO)
         "datetime",
         "__future__",
     })

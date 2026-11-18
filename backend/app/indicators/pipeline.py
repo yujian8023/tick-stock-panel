@@ -211,6 +211,8 @@ ENRICHED_COLUMNS: dict[str, dict[str, str]] = {
     "signal_limit_down":       "跌停",
     "signal_limit_down_recovery": "跌停翘板(跌停后回升)",
     "signal_broken_limit_up":  "炸板(最高触及涨停但收盘未封住)",
+    "signal_cycle_launch":     "周期启动(启动期放量首破250日高)",
+    "signal_cycle_ebb":        "周期退潮(转入退潮期或跌破MA20)",
     # ── 缠论结构列 (czsc 识别引擎输出, 见 indicators/chan; 按日快照 JOIN) ──
     "chan_fx_mark":            "缠论最新分型方向 (G顶/D底)",
     "chan_fx_dt":              "缠论最新分型日期",
