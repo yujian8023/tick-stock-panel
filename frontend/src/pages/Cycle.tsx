@@ -6,9 +6,10 @@
  *          小盘 -0.08%/胜率41%, 中盘 +5.97%, 大盘 +7.36%/胜率59% → 信号只推 ≥50 亿。
  */
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Loader2, Radio, Layers, Info, X,
+  Loader2, Radio, Layers, Info, X, ArrowUpRight, Sparkles,
 } from 'lucide-react'
 import { api, type CycleRow, type CycleStageMeta } from '@/lib/api'
 import { PageHeader } from '@/components/PageHeader'
@@ -38,6 +39,11 @@ function stageLabel(name: string, stageId: number | null, metas: CycleStageMeta[
 }
 
 export function Cycle() {
+  const nav = useNavigate()
+  /** 跳到个股分析页(该页支持 ?symbol= 直达) */
+  const gotoAnalysis = (sym: string) => {
+    nav(`/stock-analysis?symbol=${encodeURIComponent(sym)}`)
+  }
   const [stage, setStage] = useState<number | null>(null)
   const [capGroup, setCapGroup] = useState<string>('')
   const [signalOnly, setSignalOnly] = useState(false)
@@ -225,12 +231,20 @@ export function Cycle() {
                     <th className="py-1.5 pr-2 text-right font-medium">250日位置</th>
                     <th className="py-1.5 pr-2 text-right font-medium">量比</th>
                     <th className="py-1.5 pr-2 text-right font-medium">20日</th>
-                    <th className="py-1.5 pr-0 text-right font-medium">市值(亿)</th>
+                    <th className="py-1.5 pr-2 text-right font-medium">市值(亿)</th>
+                    <th className="py-1.5 pr-0 font-medium" aria-label="个股分析" />
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map(r => (
-                    <CycleTableRow key={r.symbol} r={r} metas={stages} color={stageColor(r.stage)} onClick={() => setDetail(r.symbol)} />
+                    <CycleTableRow
+                      key={r.symbol}
+                      r={r}
+                      metas={stages}
+                      color={stageColor(r.stage)}
+                      onClick={() => setDetail(r.symbol)}
+                      onAnalyze={() => gotoAnalysis(r.symbol)}
+                    />
                   ))}
                 </tbody>
               </table>
@@ -252,9 +266,18 @@ export function Cycle() {
                 </div>
                 <div className="mt-0.5 text-[10px] text-muted">近 120 个交易日阶段演进</div>
               </div>
-              <button onClick={() => setDetail(null)} className="rounded p-1 text-muted hover:text-foreground">
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => gotoAnalysis(detail)}
+                  className="flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[11px] text-secondary transition hover:border-accent hover:text-accent"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  个股分析
+                </button>
+                <button onClick={() => setDetail(null)} className="rounded p-1 text-muted hover:text-foreground">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             {stock.isLoading ? (
@@ -340,7 +363,9 @@ export function Cycle() {
   )
 }
 
-function CycleTableRow({ r, metas, color, onClick }: { r: CycleRow; metas: CycleStageMeta[]; color: string; onClick: () => void }) {
+function CycleTableRow({ r, metas, color, onClick, onAnalyze }: {
+  r: CycleRow; metas: CycleStageMeta[]; color: string; onClick: () => void; onAnalyze: () => void
+}) {
   return (
     <tr
       onClick={onClick}
@@ -367,7 +392,16 @@ function CycleTableRow({ r, metas, color, onClick }: { r: CycleRow; metas: Cycle
       <td className={cn('py-1.5 pr-2 text-right', (r.ret20 ?? 0) >= 0 ? 'text-bull' : 'text-bear')}>
         {pct(r.ret20)}
       </td>
-      <td className="py-1.5 pr-0 text-right text-muted">{cap(r.cap_yi)}</td>
+      <td className="py-1.5 pr-2 text-right text-muted">{cap(r.cap_yi)}</td>
+      <td className="py-1.5 pr-0 text-right">
+        <button
+          onClick={e => { e.stopPropagation(); onAnalyze() }}
+          title="打开个股分析"
+          className="rounded p-0.5 text-muted opacity-70 transition hover:text-accent hover:opacity-100"
+        >
+          <ArrowUpRight className="h-3.5 w-3.5" />
+        </button>
+      </td>
     </tr>
   )
 }
