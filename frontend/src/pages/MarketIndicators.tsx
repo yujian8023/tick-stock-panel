@@ -333,6 +333,11 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
     queryFn: () => api.marketMetricsSeries(metric.key),
     staleTime: 5 * 60_000,
   })
+  // 沪市核心ETF净申购: 可累加指标, 额外展示「时间轴区间内的净申购合计」
+  const isNetSub = metric.key === 'etf_net_sub_yi'
+  const [rangeSum, setRangeSum] = useState<
+    { start: string; end: string; sum: number; days: number } | null
+  >(null)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -391,6 +396,30 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
           />
         </div>
 
+        {isNetSub && (
+          <div className="mx-2 mt-3 rounded-btn border border-border bg-surface/70 px-3 py-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <div className="text-[11px] text-muted">
+                区间净申购合计
+                <span className="ml-1.5 tabular-nums text-foreground/60">
+                  {rangeSum
+                    ? `${rangeSum.start} → ${rangeSum.end} · ${rangeSum.days} 个交易日`
+                    : '拖动下方时间轴选择区间'}
+                </span>
+              </div>
+              <div
+                className="text-base font-semibold tabular-nums leading-none"
+                style={{ color: rangeSum && rangeSum.sum < 0 ? '#0284c7' : '#e11d48' }}
+              >
+                {rangeSum ? `${rangeSum.sum > 0 ? '+' : ''}${fmt(rangeSum.sum, 0)} ${metric.unit ?? ''}` : '—'}
+              </div>
+            </div>
+            <div className="mt-1 text-[10px] text-muted">
+              区间内每日净申购累加，正为净申购、负为净赎回；默认最近 3 个月，随下方时间轴联动。
+            </div>
+          </div>
+        )}
+
         <div className="px-2 pt-3">
           {series.isLoading ? (
             <div className="flex h-72 items-center justify-center gap-2 text-xs text-muted">
@@ -405,6 +434,8 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
               color={metric.heat === 0 ? '#64748b' : LEVEL_COLOR[metric.signal_level]}
               overlay={series.data.overlay ?? null}
               unit={metric.unit}
+              onRangeSum={isNetSub ? setRangeSum : undefined}
+              defaultRecentDays={isNetSub ? 63 : 1250}
             />
           ) : (
             <div className="flex h-72 items-center justify-center text-xs text-muted">
@@ -416,7 +447,7 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
         <div className="px-4 pb-6 pt-2 text-[11px] leading-relaxed text-muted">
           <p>
             样本 {metric.samples.toLocaleString()} 个交易日，自 {metric.since} 起。
-            灰色虚线为近 5 年的 10% / 90% 分位值；默认展示最近 5 年，可拖动下方滑块查看全历史。
+            灰色虚线为近 5 年的 10% / 90% 分位值；默认展示最近 {isNetSub ? '3 个月' : '5 年'}，可拖动下方滑块查看全历史。
           </p>
           {series.data?.overlay && series.data.overlay.rows.length > 0 && (
             <p className="mt-1">
@@ -451,6 +482,8 @@ function SeriesChart({
   color,
   overlay,
   unit,
+  onRangeSum,
+  defaultRecentDays = 1250,
 }: {
   rows: { date: string; value: number }[]
   p10: number | null
@@ -458,6 +491,10 @@ function SeriesChart({
   color: string
   overlay?: { name: string; rows: { date: string; value: number }[] } | null
   unit?: string
+  // 启用后，时间轴区间变化时回传区间合计(供净申购这类可累加指标使用)
+  onRangeSum?: (info: { start: string; end: string; sum: number; days: number } | null) => void
+  // 默认可见窗口(交易日数): 5 年=1250; 3 个月≈63
+  defaultRecentDays?: number
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const instRef = useRef<echarts.EChartsType | null>(null)
@@ -466,7 +503,7 @@ function SeriesChart({
     if (!rows.length) return null
     const xs = rows.map((r) => r.date)
     const ys = rows.map((r) => r.value)
-    const zoomStart = Math.max(0, xs.length - 1250)
+    const zoomStart = Math.max(0, xs.length - defaultRecentDays)
     const hasOverlay = !!overlay && overlay.rows.length > 0
     // 参照序列按主序列的日期轴对齐，缺日期留 null（不连接），避免错位
     const ovMap = hasOverlay ? new Map(overlay!.rows.map((r) => [r.date, r.value])) : null
@@ -574,7 +611,7 @@ function SeriesChart({
           : []),
       ],
     }
-  }, [rows, p10, p90, color, overlay, unit])
+  }, [rows, p10, p90, color, overlay, unit, defaultRecentDays])
 
   useEffect(() => {
     const onResize = () => instRef.current?.resize()
@@ -596,6 +633,49 @@ function SeriesChart({
       instRef.current.resize()
     }
   }, [option])
+
+  // 时间轴(dataZoom)联动: 计算当前可见区间的合计, 回传给抽屉展示
+  useEffect(() => {
+    const inst = instRef.current
+    if (!inst || !onRangeSum || rows.length === 0) return
+    const xs = rows.map((r) => r.date)
+    const ys = rows.map((r) => r.value)
+    const compute = () => {
+      const opt = inst.getOption() as any
+      const dz = Array.isArray(opt?.dataZoom) ? opt.dataZoom[0] : null
+      if (!dz) return
+      const last = rows.length - 1
+      let s: number
+      let e: number
+      if (typeof dz.startValue === 'number' && typeof dz.endValue === 'number') {
+        s = dz.startValue
+        e = dz.endValue
+      } else {
+        // 只给出了百分比区间时按比例折算
+        const sp = typeof dz.start === 'number' ? dz.start : 0
+        const ep = typeof dz.end === 'number' ? dz.end : 100
+        s = Math.round((sp / 100) * last)
+        e = Math.round((ep / 100) * last)
+      }
+      s = Math.max(0, Math.min(s, last))
+      e = Math.max(s, Math.min(e, last))
+      let sum = 0
+      let days = 0
+      for (let i = s; i <= e; i++) {
+        const v = ys[i]
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          sum += v
+          days += 1
+        }
+      }
+      onRangeSum({ start: xs[s] ?? '', end: xs[e] ?? '', sum, days })
+    }
+    inst.on('dataZoom', compute)
+    compute()
+    return () => {
+      inst.off('dataZoom', compute)
+    }
+  }, [rows, onRangeSum])
 
   return <div ref={ref} className="h-72 w-full" />
 }
