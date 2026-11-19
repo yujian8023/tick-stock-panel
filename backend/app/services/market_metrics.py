@@ -48,11 +48,14 @@ METRICS: list[dict] = [
      "desc": "沪深300 盈利收益率 − 10年期国债收益率，越高越便宜", "since": "2005-04",
      "overlay": "sh_close", "overlay_name": "上证综指"},
     {"key": "div_growth", "cat": "style", "name": "红利/成长", "unit": "", "heat": 0, "digits": 3,
-     "desc": "中证红利 ÷ 创业板指，上行代表红利占优", "since": "2010-06"},
+     "desc": "中证红利 ÷ 创业板指，上行代表红利占优", "since": "2010-06",
+     "overlays": [{"col": "csi_div_close", "name": "中证红利"}, {"col": "cyb_close", "name": "创业板指"}]},
     {"key": "large_small", "cat": "style", "name": "大盘/小盘", "unit": "", "heat": 0, "digits": 3,
-     "desc": "沪深300 ÷ 中证1000，上行代表大盘占优", "since": "2005"},
+     "desc": "沪深300 ÷ 中证1000，上行代表大盘占优", "since": "2005",
+     "overlays": [{"col": "hs300_close", "name": "沪深300"}, {"col": "csi1000_close", "name": "中证1000"}]},
     {"key": "value_growth", "cat": "style", "name": "价值/成长", "unit": "", "heat": 0, "digits": 3,
-     "desc": "全指价值 ÷ 全指成长", "since": "2010"},
+     "desc": "全指价值 ÷ 全指成长", "since": "2010",
+     "overlays": [{"col": "value_close", "name": "全指价值"}, {"col": "growth_close", "name": "全指成长"}]},
     {"key": "vol20", "cat": "trend", "name": "20日年化波动", "unit": "%", "heat": 1, "digits": 1,
      "desc": "上证指数近 20 日收益率标准差年化", "since": "2005"},
     {"key": "vol60", "cat": "trend", "name": "60日年化波动", "unit": "%", "heat": 1, "digits": 1,
@@ -281,6 +284,19 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
                 for r in sel_rows if r.get(ov_key) is not None
             ],
         }
+    # 多基准对照（风格比值需要同时看分子/分母两条指数）
+    overlays: list[dict] = []
+    for item in (meta.get("overlays") or []):
+        col = item.get("col")
+        if not col or col not in sel.columns:
+            continue
+        overlays.append({
+            "name": item.get("name", col),
+            "rows": [
+                {"date": str(r["date"]), "value": round(float(r[col]), 2)}
+                for r in sel_rows if r.get(col) is not None
+            ],
+        })
     return {
         "metric": key,
         "found": True,
@@ -290,6 +306,7 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
         "digits": meta.get("digits", 2),
         "rows": rows,
         "overlay": overlay,
+        "overlays": overlays,
         "stats": {k: payload.get(k) for k in ("value", "pct_roll", "pct_all", "p10", "p50", "p90", "signal", "signal_level", "heat")},
     }
 

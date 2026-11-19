@@ -32,6 +32,10 @@ const LEVEL_COLOR: Record<MetricSignalLevel, string> = {
   cold: '#1d4ed8',
 }
 
+// 对照基准（右轴）配色：第一条橙色沿用原上证综指样式，第二条青色区分分子/分母
+const OVERLAY_COLORS = ['#f59e0b', '#22d3ee', '#a78bfa']
+const OVERLAY_COLOR_NAMES = ['橙色', '青色', '紫色']
+
 const LEVEL_BADGE: Record<MetricSignalLevel, string> = {
   hot: 'border-rose-500/30 bg-rose-500/10 text-rose-500',
   warm: 'border-amber-500/30 bg-amber-500/10 text-amber-600',
@@ -435,6 +439,7 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
               p90={series.data.stats?.p90 ?? null}
               color={metric.heat === 0 ? '#64748b' : LEVEL_COLOR[metric.signal_level]}
               overlay={series.data.overlay ?? null}
+              overlays={series.data.overlays ?? null}
               unit={metric.unit}
               onRangeSum={isNetSub ? setRangeSum : undefined}
               defaultRecentDays={isNetSub ? 63 : 1250}
@@ -451,11 +456,27 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
             样本 {metric.samples.toLocaleString()} 个交易日，自 {metric.since} 起。
             灰色虚线为近 5 年的 10% / 90% 分位值；默认展示最近 {isNetSub ? '3 个月' : '5 年'}，可拖动下方滑块查看全历史。
           </p>
-          {series.data?.overlay && series.data.overlay.rows.length > 0 && (
-            <p className="mt-1">
-              橙色线为{series.data.overlay.name}（右轴），仅作走势对照，不参与本指标的分位与极值计算。
-            </p>
-          )}
+          {(() => {
+            const ovs = (
+              series.data?.overlays?.length
+                ? series.data.overlays
+                : series.data?.overlay
+                  ? [series.data.overlay]
+                  : []
+            ).filter((o) => o.rows.length > 0)
+            if (!ovs.length) return null
+            return (
+              <p className="mt-1">
+                {ovs
+                  .map(
+                    (o, i) =>
+                      `${OVERLAY_COLOR_NAMES[i % OVERLAY_COLOR_NAMES.length]}线为${o.name}`,
+                  )
+                  .join('、')}
+                （右轴），仅作走势对照，不参与本指标的分位与极值计算。
+              </p>
+            )
+          })()}
           {metric.heat !== 0 && (
             <p className="mt-1">
               冷热方向：{metric.heat > 0 ? '数值越高越偏热' : '数值越高越偏冷（利于抄底）'}；
@@ -483,6 +504,7 @@ function SeriesChart({
   p90,
   color,
   overlay,
+  overlays,
   unit,
   onRangeSum,
   defaultRecentDays = 1250,
@@ -492,6 +514,7 @@ function SeriesChart({
   p90: number | null
   color: string
   overlay?: { name: string; rows: { date: string; value: number }[] } | null
+  overlays?: { name: string; rows: { date: string; value: number }[] }[] | null
   unit?: string
   // 启用后，时间轴区间变化时回传区间合计(供净申购这类可累加指标使用)
   onRangeSum?: (info: { start: string; end: string; sum: number; days: number } | null) => void
@@ -506,16 +529,34 @@ function SeriesChart({
     const xs = rows.map((r) => r.date)
     const ys = rows.map((r) => r.value)
     const zoomStart = Math.max(0, xs.length - defaultRecentDays)
-    const hasOverlay = !!overlay && overlay.rows.length > 0
+    const ovList = (overlays && overlays.length ? overlays : overlay ? [overlay] : []).filter(
+      (o) => o.rows.length > 0,
+    )
+    const hasOverlay = ovList.length > 0
+    const ovAxisColor = ovList.length === 1 ? OVERLAY_COLORS[0] : '#94a3b8'
     // 参照序列按主序列的日期轴对齐，缺日期留 null（不连接），避免错位
-    const ovMap = hasOverlay ? new Map(overlay!.rows.map((r) => [r.date, r.value])) : null
-    const ovYs = ovMap ? xs.map((d) => (ovMap.has(d) ? ovMap.get(d)! : null)) : []
+    const ovSeries = ovList.map((o, i) => {
+      const m = new Map(o.rows.map((r) => [r.date, r.value]))
+      return {
+        name: o.name,
+        type: 'line' as const,
+        yAxisIndex: 1,
+        data: xs.map((d) => (m.has(d) ? m.get(d)! : null)),
+        showSymbol: false,
+        connectNulls: false,
+        lineStyle: { width: 1, color: OVERLAY_COLORS[i % OVERLAY_COLORS.length], opacity: 0.9 },
+        // 图例色块跟随线色，避免落到默认调色板
+        itemStyle: { color: OVERLAY_COLORS[i % OVERLAY_COLORS.length] },
+        z: 1,
+        silent: true,
+      }
+    })
     return {
       animation: false,
       grid: { left: 52, right: hasOverlay ? 54 : 16, top: hasOverlay ? 26 : 12, bottom: 44 },
       legend: hasOverlay
         ? {
-            data: ['指标值', overlay!.name],
+            data: ['指标值', ...ovList.map((o) => o.name)],
             top: 2,
             itemWidth: 12,
             itemHeight: 8,
@@ -561,9 +602,9 @@ function SeriesChart({
               type: 'value',
               scale: true,
               position: 'right',
-              axisLabel: { fontSize: 10, color: '#f59e0b' },
+              axisLabel: { fontSize: 10, color: ovAxisColor },
               splitLine: { show: false },
-              axisLine: { show: true, lineStyle: { color: '#f59e0b' } },
+              axisLine: { show: true, lineStyle: { color: ovAxisColor } },
             },
           ]
         : {
@@ -596,24 +637,10 @@ function SeriesChart({
             ],
           },
         },
-        ...(hasOverlay
-          ? [
-              {
-                name: overlay!.name,
-                type: 'line' as const,
-                yAxisIndex: 1,
-                data: ovYs,
-                showSymbol: false,
-                connectNulls: false,
-                lineStyle: { width: 1, color: '#f59e0b', opacity: 0.9 },
-                z: 1,
-                silent: true,
-              },
-            ]
-          : []),
+        ...(hasOverlay ? ovSeries : []),
       ],
     }
-  }, [rows, p10, p90, color, overlay, unit, defaultRecentDays])
+  }, [rows, p10, p90, color, overlay, overlays, unit, defaultRecentDays])
 
   useEffect(() => {
     const onResize = () => instRef.current?.resize()

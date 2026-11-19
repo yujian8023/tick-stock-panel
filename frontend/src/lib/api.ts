@@ -722,6 +722,7 @@ export interface MarketMetricSeries {
   digits?: number
   rows: { date: string; value: number }[]
   overlay?: { name: string; rows: { date: string; value: number }[] } | null
+  overlays?: { name: string; rows: { date: string; value: number }[] }[] | null
   stats: MarketMetricSeriesStats | null
 }
 
