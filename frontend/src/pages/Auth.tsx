@@ -102,7 +102,7 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
           setNotice('开发模式：重置验证码见下方（生产环境将发送至你的邮箱）')
           go('reset')
         } else {
-          setNotice('若该邮箱已注册并已验证，重置验证码已发送（15 分钟内有效）。未收到？请先登录并在「邮箱验证」中完成验证。')
+          setNotice('若该邮箱已注册，重置验证码已发送（15 分钟内有效）。请查收邮件（含垃圾箱），未收到可稍后重试。')
           go('reset')
         }
         return

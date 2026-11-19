@@ -9,7 +9,7 @@
   POST /api/accounts/change-password — 修改密码（需已登录）
   POST /api/accounts/send-verify   — 发送邮箱验证码（需已登录）
   POST /api/accounts/verify-email  — 提交验证码完成邮箱验证（需已登录）
-  POST /api/accounts/forgot-password — 忘记密码：发送重置验证码（已验证邮箱）
+  POST /api/accounts/forgot-password — 忘记密码：向注册邮箱发送重置验证码
   POST /api/accounts/reset-password  — 验证码 + 新密码完成重置
 
 安全:
@@ -300,17 +300,18 @@ def verify_email(body: VerifyEmailRequest, request: Request) -> dict:
 
 @router.post("/forgot-password")
 def forgot_password(body: ForgotPasswordRequest, request: Request) -> dict:
-    """忘记密码：向已验证邮箱发送重置验证码。
+    """忘记密码：向注册邮箱发送重置验证码。
 
-    无论邮箱是否存在/已验证，都返回 ok（防枚举）。SMTP 未配置时仅在
-    用户存在且已验证的情况下返回 dev_code（开发模式）。
+    不再要求邮箱已验证 —— 验证码只发送到该邮箱本身, 能拿到码即证明邮箱归属,
+    不存在越权; 原「仅已验证才发码」会让未验证账号(含管理员)陷入永远找不回密码
+    的死锁。响应层仍统一返回 ok 防枚举。SMTP 未配置时返回 dev_code（开发模式）。
     """
     email = body.email.strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=422, detail="邮箱格式不正确")
     user = user_store.get_user_by_email(email)
     dev_code: str | None = None
-    if user is not None and user_store.is_email_verified(user):
+    if user is not None:
         _rate_limit_code_send(f"reset:{email}")
         result = _issue_code(user["id"], user_store.RESET_PURPOSE, email, "【Tick Stock Panel】重置密码验证码")
         if not result["sent"]:
