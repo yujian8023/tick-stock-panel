@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import polars as pl
@@ -244,6 +244,9 @@ def _aggregate_daily(df: pl.DataFrame, index_pct_map: dict | None = None) -> pl.
     # 转成 dict 列表做分类(规则引擎需逐日算, 但只扫 grouped 行数=天数, 不再回扫全表)
     index_pct_map = index_pct_map or {}
     rows = []
+    # 本次计算时间(精确到秒): 前端「最新状态」展示"年月日 + 时分秒",
+    # 用于区分同一天被重算多次(盘中版 / 收盘版)。
+    computed_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     for r in grouped.iter_rows(named=True):
         up = r.get("up_count", 0) or 0
         down = r.get("down_count", 0) or 0
@@ -314,6 +317,7 @@ def _aggregate_daily(df: pl.DataFrame, index_pct_map: dict | None = None) -> pl.
             "trend_score": round(sub["trend"]),
             # 梯队指标(阶段判定所需); phase 由 refresh_phase_labels 统一重标
             **finalize_ladder_row(r),
+            "computed_at": computed_at,
         })
     return pl.DataFrame(rows) if rows else pl.DataFrame()
 
@@ -665,10 +669,15 @@ def latest_phase_transition(data_dir: Path) -> tuple[str, str, str] | None:
     return prev_phase, cur_phase, str(tail["date"][-1])
 
 
-def compute_regime_incremental(repo, data_dir: Path, *, today: date | None = None) -> pl.DataFrame:
-    """增量计算 regime(供 daily_pipeline / 启动补算调用)。
+def compute_regime_incremental(
+    repo, data_dir: Path, *, today: date | None = None, include_stale: bool = True
+) -> pl.DataFrame:
+    """增量计算 regime(供 daily_pipeline / 早盘补算调用)。
 
     双检测: 1) 缺口(enriched 有但 regime 没有) 2) stale(enriched 被覆写)。
+    include_stale=False 时只补缺口 —— 早盘场景使用: 当日日K要收盘后才有,
+    早盘重算是为了补"昨天漏算/新增的天", 不应把全量历史按 mtime 重刷一遍。
+
     自动补齐所有需要的日。返回本次新算的 DataFrame。
     """
     today = today or date.today()
@@ -679,8 +688,8 @@ def compute_regime_incremental(repo, data_dir: Path, *, today: date | None = Non
     existing_dates = set(existing["date"].to_list()) if not existing.is_empty() else set()
     missing = sorted(d for d in enriched_dates if d not in existing_dates and d <= today)
 
-    # stale: enriched 覆写过
-    stale = detect_stale_dates(data_dir, repo)
+    # stale: enriched 覆写过(早盘补算时跳过, 避免每天把全量历史重刷一遍)
+    stale = detect_stale_dates(data_dir, repo) if include_stale else []
 
     to_compute = sorted(set(missing) | set(stale))
     if not to_compute:

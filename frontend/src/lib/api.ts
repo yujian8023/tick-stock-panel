@@ -597,6 +597,8 @@ export interface RegimeRow {
   date: string
   state: RegimeState
   score: number
+  // 本行计算时间(YYYY-MM-DD HH:MM:SS, 重算后才有; 旧数据为 null)
+  computed_at?: string | null
   limit_up: number
   limit_down: number
   broken_limit: number

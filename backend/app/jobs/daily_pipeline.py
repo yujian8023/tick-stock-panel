@@ -1315,6 +1315,39 @@ def start_scheduler(repo: KlineRepository, capset: CapabilitySet) -> AsyncIOSche
         replace_existing=True,
     )
 
+    # 早盘: 市场环境(regime) 增量补算 —— 只补缺口, 不做 stale 重刷。
+    # 当日日K要收盘后才有, 早盘重算的意义是把"昨天漏算/新增的天"补齐,
+    # 让开盘时看到的环境序列是完整的; 按 mtime 的 stale 重刷留给盘后 Step 2.6。
+    # 与盘后共用 pipeline_regime_enabled 开关。
+    def _morning_regime_task():
+        from app.services import preferences as _prefs_regime_morning
+        if not _prefs_regime_morning.get_pipeline_regime_enabled():
+            logger.info("morning regime skipped: pipeline_regime_enabled=False")
+            return {"skipped": True}
+        from app.services import regime_builder
+        from app.api.regime import invalidate_regime_cache
+
+        app_state = _get_app_state()
+        repo_live = getattr(app_state, "repo", None) or repo
+        new_rows = regime_builder.compute_regime_incremental(
+            repo_live, repo_live.store.data_dir, include_stale=False
+        )
+        days = new_rows.height if not new_rows.is_empty() else 0
+        if days:
+            invalidate_regime_cache()
+        logger.info("morning regime: %d days", days)
+        return {"days": days}
+
+    scheduler.add_job(
+        _morning_regime_task,
+        trigger=CronTrigger(day_of_week="mon-fri",
+                            hour=9, minute=35,
+                            timezone="Asia/Shanghai"),
+        id="morning_regime",
+        misfire_grace_time=600,
+        replace_existing=True,
+    )
+
     # 盘后: 日 K + enriched（时间由偏好决定）
     def _pipeline_then_refresh(on_progress=None):
         # 与手动触发 (/api/pipeline/run) 对齐: 管道落盘后重建 Polars 内存缓存,

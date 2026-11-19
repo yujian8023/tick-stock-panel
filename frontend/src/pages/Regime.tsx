@@ -1046,6 +1046,7 @@ export function Regime() {
           <div className={cn(cardCls, 'p-3')}>
             <div className="flex items-center gap-1.5 text-[10px] text-muted">
               <Gauge className="h-3 w-3" /> 最新状态 · {latest.date}
+              {latest.computed_at ? ` ${String(latest.computed_at).split(' ')[1] ?? ''}` : ''}
             </div>
             <div className="mt-1.5 flex items-baseline gap-2">
               <span className="text-2xl font-bold" style={{ color: REGIME_STATE_COLORS[latest.state] }}>
