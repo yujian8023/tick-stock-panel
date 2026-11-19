@@ -1169,7 +1169,7 @@ export function Layout() {
                   />
                   <Settings className={cn('h-4 w-4 shrink-0 transition-colors', isActive ? 'text-accent' : 'text-foreground/60 group-hover:text-foreground/85')} />
                   {!railMode && <span className="whitespace-nowrap">设置</span>}
-                  {!railMode && version && (
+                  {!railMode && me?.role === 'admin' && version && (
                     <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] text-muted/50 select-none shrink-0">
                       {version}
                       {hasUpdate && update.info && (
@@ -1196,7 +1196,7 @@ export function Layout() {
                       )}
                     </span>
                   )}
-                  {railMode && hasUpdate && (
+                  {railMode && me?.role === 'admin' && hasUpdate && (
                     <span
                       className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_6px_rgba(59,130,246,0.8)]"
                       title="发现新版本"
