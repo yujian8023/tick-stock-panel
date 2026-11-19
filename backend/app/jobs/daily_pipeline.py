@@ -1315,9 +1315,9 @@ def start_scheduler(repo: KlineRepository, capset: CapabilitySet) -> AsyncIOSche
         replace_existing=True,
     )
 
-    # 早盘: 市场环境(regime) 增量补算 —— 只补缺口, 不做 stale 重刷。
-    # 当日日K要收盘后才有, 早盘重算的意义是把"昨天漏算/新增的天"补齐,
-    # 让开盘时看到的环境序列是完整的; 按 mtime 的 stale 重刷留给盘后 Step 2.6。
+    # 上午收盘后(11:35): 市场环境(regime) 增量补算 —— 只补缺口, 不做 stale 重刷。
+    # 当日日K要收盘后才有, 午间重算的意义是把"漏算/新增的天"补齐,
+    # 让午间与盘后看到的环境序列保持完整; 按 mtime 的 stale 重刷留给盘后 Step 2.6。
     # 与盘后共用 pipeline_regime_enabled 开关。
     def _morning_regime_task():
         from app.services import preferences as _prefs_regime_morning
@@ -1341,7 +1341,7 @@ def start_scheduler(repo: KlineRepository, capset: CapabilitySet) -> AsyncIOSche
     scheduler.add_job(
         _morning_regime_task,
         trigger=CronTrigger(day_of_week="mon-fri",
-                            hour=9, minute=35,
+                            hour=11, minute=35,
                             timezone="Asia/Shanghai"),
         id="morning_regime",
         misfire_grace_time=600,

@@ -8,12 +8,12 @@ regime 不拉外部数据，是**本地聚合计算**：以 `kline_daily_enriche
 
 | 入口 | 时间 / 触发 | 范围 | 开关 |
 |---|---|---|---|
-| 早盘自动补算（**本次新增**） | 工作日 **09:35** | 只补**缺口**（enriched 有、regime 没有的交易日），不做 stale 重刷 | `pipeline_regime_enabled` |
+| 上午收盘后自动补算（**本次新增**） | 工作日 **11:35** | 只补**缺口**（enriched 有、regime 没有的交易日），不做 stale 重刷 | `pipeline_regime_enabled` |
 | 盘后自动补算 | 工作日 **15:35**（盘后管道 Step 2.6） | 缺口 + stale（enriched 被覆写的天） | `pipeline_regime_enabled` |
 | 页面「重算」 | 手动，**仅管理员** | 不传区间 = **强制全量**（enriched 最早日 → 今天），并重算概念+行业主线全区间 | 不受开关影响 |
 | 应用启动 | — | **不做**（代码中无 startup 补算） | — |
 
-> 早盘只补缺口的原因：当日日K要收盘后才生成，早盘重算的实际作用是"把昨天漏算/新增的天补齐"，若按 mtime 判 stale 会把全量历史重刷一遍（约 3 分钟 CPU）。
+> 11:35 只补缺口的原因：上午 11:30 收盘，当日日K（含 enriched）要盘后才生成，午间重算的实际作用是"把漏算/新增的天补齐"；若按 mtime 判 stale，会把全部历史重刷一遍（约 3 分钟 CPU），午间和盘后都不划算。
 
 ## 3. 增量算法
 
@@ -35,7 +35,7 @@ regime 不拉外部数据，是**本地聚合计算**：以 `kline_daily_enriche
 | 文件 | 改动 |
 |---|---|
 | `backend/app/services/regime_builder.py` | 每行写入 `computed_at`（`YYYY-MM-DD HH:MM:SS`，本次计算时间）；`compute_regime_incremental` 增加 `include_stale` 参数，早盘可只补缺口 |
-| `backend/app/jobs/daily_pipeline.py` | 新增 `morning_regime` 定时任务：工作日 09:35，`include_stale=False`，受 `pipeline_regime_enabled` 控制；日志 `morning regime: N days` |
+| `backend/app/jobs/daily_pipeline.py` | 新增 `morning_regime` 定时任务：工作日 11:35（上午收盘后 5 分钟），`include_stale=False`，受 `pipeline_regime_enabled` 控制；日志 `morning regime: N days` |
 | `frontend/src/lib/api.ts` | `RegimeRow` 增加 `computed_at?: string \| null` |
 | `frontend/src/pages/Regime.tsx` | 「最新状态」卡头显示 `年月日 + 时分秒`（无 `computed_at` 的旧数据仍只显示日期） |
 
