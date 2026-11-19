@@ -30,7 +30,19 @@
 - 独立复核：`GET /api/market-metrics/series?metric=etf_net_sub_yi` 返回 2,884 条，取 `2026-08-14 ~ 2026-11-18`（末 63 条）逐日求和 = **3167.0 亿**，与页面一致
 - 首屏数字来自与拖动同一段求和逻辑（挂载即执行一次），说明区间读取与累加链路实际跑通
 
-## 5. 后续可选
+## 5. 顺带修复：抽屉遮罩顶部漏白
+
+现象：详情抽屉打开后，遮罩顶边距页面顶端还差一点，上面露出 16px 页面内容。
+
+根因：抽屉根元素是 `fixed inset-0`，但它同时是页面容器 `<div class="mx-auto max-w-[1440px] space-y-4 px-4 py-5">` 的最后一个子元素。Tailwind 的 `space-y-4` 规则 `.space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem }` 命中了它，实测 `getComputedStyle` 为 `margin: 16px 0 0`，于是 `fixed` 元素整体下移 16px，遮罩只覆盖 `height - 16`。
+
+修复：抽屉根加 `!mt-0`（`margin-top: 0 !important`，优先级高于 space-y 的普通双类规则），不改父容器、不影响其他区块间距。
+
+实测（浏览器内读取）：修复前 `rect.top = 16, height = 821`（视口 837）；修复后 `rect.top = 0, height = 837, margin = 0px`，面板 `left=210 / width=768` 不变，系统截图确认遮罩已铺满顶端。
+
+> 曾尝试把抽屉 `createPortal` 到 `document.body` 以彻底脱离页面容器，但该环境下面板内容渲染异常（header 与 ECharts 画布空白），已回退，最终采用 `!mt-0` 的最小改动。
+
+## 6. 后续可选
 
 - 若想让其他 flow 类指标也支持区间合计，可把 `isNetSub` 换成指标元数据里的字段（如 `aggregate: "sum"`），由后端 `market_metrics.py` 下发，避免前端硬编码 key。
 - 「沪市核心ETF净申购5日」（`etf_net_sub_5d`）是滚动 5 日口径，区间直接求和会重复计算，**不适合**套用该展示。

@@ -347,8 +347,10 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  // 页面容器带 space-y-4, 会给最后一个子节点加 margin-top, 导致 fixed 遮罩顶部漏白条;
+  // 用 !mt-0 强制抹平(优先级高于 space-y 的普通规则)
   return (
-    <div className="fixed inset-0 z-50 flex">
+    <div className="fixed inset-0 z-50 !mt-0 flex">
       <div className="flex-1 bg-black/45 backdrop-blur-[1px]" onClick={onClose} />
       <div className="flex h-full w-full max-w-3xl flex-col overflow-y-auto border-l border-border bg-base shadow-2xl">
         <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-base/95 px-4 py-3 backdrop-blur">
