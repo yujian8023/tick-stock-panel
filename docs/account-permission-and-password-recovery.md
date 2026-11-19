@@ -108,6 +108,7 @@ def _needs_admin_write(method: str, path: str) -> bool:
 | `pages/Settings.tsx` | `TabDef` 增 `adminOnly`；`data-sources / ai / ext-pages / timeout / menus / api-tokens / system` 标记为管理员专属；组件内按 `['account-me']` 结果过滤 `visibleTabs`，非管理员只剩「实时监控」「做T设置」；直链 `?tab=data-sources` 自动回落 |
 | `pages/settings/Monitoring.tsx` | 新增 `isAdmin`；「行情轮询」「全量分钟」「连板梯队降级修正」「推送通知」四张全局卡用 `{isAdmin && (...)}` 包裹 |
 | `components/Layout.tsx` | 侧栏实时行情不可用文案按角色分流：管理员保留「去配置数据源」按钮，普通用户显示「实时行情由管理员统一开通」；实时开关 toast 同步分流 |
+| `components/Layout.tsx` | 侧栏底部「设置」旁的版本号（`v0.3.3`）、发现新版本的下载图标、`railMode` 折叠态右上更新小圆点，统一加 `me?.role === 'admin'` 条件——普通用户不再显示任何版本号与下载/更新入口；`pages/settings/System.tsx` 内的版本与更新区块本身位于 adminOnly 的「系统设置」Tab，无需重复处理 |
 | `pages/AbnormalMoves.tsx` | 「竞价数据源未配置」空态：管理员保留配置入口，普通用户只提示「由管理员统一配置」 |
 | `pages/Regime.tsx` | 「重算」按钮仅管理员可见；三处空态文案按角色分流（普通用户提示联系管理员） |
 
@@ -166,6 +167,7 @@ GET  /api/regime/latest                           200
 
 - 管理员（`462806137@qq.com`）：设置页 9 个 Tab 齐全；实时监控页 4 张全局卡全部可见；「邮件 SMTP」显示已配置；数据源页能力路由 7 项可编辑；`/data` 正常进入；侧栏实时行情 fuyao 运行中。
 - 普通用户：设置页仅 2 个 Tab；直链 `?tab=data-sources` 落到「实时监控」；推送通知卡不出现；侧栏提示「实时行情由管理员统一开通」；`/data` 提示无管理员权限。
+- 版本号：管理员侧栏「设置」右侧显示 `v0.3.3` 与更新下载图标（实测截图可见）；普通用户该位置为空——渲染条件为 `me?.role === 'admin'`，而免费账号 `/api/accounts/me` 实测返回 `role=free`，故不渲染。其余带 `Download` 图标的按钮（策略库、分时图、分钟同步等）均为数据下载语义，与版本更新无关，保持不受角色影响。
 
 ---
 
