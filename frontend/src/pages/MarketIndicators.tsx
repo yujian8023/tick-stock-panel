@@ -437,6 +437,7 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
         )}
 
         {metric.key === 'erp' && <ErpBacktestNote />}
+        {metric.key === 'ma250_dev' && <Ma250DevBacktestNote />}
 
         <div className="px-2 pt-3">
           {series.isLoading ? (
@@ -598,6 +599,113 @@ function ErpBacktestNote() {
             口径：ERP = 沪深300 盈利收益率 − 10 年期国债收益率（%），分位取过去 1,250 个交易日滚动百分位；
             前瞻收益以上证收盘计，不含分红与成本。逐日观测在一年窗口内重叠，胜率不等同独立样本概率；
             ERP &lt; 0 与 ERP ≥ 8 各只对应一轮行情，不能外推。
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── 距MA250偏离: 回测结论卡 ──
+// 来源: scripts/market_metrics/backtest_engine.py ma250_dev 跑出,
+// 完整结论见 docs/market-metrics-backtest-batch1.md
+// 样本 2006-01 ~ 2026-11-20(分位可算 4,816 个交易日); 数值为定稿口径, 改口径需同步脚本与文档
+const MA250_BANDS: { label: string; mean: number; win: number }[] = [
+  { label: '0–20', mean: 9.9, win: 77 },
+  { label: '20–40', mean: -0.4, win: 39 },
+  { label: '40–60', mean: 8.0, win: 45 },
+  { label: '60–80', mean: -2.5, win: 43 },
+  { label: '80–100', mean: 0.7, win: 53 },
+]
+
+function Ma250DevBacktestNote() {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mx-2 mt-3 rounded-btn border border-border bg-surface/70 px-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-foreground">
+          <Info className="h-3.5 w-3.5 text-accent" />
+          回测结论
+          <span className="font-normal tabular-nums text-muted">2006-01 ~ 2026-11-20 · 上证 4,816 个交易日</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="shrink-0 text-[10px] text-accent hover:underline"
+        >
+          {open ? '收起' : '展开细节'}
+        </button>
+      </div>
+
+      <p className="mt-1.5 text-[11px] leading-relaxed text-secondary">
+        <span className="font-medium text-foreground">能双向标出顶部和底部的位置，但不能给出精确时点。</span>
+        历史上牛顶当天几乎都在高分位、熊底几乎都在低分位，方向清晰；但独立顶底样本只有 10 组，
+        统计显著性不足，适合当位置温度计，不适合当择时开关。
+      </p>
+
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {[
+          { k: '分位 ≤ 20', v: '一年后胜率 77%' },
+          { k: '三大牛顶', v: '分位 96% / 100% / 81%' },
+          { k: '三大熊底', v: '分位 1% / 0% / 8%' },
+        ].map((it) => (
+          <div key={it.k} className="rounded-btn border border-border bg-base/60 px-2 py-1.5">
+            <div className="text-[10px] text-muted">{it.k}</div>
+            <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-foreground">{it.v}</div>
+          </div>
+        ))}
+      </div>
+
+      {open && (
+        <div className="mt-2 space-y-2 border-t border-border pt-2 text-[11px] leading-relaxed text-secondary">
+          <div>
+            <div className="mb-1 text-[10px] text-muted">按 5 年滚动分位分档，未来 250 日表现</div>
+            <div className="grid grid-cols-2 gap-1 sm:grid-cols-5">
+              {MA250_BANDS.map((r) => (
+                <div
+                  key={r.label}
+                  className="rounded-btn border border-border bg-base/60 px-1.5 py-1"
+                >
+                  <div className="text-[10px] tabular-nums text-muted">{r.label}</div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-1 tabular-nums">
+                    <span className="text-[10px] text-foreground/70">
+                      均值 {r.mean > 0 ? '+' : ''}{r.mean.toFixed(1)}%
+                    </span>
+                    <span className="text-[11px] font-semibold text-foreground">胜率 {r.win}%</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <ul className="list-disc space-y-1 pl-4">
+            <li>
+              <span className="text-foreground/80">低位最扎实：</span>
+              分位 ≤20 后一年平均 +9.9%、胜率 77%；2010 年起样本升到 86%。
+            </li>
+            <li>
+              <span className="text-foreground/80">「刚跌破年线」最危险：</span>
+              20–40 档一年平均 -0.4%、胜率仅 39%，比 40–60 档还差——跌不透的位置反弹概率最低。
+            </li>
+            <li>
+              <span className="text-foreground/80">高位不等于见顶：</span>
+              80–100 档一年胜率仍有 53%，但尾部风险集中：2007-08 后一年 -54.5%、2015-03 后 -17.2%。
+            </li>
+            <li>
+              <span className="text-foreground/80">判得清但样本少：</span>
+              ZigZag 30% 下只有 10 组顶底，ρ(未来一年) = -0.123，块 bootstrap 95% 区间
+              [-0.408, +0.060]，方向稳、显著性不足。
+            </li>
+            <li>
+              <span className="text-foreground/80">无长期漂移：</span>
+              比率型指标，去趋势 z 口径（z ≤ -1 后一年 +11.5% / 78%）与分位口径一致。
+            </li>
+          </ul>
+
+          <p className="text-[10px] text-muted">
+            口径：分位取过去 1,250 个交易日的滚动百分位（最少 250 日窗口）；前瞻收益以上证收盘计，不含分红与成本。
+            逐日观测在未来一年的窗口内高度重叠，胜率不等同独立样本概率；ZigZag 30% 的独立顶底仅 10 组，
+            结论不能外推到更短周期。
           </p>
         </div>
       )}
