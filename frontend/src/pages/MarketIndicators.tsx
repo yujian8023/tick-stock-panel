@@ -436,6 +436,8 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
           </div>
         )}
 
+        {metric.key === 'erp' && <ErpBacktestNote />}
+
         <div className="px-2 pt-3">
           {series.isLoading ? (
             <div className="flex h-72 items-center justify-center gap-2 text-xs text-muted">
@@ -495,6 +497,110 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+// ── 股债性价比: 回测结论卡 ──
+// 来源: scripts/market_metrics/erp_vs_shanghai_study.py 跑出, 完整结论见 docs/market-metrics-erp-vs-shanghai.md
+// 样本 2005-04 ~ 2026-11-20(5,238 个 ERP 交易日); 数值为定稿口径, 改口径需同步脚本与文档
+const ERP_WIN_TABLE: { label: string; win: number }[] = [
+  { label: '< 0', win: 16 },
+  { label: '0–2', win: 37 },
+  { label: '2–4', win: 37 },
+  { label: '4–6', win: 57 },
+  { label: '6–8', win: 75 },
+  { label: '≥ 8', win: 100 },
+]
+
+function ErpBacktestNote() {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mx-2 mt-3 rounded-btn border border-border bg-surface/70 px-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-foreground">
+          <Info className="h-3.5 w-3.5 text-accent" />
+          回测结论
+          <span className="font-normal tabular-nums text-muted">2005-04 ~ 2026-11-20 · 上证 5,238 个交易日</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="shrink-0 text-[10px] text-accent hover:underline"
+        >
+          {open ? '收起' : '展开细节'}
+        </button>
+      </div>
+
+      <p className="mt-1.5 text-[11px] leading-relaxed text-secondary">
+        <span className="font-medium text-foreground">能判断「底部区域」，不能判断「顶部时点」。</span>
+        ERP 越高越便宜，历史上一旦进入高分位，未来一年上涨概率明显抬升；但泡沫期可以在极低分位维持很久，
+        因此它适合当仓位温度计，不适合当精确择时开关。
+      </p>
+
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {[
+          { k: 'ERP ≥ 6', v: '一年后胜率 75%' },
+          { k: '三大牛顶', v: '分位 1% / 3% / 6%' },
+          { k: '熊底', v: '3/5 落在分位 ≥80' },
+        ].map((it) => (
+          <div key={it.k} className="rounded-btn border border-border bg-base/60 px-2 py-1.5">
+            <div className="text-[10px] text-muted">{it.k}</div>
+            <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-foreground">{it.v}</div>
+          </div>
+        ))}
+      </div>
+
+      {open && (
+        <div className="mt-2 space-y-2 border-t border-border pt-2 text-[11px] leading-relaxed text-secondary">
+          <div>
+            <div className="mb-1 text-[10px] text-muted">按 ERP 绝对值分档，未来 250 日上涨概率</div>
+            <div className="grid grid-cols-3 gap-1 sm:grid-cols-6">
+              {ERP_WIN_TABLE.map((r) => (
+                <div
+                  key={r.label}
+                  className="flex items-baseline justify-between rounded-btn border border-border bg-base/60 px-1.5 py-1 tabular-nums"
+                >
+                  <span className="text-[10px] text-muted">{r.label}</span>
+                  <span className="text-[11px] font-semibold text-foreground">{r.win}%</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <ul className="list-disc space-y-1 pl-4">
+            <li>
+              <span className="text-foreground/80">「略贵」最危险：</span>
+              20–40 分位未来一年平均 -4.8%、胜率仅 26%；0–20 的「极贵」反而 +14.2% / 40%，
+              泡沫主升常出现在极贵区。
+            </li>
+            <li>
+              <span className="text-foreground/80">底部要用耐心换：</span>
+              分位 ≥80 的最长连续段达 430 个交易日，期间上证 -18.2%；分位 ≥90 出现过 16 次，
+              2011–2013 连续 4 次触发后一年仍下跌。
+            </li>
+            <li>
+              <span className="text-foreground/80">判顶基本无效：</span>
+              低分位（≤10）9 次信号仅 5 次一年后下跌，2006-05 触发后一年还涨 162.9%；
+              2009、2010、2021 三个中级顶当天分位只有 33% / 61% / 66%。
+            </li>
+            <li>
+              <span className="text-foreground/80">加动量做右侧确认：</span>
+              分位 ≥80 且近 20 日上涨时，一年胜率 66%；单纯左侧（仍在下跌）为 56%。
+            </li>
+            <li>
+              <span className="text-foreground/80">ERP 是慢变量：</span>
+              与上证同步日收益相关性 -0.05，与未来 250 日收益 +0.19，方向对但解释力弱。
+            </li>
+          </ul>
+
+          <p className="text-[10px] text-muted">
+            口径：ERP = 沪深300 盈利收益率 − 10 年期国债收益率（%），分位取过去 1,250 个交易日滚动百分位；
+            前瞻收益以上证收盘计，不含分红与成本。逐日观测在一年窗口内重叠，胜率不等同独立样本概率；
+            ERP &lt; 0 与 ERP ≥ 8 各只对应一轮行情，不能外推。
+          </p>
+        </div>
+      )}
     </div>
   )
 }
