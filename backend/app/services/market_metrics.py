@@ -150,10 +150,12 @@ def _signal(heat_pct: float | None) -> tuple[str, str]:
     return "中性", "neutral"
 
 
-def _metric_payload(vals_all: list[float], meta: dict) -> dict | None:
+def _metric_payload(vals_all: list[float], meta: dict, dates: list | None = None) -> dict | None:
+    """dates 与 vals_all 一一对应；用于回传该指标自身最新有效值的日期（各指标尾部日期可能不同）。"""
     if not vals_all:
         return None
     cur = vals_all[-1]
+    as_of = str(dates[-1]) if dates else None
     win = vals_all[-ROLL_WINDOW:] if len(vals_all) > ROLL_WINDOW else vals_all
     has_win = len(win) >= MIN_SAMPLES
     pct_roll = _pctile(win, cur) if has_win else None
@@ -180,6 +182,7 @@ def _metric_payload(vals_all: list[float], meta: dict) -> dict | None:
         "digits": digits,
         "heat": heat,
         "value": round(cur * scale, digits),
+        "as_of": as_of,
         "pct_roll": pct_roll,
         "pct_all": pct_all,
         "heat_pct": heat_pct,
@@ -204,8 +207,9 @@ def build_overview(data_dir: str | Path) -> dict:
     cats: list[dict] = []
     by_cat: dict[str, list[dict]] = {c["key"]: [] for c in CATEGORIES}
     for meta in METRICS:
-        vals = [r[meta["key"]] for r in rows if r.get(meta["key"]) is not None]
-        payload = _metric_payload(vals, meta)
+        pairs = [(str(r["date"]), r[meta["key"]]) for r in rows if r.get(meta["key"]) is not None]
+        vals = [v for _, v in pairs]
+        payload = _metric_payload(vals, meta, [d for d, _ in pairs])
         if payload:
             by_cat[meta["cat"]].append(payload)
 
@@ -257,9 +261,9 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
         return {"metric": key, "found": True, "rows": [], "stats": None}
     df = df.with_columns(pl.col(key).cast(pl.Float64, strict=False).alias("_v"))
     full_rows = df.to_dicts()
-    full_vals = [r["_v"] for r in full_rows if r["_v"] is not None]
+    full_pairs = [(str(r["date"]), r["_v"]) for r in full_rows if r["_v"] is not None]
     # 分位与极值始终基于全样本（时间窗过滤只影响返回给前端画的点，不影响统计口径）
-    payload = _metric_payload(full_vals, meta) or {}
+    payload = _metric_payload([v for _, v in full_pairs], meta, [d for d, _ in full_pairs]) or {}
 
     sel = df
     if start:
@@ -307,6 +311,7 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
         "rows": rows,
         "overlay": overlay,
         "overlays": overlays,
+        "as_of": payload.get("as_of"),
         "stats": {k: payload.get(k) for k in ("value", "pct_roll", "pct_all", "p10", "p50", "p90", "signal", "signal_level", "heat")},
     }
 

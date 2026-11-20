@@ -676,6 +676,8 @@ export interface MarketMetricItem {
   samples: number
   spark: number[]
   since: string
+  /** 该指标自身最新有效值的日期（各指标尾部日期可能不同，部分数据盘后才更新） */
+  as_of?: string | null
 }
 
 export interface MarketMetricCategory {
@@ -723,6 +725,8 @@ export interface MarketMetricSeries {
   rows: { date: string; value: number }[]
   overlay?: { name: string; rows: { date: string; value: number }[] } | null
   overlays?: { name: string; rows: { date: string; value: number }[] }[] | null
+  /** 该指标自身最新有效值的日期 */
+  as_of?: string | null
   stats: MarketMetricSeriesStats | null
 }
 

@@ -243,7 +243,6 @@ export function MarketIndicators() {
 
   const cats: MarketMetricCategory[] = overview.data?.categories ?? []
   const readout = overview.data?.readout
-  const asOf = overview.data?.as_of
   const cov = overview.data?.coverage
 
   const activeMetric = useMemo(() => {
@@ -265,8 +264,7 @@ export function MarketIndicators() {
           </div>
           <p className="mt-0.5 text-[11px] text-muted">
             按分类组织的市场择时指标库
-            {asOf && <> · 数据截至 <span className="tabular-nums text-foreground/70">{asOf}</span></>}
-            {cov && <> · {cov.rows.toLocaleString()} 个交易日（{cov.start} 起）</>}
+            {cov && <> · 覆盖 {cov.rows.toLocaleString()} 个交易日（{cov.start} 起）</>}
           </p>
         </div>
         <button
@@ -339,6 +337,12 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
   })
   // 沪市核心ETF净申购: 可累加指标, 额外展示「时间轴区间内的净申购合计」
   const isNetSub = metric.key === 'etf_net_sub_yi'
+  // 各指标尾部日期可能不同(部分数据盘后才更新), 头部展示的数值对应它自己的最新一日
+  const seriesRows = series.data?.rows ?? []
+  const latestAsOf =
+    metric.as_of ??
+    series.data?.as_of ??
+    (seriesRows.length > 0 ? seriesRows[seriesRows.length - 1].date : null)
   const [rangeSum, setRangeSum] = useState<
     { start: string; end: string; sum: number; days: number } | null
   >(null)
@@ -379,6 +383,9 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
               <div className="text-lg font-semibold tabular-nums leading-none text-foreground">
                 {fmt(metric.value, metric.digits)}
                 <span className="ml-1 text-[10px] font-normal text-muted">{metric.unit}</span>
+              </div>
+              <div className="mt-1 text-[10px] tabular-nums text-muted">
+                数据截至 {latestAsOf ?? '—'}
               </div>
             </div>
             <button
