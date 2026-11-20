@@ -1,0 +1,313 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>蜡烛仔 AI · 标志提案</title>
+<style>
+  :root { --red:#D8392E; --green:#0F8A5F; --ink:#16171B; --paper:#FAF9F6;
+          --line:#E4E1DA; --sub:#6B6862; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink);
+    font-family:-apple-system,"PingFang SC",sans-serif; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:1180px; margin:0 auto; padding:0 48px 110px; }
+
+  header { padding:80px 0 52px; }
+  .kicker { font-size:11.5px; letter-spacing:.22em; color:var(--sub); }
+  h1 { font-family:"Songti SC",serif; font-weight:700; font-size:62px; line-height:1.15;
+        margin:16px 0 0; letter-spacing:.02em; }
+  h1 em { font-style:normal; color:var(--red); }
+  .lede { max-width:660px; margin-top:20px; font-size:16px; line-height:1.85; color:#45433F; }
+  .creed { margin-top:26px; padding-left:16px; border-left:2px solid var(--red);
+            font-size:15px; line-height:1.8; color:#33312D; }
+  .creed span { display:block; font-size:11px; letter-spacing:.14em; color:#9C978D; margin-bottom:6px; }
+
+  .hero { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:44px; }
+  .hero .box { border-radius:16px; aspect-ratio:1.35; display:flex; align-items:center;
+               justify-content:center; }
+  .hero .w { background:#fff; border:1px solid var(--line); }
+  .hero .b { background:#0A0A0B; }
+
+  .card { border-top:1px solid var(--line); margin-top:56px; padding-top:34px; }
+  .badge { font-family:ui-monospace,"SF Mono",monospace; font-size:11px; color:#fff;
+           background:var(--ink); border-radius:5px; padding:2px 7px; display:inline-block;
+           letter-spacing:.08em; }
+  .c-body { display:grid; grid-template-columns:1fr 1fr; gap:44px; margin-top:16px;
+            align-items:start; }
+  .stage { background:#fff; border:1px solid var(--line); border-radius:16px;
+           aspect-ratio:1.15; display:flex; align-items:center; justify-content:center; }
+  .c-text h3 { font-family:"Songti SC",serif; font-size:30px; margin:6px 0 0; font-weight:700; }
+  .c-text h3 em { font-style:normal; font-size:10.5px; letter-spacing:.2em; color:#A8A49B;
+                  margin-left:12px; vertical-align:4px; }
+  .line { font-size:15.5px; color:#33312D; margin:8px 0 20px; }
+  dl { margin:0; display:grid; grid-template-columns:44px 1fr; gap:10px 12px; }
+  dt { font-size:11px; letter-spacing:.1em; color:#9C978D; padding-top:3px; }
+  dd { margin:0; font-size:14px; line-height:1.85; color:#33312D; }
+  .sizes { display:flex; gap:22px; align-items:flex-end; margin-top:24px;
+           padding-top:18px; border-top:1px dashed var(--line); }
+  .sizes span { display:flex; flex-direction:column; align-items:center; gap:8px; height:64px;
+                justify-content:flex-end; }
+  .sizes i { font-style:normal; font-size:10px; color:#9C978D; font-family:ui-monospace,monospace; }
+
+  h2 { font-family:"Songti SC",serif; font-size:30px; margin:0 0 6px; }
+  .sec { margin-top:84px; border-top:1px solid var(--line); padding-top:48px; }
+  .sub2 { font-size:13px; color:#6B6862; line-height:1.8; margin:0 0 26px; }
+
+  .lock { display:flex; gap:14px; flex-wrap:wrap; align-items:center; }
+  .lk { display:flex; align-items:center; gap:10px; border-radius:12px; padding:12px 18px; }
+  .lk.light { background:#fff; border:1px solid var(--line); }
+  .lk.dark { background:#0A0A0B; }
+  .lk .nm b { font-family:"Songti SC",serif; font-size:26px; letter-spacing:.1em; font-weight:700; }
+  .lk.dark .nm b { color:#F7F6F3; }
+  .lk .ai { font-style:normal; font-family:ui-monospace,"SF Mono",monospace; font-size:10px;
+            letter-spacing:.12em; color:#fff; background:var(--red); border-radius:4px;
+            padding:3px 5px; transform:translateY(-6px); }
+  .lk .ai.g { background:var(--green); }
+
+  .apps { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; }
+  .app { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px;
+          display:flex; flex-direction:column; gap:12px; }
+  .app b { font-size:11px; letter-spacing:.12em; color:#9C978D; font-weight:600; }
+  .avatar { width:96px; height:96px; border-radius:50%; background:#0A0A0B;
+             display:flex; align-items:center; justify-content:center; }
+  .fav { display:flex; gap:14px; align-items:flex-end; }
+  .fav div { background:#0A0A0B; border-radius:6px; padding:8px; display:flex; }
+  .vid { height:132px; border-radius:10px; position:relative;
+          background:linear-gradient(135deg,#1b1c22,#3a3b45 55%,#6b3a33); overflow:hidden; }
+  .vid .cor { position:absolute; left:12px; top:12px; display:flex; align-items:center; gap:7px; }
+  .vid .cor b { font-family:"Songti SC",serif; font-size:13px; color:#fff; letter-spacing:.06em; }
+  .vid .tl { position:absolute; left:12px; bottom:12px; font-size:11px; color:#E7E3DA;
+             letter-spacing:.04em; }
+  .pack { display:flex; gap:10px; }
+  .pack .p { flex:1; background:#FAF9F6; border:1px solid var(--line); border-radius:10px;
+             padding:10px; display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .pack .p i { font-style:normal; font-size:10.5px; color:#6B6862; }
+
+  .rec { margin-top:76px; background:#0A0A0B; color:#F7F6F3; border-radius:18px;
+          padding:46px 50px; display:grid; grid-template-columns:1.2fr 1fr; gap:40px;
+          align-items:center; }
+  .rec h2 { color:#fff; }
+  .rec p { font-size:14px; line-height:1.9; color:#B9B5AC; }
+  .rec .big { font-family:"Songti SC",serif; font-size:23px; color:#fff; line-height:1.5;
+               margin:0 0 14px; }
+  .rec .m { display:flex; justify-content:center; }
+  footer { margin-top:64px; border-top:1px solid var(--line); padding-top:20px;
+            display:flex; justify-content:space-between; font-size:11px; color:#9C978D; }
+</style></head>
+<body><div class="wrap">
+
+<header>
+  <div class="kicker">蜡烛仔 AI · 标志提案 · 2026.11</div>
+  <h1>一支<em>会说话</em>的 K 线</h1>
+  <div class="lede">
+    主角只有一个：一支红蜡烛。它有上下影线，所以它是 K 线；它有张脸，所以它是个人。
+    AI 不写在脸上，写在两处小地方——头顶那点绿，和嘴里吐出的气泡。
+  </div>
+  <div class="creed"><span>宗旨</span>把工具交给散户，把判断留给自己。</div>
+  <div class="hero">
+    <div class="box w"><svg viewBox="0 0 64 64" width="220" height="220" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#0F8A5F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg></div>
+    <div class="box b"><svg viewBox="0 0 64 64" width="220" height="220" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#17A06F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#F0524A"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg></div>
+  </div>
+</header>
+
+
+<section class="card">
+  <div class="badge">01</div>
+  <div class="c-body">
+    <div class="stage"><svg viewBox="0 0 64 64" width="190" height="190" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔">
+<line x1="32" y1="9" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.8"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg></div>
+    <div class="c-text">
+      <h3>素仔<em>PLAIN</em></h3>
+      <p class="line">没有装饰，只有一支蜡烛。</p>
+      <dl>
+        <dt>用在</dt><dd>单色印刷、水印、报告页脚</dd>
+        <dt>成立</dt><dd>最耐看，任何底色都能用，黑白印刷也不变形。</dd>
+        <dt>代价</dt><dd>看不出“AI”，只能靠字标补。</dd>
+      </dl>
+      <div class="sizes">
+        <span><svg viewBox="0 0 64 64" width="64" height="64" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔">
+<line x1="32" y1="9" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.8"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>64</i></span>
+        <span><svg viewBox="0 0 64 64" width="32" height="32" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔">
+<line x1="32" y1="9" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.8"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>32</i></span>
+        <span><svg viewBox="0 0 64 64" width="16" height="16" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔">
+<line x1="32" y1="9" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.8"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>16</i></span>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="card">
+  <div class="badge">02</div>
+  <div class="c-body">
+    <div class="stage"><svg viewBox="0 0 64 64" width="190" height="190" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#0F8A5F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg></div>
+    <div class="c-text">
+      <h3>点灯仔<em>STATUS DOT</em></h3>
+      <p class="line">头顶一点绿，是它的状态灯。</p>
+      <dl>
+        <dt>用在</dt><dd>主标、favicon、导航栏、App 图标</dd>
+        <dt>成立</dt><dd>绿点点在引线上，顺带读成字母 i；缩到 16px 仍是一个小人。</dd>
+        <dt>代价</dt><dd>点太小会像帽球，放大时要控制直径。</dd>
+      </dl>
+      <div class="sizes">
+        <span><svg viewBox="0 0 64 64" width="64" height="64" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#0F8A5F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>64</i></span>
+        <span><svg viewBox="0 0 64 64" width="32" height="32" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#0F8A5F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>32</i></span>
+        <span><svg viewBox="0 0 64 64" width="16" height="16" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#0F8A5F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>16</i></span>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="card">
+  <div class="badge">03</div>
+  <div class="c-body">
+    <div class="stage"><svg viewBox="0 0 64 64" width="190" height="190" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 答话">
+<line x1="28" y1="12" x2="28" y2="20" stroke="#D8392E" stroke-width="2.8"/><rect x="18" y="20" width="20" height="33" rx="5" fill="#D8392E"/><line x1="28" y1="53" x2="28" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="23.8" cy="32" r="2.2" fill="#FFFFFF"/><circle cx="32.2" cy="32" r="2.2" fill="#FFFFFF"/><path d="M24.0 36.2 Q28.0 40.6 32.0 36.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/><path d="M41 6 H55 A4.5 4.5 0 0 1 55 15 H47 L43.5 18.4 V15 H41 A4.5 4.5 0 0 1 41 6 Z" fill="#0F8A5F"/><circle cx="45.4" cy="10.4" r="1.35" fill="#FFFFFF"/><circle cx="50" cy="10.4" r="1.35" fill="#FFFFFF"/>
+</svg></div>
+    <div class="c-text">
+      <h3>答话仔<em>TALKING</em></h3>
+      <p class="line">吐出气泡时，它在说话。</p>
+      <dl>
+        <dt>用在</dt><dd>开屏、客服、空状态、片头、社交图</dd>
+        <dt>成立</dt><dd>一眼是 AI 助手：气泡里两点是“正在输出”。</dd>
+        <dt>代价</dt><dd>16px 时气泡会糊成绿块，小尺寸必须换回点灯仔。</dd>
+      </dl>
+      <div class="sizes">
+        <span><svg viewBox="0 0 64 64" width="64" height="64" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 答话">
+<line x1="28" y1="12" x2="28" y2="20" stroke="#D8392E" stroke-width="2.8"/><rect x="18" y="20" width="20" height="33" rx="5" fill="#D8392E"/><line x1="28" y1="53" x2="28" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="23.8" cy="32" r="2.2" fill="#FFFFFF"/><circle cx="32.2" cy="32" r="2.2" fill="#FFFFFF"/><path d="M24.0 36.2 Q28.0 40.6 32.0 36.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/><path d="M41 6 H55 A4.5 4.5 0 0 1 55 15 H47 L43.5 18.4 V15 H41 A4.5 4.5 0 0 1 41 6 Z" fill="#0F8A5F"/><circle cx="45.4" cy="10.4" r="1.35" fill="#FFFFFF"/><circle cx="50" cy="10.4" r="1.35" fill="#FFFFFF"/>
+</svg><i>64</i></span>
+        <span><svg viewBox="0 0 64 64" width="32" height="32" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 答话">
+<line x1="28" y1="12" x2="28" y2="20" stroke="#D8392E" stroke-width="2.8"/><rect x="18" y="20" width="20" height="33" rx="5" fill="#D8392E"/><line x1="28" y1="53" x2="28" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="23.8" cy="32" r="2.2" fill="#FFFFFF"/><circle cx="32.2" cy="32" r="2.2" fill="#FFFFFF"/><path d="M24.0 36.2 Q28.0 40.6 32.0 36.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/><path d="M41 6 H55 A4.5 4.5 0 0 1 55 15 H47 L43.5 18.4 V15 H41 A4.5 4.5 0 0 1 41 6 Z" fill="#0F8A5F"/><circle cx="45.4" cy="10.4" r="1.35" fill="#FFFFFF"/><circle cx="50" cy="10.4" r="1.35" fill="#FFFFFF"/>
+</svg><i>32</i></span>
+        <span><svg viewBox="0 0 64 64" width="16" height="16" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 答话">
+<line x1="28" y1="12" x2="28" y2="20" stroke="#D8392E" stroke-width="2.8"/><rect x="18" y="20" width="20" height="33" rx="5" fill="#D8392E"/><line x1="28" y1="53" x2="28" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="23.8" cy="32" r="2.2" fill="#FFFFFF"/><circle cx="32.2" cy="32" r="2.2" fill="#FFFFFF"/><path d="M24.0 36.2 Q28.0 40.6 32.0 36.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/><path d="M41 6 H55 A4.5 4.5 0 0 1 55 15 H47 L43.5 18.4 V15 H41 A4.5 4.5 0 0 1 41 6 Z" fill="#0F8A5F"/><circle cx="45.4" cy="10.4" r="1.35" fill="#FFFFFF"/><circle cx="50" cy="10.4" r="1.35" fill="#FFFFFF"/>
+</svg><i>16</i></span>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="card">
+  <div class="badge">04</div>
+  <div class="c-body">
+    <div class="stage"><svg viewBox="0 0 64 64" width="190" height="190" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 一家">
+<line x1="15" y1="24" x2="15" y2="31" stroke="#0F8A5F" stroke-width="2.2"/><rect x="6.5" y="30.5" width="16" height="21" rx="5" fill="#0F8A5F"/><line x1="15" y1="51" x2="15" y2="56" stroke="#0F8A5F" stroke-width="2.2"/><line x1="39" y1="9.5" x2="39" y2="17.5" stroke="#D8392E" stroke-width="3"/><rect x="28" y="17" width="22" height="34" rx="6.5" fill="#D8392E"/><line x1="39" y1="51" x2="39" y2="57" stroke="#D8392E" stroke-width="3"/><circle cx="34.6" cy="30" r="2.3" fill="#FFFFFF"/><circle cx="43.4" cy="30" r="2.3" fill="#FFFFFF"/><path d="M34.8 34.6 Q39.0 39.0 43.2 34.6" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg></div>
+    <div class="c-text">
+      <h3>一家仔<em>FAMILY</em></h3>
+      <p class="line">红仔在前，绿仔在后。</p>
+      <dl>
+        <dt>用在</dt><dd>表情包、社群头像、活动、周边</dd>
+        <dt>成立</dt><dd>一个形象变两个角色，红绿都出场，最适合做表情和动画。</dd>
+        <dt>代价</dt><dd>两个实体会挤占空间，不适合做最小图标。</dd>
+      </dl>
+      <div class="sizes">
+        <span><svg viewBox="0 0 64 64" width="64" height="64" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 一家">
+<line x1="15" y1="24" x2="15" y2="31" stroke="#0F8A5F" stroke-width="2.2"/><rect x="6.5" y="30.5" width="16" height="21" rx="5" fill="#0F8A5F"/><line x1="15" y1="51" x2="15" y2="56" stroke="#0F8A5F" stroke-width="2.2"/><line x1="39" y1="9.5" x2="39" y2="17.5" stroke="#D8392E" stroke-width="3"/><rect x="28" y="17" width="22" height="34" rx="6.5" fill="#D8392E"/><line x1="39" y1="51" x2="39" y2="57" stroke="#D8392E" stroke-width="3"/><circle cx="34.6" cy="30" r="2.3" fill="#FFFFFF"/><circle cx="43.4" cy="30" r="2.3" fill="#FFFFFF"/><path d="M34.8 34.6 Q39.0 39.0 43.2 34.6" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>64</i></span>
+        <span><svg viewBox="0 0 64 64" width="32" height="32" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 一家">
+<line x1="15" y1="24" x2="15" y2="31" stroke="#0F8A5F" stroke-width="2.2"/><rect x="6.5" y="30.5" width="16" height="21" rx="5" fill="#0F8A5F"/><line x1="15" y1="51" x2="15" y2="56" stroke="#0F8A5F" stroke-width="2.2"/><line x1="39" y1="9.5" x2="39" y2="17.5" stroke="#D8392E" stroke-width="3"/><rect x="28" y="17" width="22" height="34" rx="6.5" fill="#D8392E"/><line x1="39" y1="51" x2="39" y2="57" stroke="#D8392E" stroke-width="3"/><circle cx="34.6" cy="30" r="2.3" fill="#FFFFFF"/><circle cx="43.4" cy="30" r="2.3" fill="#FFFFFF"/><path d="M34.8 34.6 Q39.0 39.0 43.2 34.6" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>32</i></span>
+        <span><svg viewBox="0 0 64 64" width="16" height="16" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 一家">
+<line x1="15" y1="24" x2="15" y2="31" stroke="#0F8A5F" stroke-width="2.2"/><rect x="6.5" y="30.5" width="16" height="21" rx="5" fill="#0F8A5F"/><line x1="15" y1="51" x2="15" y2="56" stroke="#0F8A5F" stroke-width="2.2"/><line x1="39" y1="9.5" x2="39" y2="17.5" stroke="#D8392E" stroke-width="3"/><rect x="28" y="17" width="22" height="34" rx="6.5" fill="#D8392E"/><line x1="39" y1="51" x2="39" y2="57" stroke="#D8392E" stroke-width="3"/><circle cx="34.6" cy="30" r="2.3" fill="#FFFFFF"/><circle cx="43.4" cy="30" r="2.3" fill="#FFFFFF"/><path d="M34.8 34.6 Q39.0 39.0 43.2 34.6" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>16</i></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <h2>字标</h2>
+  <p class="sub2">名字用宋体，AI 用一枚小方标。方标不参与字形，所以换名字、换字号都不会散。</p>
+  
+<div class="lock">
+  <div class="lk light"><svg viewBox="0 0 64 64" width="44" height="44" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#0F8A5F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><div class="nm"><b>蜡烛仔</b></div><em class="ai">AI</em></div>
+  <div class="lk dark"><svg viewBox="0 0 64 64" width="44" height="44" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#17A06F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#F0524A"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><div class="nm"><b>蜡烛仔</b></div><em class="ai">AI</em></div>
+  <div class="lk light"><svg viewBox="0 0 64 64" width="44" height="44" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 答话">
+<line x1="28" y1="12" x2="28" y2="20" stroke="#D8392E" stroke-width="2.8"/><rect x="18" y="20" width="20" height="33" rx="5" fill="#D8392E"/><line x1="28" y1="53" x2="28" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="23.8" cy="32" r="2.2" fill="#FFFFFF"/><circle cx="32.2" cy="32" r="2.2" fill="#FFFFFF"/><path d="M24.0 36.2 Q28.0 40.6 32.0 36.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/><path d="M41 6 H55 A4.5 4.5 0 0 1 55 15 H47 L43.5 18.4 V15 H41 A4.5 4.5 0 0 1 41 6 Z" fill="#0F8A5F"/><circle cx="45.4" cy="10.4" r="1.35" fill="#FFFFFF"/><circle cx="50" cy="10.4" r="1.35" fill="#FFFFFF"/>
+</svg><div class="nm"><b>蜡烛仔</b></div><em class="ai g">AI</em></div>
+</div>
+</section>
+
+<section class="sec">
+  <h2>放上去是什么样</h2>
+  <p class="sub2">三个最常被看见的位置：头像、标签页、视频角标。</p>
+  <div class="apps">
+    <div class="app"><b>社交头像 / 圆形裁切</b>
+      <div class="avatar"><svg viewBox="0 0 64 64" width="62" height="62" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#17A06F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#F0524A"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg></div>
+    </div>
+    <div class="app"><b>favicon / 标签页</b>
+      <div class="fav">
+        <div><svg viewBox="0 0 64 64" width="32" height="32" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#17A06F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#F0524A"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg></div>
+        <div><svg viewBox="0 0 64 64" width="16" height="16" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#17A06F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#F0524A"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg></div>
+        <div style="background:#fff;border:1px solid var(--line)"><svg viewBox="0 0 64 64" width="16" height="16" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#0F8A5F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#D8392E" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg></div>
+      </div>
+    </div>
+    <div class="app"><b>视频角标</b>
+      <div class="vid">
+        <div class="cor"><svg viewBox="0 0 64 64" width="20" height="20" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 i">
+<line x1="32" y1="13" x2="32" y2="17.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="32" cy="8.6" r="3.2" fill="#17A06F"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#F0524A"/><line x1="32" y1="52.5" x2="32" y2="57.5" stroke="#F0524A" stroke-width="2.6"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><b>蜡烛仔</b></div>
+        <div class="tl">今天两市成交 1.7 万亿，红绿各半</div>
+      </div>
+    </div>
+  </div>
+  <div class="apps" style="margin-top:18px;grid-template-columns:1fr">
+    <div class="app"><b>表情包（延展）</b>
+      <div class="pack">
+        <div class="p"><svg viewBox="0 0 64 64" width="58" height="58" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔">
+<line x1="32" y1="9" x2="32" y2="17.5" stroke="#D8392E" stroke-width="2.8"/><rect x="22" y="17.5" width="20" height="35" rx="5" fill="#D8392E"/><line x1="32" y1="52.5" x2="32" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="27.8" cy="30" r="2.2" fill="#FFFFFF"/><circle cx="36.2" cy="30" r="2.2" fill="#FFFFFF"/><path d="M28.0 34.2 Q32.0 38.6 36.0 34.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>在算</i></div>
+        <div class="p"><svg viewBox="0 0 64 64" width="58" height="58" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 答话">
+<line x1="28" y1="12" x2="28" y2="20" stroke="#D8392E" stroke-width="2.8"/><rect x="18" y="20" width="20" height="33" rx="5" fill="#D8392E"/><line x1="28" y1="53" x2="28" y2="58" stroke="#D8392E" stroke-width="2.8"/><circle cx="23.8" cy="32" r="2.2" fill="#FFFFFF"/><circle cx="32.2" cy="32" r="2.2" fill="#FFFFFF"/><path d="M24.0 36.2 Q28.0 40.6 32.0 36.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/><path d="M41 6 H55 A4.5 4.5 0 0 1 55 15 H47 L43.5 18.4 V15 H41 A4.5 4.5 0 0 1 41 6 Z" fill="#0F8A5F"/><circle cx="45.4" cy="10.4" r="1.35" fill="#FFFFFF"/><circle cx="50" cy="10.4" r="1.35" fill="#FFFFFF"/>
+</svg><i>在说话</i></div>
+        <div class="p"><svg viewBox="0 0 64 64" width="58" height="58" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 一家">
+<line x1="15" y1="24" x2="15" y2="31" stroke="#0F8A5F" stroke-width="2.2"/><rect x="6.5" y="30.5" width="16" height="21" rx="5" fill="#0F8A5F"/><line x1="15" y1="51" x2="15" y2="56" stroke="#0F8A5F" stroke-width="2.2"/><line x1="39" y1="9.5" x2="39" y2="17.5" stroke="#D8392E" stroke-width="3"/><rect x="28" y="17" width="22" height="34" rx="6.5" fill="#D8392E"/><line x1="39" y1="51" x2="39" y2="57" stroke="#D8392E" stroke-width="3"/><circle cx="34.6" cy="30" r="2.3" fill="#FFFFFF"/><circle cx="43.4" cy="30" r="2.3" fill="#FFFFFF"/><path d="M34.8 34.6 Q39.0 39.0 43.2 34.6" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg><i>一家都来了</i></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="rec">
+  <div>
+    <h2 style="font-size:26px;margin-bottom:18px">建议怎么用</h2>
+    <p class="big">主标用点灯仔，说话用答话仔，表情用一家仔。</p>
+    <p>
+      点灯仔是身份：导航栏、favicon、App 图标、任何比 32px 还小的地方，都用它，因为 16px 实测它还是个小人。
+      答话仔是语气：开屏、客服、空状态、视频片头，只要它在“输出”，就挂上气泡。
+      一家仔是关系：表情包和社群，红绿都出场，别让它替代主标。
+      素仔只给印刷和单色水印，别放进界面。
+    </p>
+  </div>
+  <div class="m"><svg viewBox="0 0 64 64" width="170" height="170" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔 答话">
+<line x1="28" y1="12" x2="28" y2="20" stroke="#F0524A" stroke-width="2.8"/><rect x="18" y="20" width="20" height="33" rx="5" fill="#F0524A"/><line x1="28" y1="53" x2="28" y2="58" stroke="#F0524A" stroke-width="2.8"/><circle cx="23.8" cy="32" r="2.2" fill="#FFFFFF"/><circle cx="32.2" cy="32" r="2.2" fill="#FFFFFF"/><path d="M24.0 36.2 Q28.0 40.6 32.0 36.2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/><path d="M41 6 H55 A4.5 4.5 0 0 1 55 15 H47 L43.5 18.4 V15 H41 A4.5 4.5 0 0 1 41 6 Z" fill="#17A06F"/><circle cx="45.4" cy="10.4" r="1.35" fill="#FFFFFF"/><circle cx="50" cy="10.4" r="1.35" fill="#FFFFFF"/>
+</svg></div>
+</section>
+
+<footer>
+  <div>蜡烛仔 AI · 标志提案 · 2026-11-20</div>
+  <div>红 #D8392E ／ 绿 #0F8A5F ／ 墨 #16171B</div>
+</footer>
+
+</div></body></html>

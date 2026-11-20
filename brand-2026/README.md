@@ -1,22 +1,34 @@
-# 知微 TICKWISE · 品牌资产
+# 蜡烛仔 AI · 品牌资产
 
 A股量化工作台（原 TSP / Tick Stock Panel）的品牌升级方案。命名、标志、宗旨均在本目录内完成，**不覆盖**仓库原有的 `brand/` 资产。
 
-- 品牌手册（含诊断、命名、构造、宗旨、应用与落地清单）：[`品牌手册.html`](./品牌手册.html)
+> 第 1 版（知微 / 紫色阶梯）已作废，`品牌手册.html` 保留作过程存档。
+> 现行方案：**蜡烛仔 AI**，标志见 [`lazhu/标志提案.html`](./lazhu/标志提案.html)。
+
+- 标志提案（四版蜡烛仔 + 字标 + 应用）：[`lazhu/标志提案.html`](./lazhu/标志提案.html)
+- 品牌手册（第 1 版，仅存档）：[`品牌手册.html`](./品牌手册.html)
+- 标志候选（红绿四方向，选型过程）：[`options/方案对比.html`](./options/方案对比.html) · 候选名：[`options/候选名.html`](./options/候选名.html)
 - 可直接粘贴的文案： [`文案与宗旨.md`](./文案与宗旨.md)
 - 快速预览： [`png/preview-cover.png`](./png/preview-cover.png)（封面） · [`png/preview-apps.png`](./png/preview-apps.png)（站内应用）
 
 ## 一句话
 
-> **知微 · TICKWISE** —— 见微，知势。
+> **蜡烛仔 AI** —— 一支会说话的 K 线。
+> 红绿都看得懂，涨跌都算得清。
 > 把工具交给散户，把判断留给自己。
 
 ## 目录
 
 ```
 brand-2026/
-├── 品牌手册.html               # 完整方案，浏览器直接打开
-├── 文案与宗旨.md               # 宗旨 / slogan / 首页文案 / AI 口径
+├── lazhu/                     # 现行标志（蜡烛仔 AI）
+│   ├── 标志提案.html              # 四版标志 + 字标 + 应用场景
+│   ├── lazhu-{a,b,c,d}.svg        # 素仔 / 点灯仔 / 答话仔 / 一家仔
+│   ├── png/                       # 每个 512/128/32/16
+│   └── build_lazhu.py build_page.py
+├── options/                   # 选型过程（红绿四方向 + 七个候选名）
+├── 品牌手册.html               # 第 1 版存档，顶部已标注作废
+├── 文案与宗旨.md               # 现行文案（蜡烛仔 AI）
 ├── assets/                    # 矢量源文件
 │   ├── logo-symbol.svg            # 主标（浅底）
 │   ├── logo-symbol-dark.svg       # 主标（深底）
