@@ -49,7 +49,7 @@ METRICS: list[dict] = [
      "overlay": "sh_close", "overlay_name": "上证综指"},
     {"key": "div_growth", "cat": "style", "name": "红利/成长", "unit": "", "heat": 0, "digits": 3,
      "desc": "中证红利 ÷ 创业板指，上行代表红利占优", "since": "2010-06",
-     "overlays": [{"col": "csi_div_close", "name": "中证红利"}, {"col": "cyb_close", "name": "创业板指"}]},
+     "overlays": [{"col": "csi_div_close", "name": "中证红利"}, {"col": "cyb_close", "name": "创业板指"}, {"col": "sh_close", "name": "上证综指"}]},
     {"key": "large_small", "cat": "style", "name": "大盘/小盘", "unit": "", "heat": 0, "digits": 3,
      "desc": "沪深300 ÷ 中证1000，上行代表大盘占优", "since": "2005",
      "overlays": [{"col": "hs300_close", "name": "沪深300"}, {"col": "csi1000_close", "name": "中证1000"}]},
