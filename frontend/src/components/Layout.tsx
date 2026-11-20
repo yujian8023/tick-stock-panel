@@ -979,17 +979,22 @@ export function Layout() {
             )}
           </div>
 
-            {/* 状态卡 — 收起时隐藏 */}
+            {/* 状态卡 — 收起时隐藏; 数据源能力只对管理员展示(用于排障与配置),
+                普通用户侧栏不暴露数据源与能力路由细节, 仅保留 AI 配置状态 */}
             {!railMode && (
               <div className="mt-2.5 border-t border-border/60 pt-1">
-                <DataSourceHealthBadge matrix={matrix} />
-              <div className="mx-2 border-t border-border/45" aria-hidden="true" />
-              <AIConfigBadge
-                configured={settingsState?.ai_configured ?? settingsState?.has_ai_key}
-                model={settingsState?.ai_model}
-              />
-            </div>
-          )}
+                {me?.role === 'admin' && (
+                  <>
+                    <DataSourceHealthBadge matrix={matrix} />
+                    <div className="mx-2 border-t border-border/45" aria-hidden="true" />
+                  </>
+                )}
+                <AIConfigBadge
+                  configured={settingsState?.ai_configured ?? settingsState?.has_ai_key}
+                  model={settingsState?.ai_model}
+                />
+              </div>
+            )}
         </div>
 
         <nav className="flex-1 min-h-0 overflow-y-auto px-2 py-3 space-y-0.5">
