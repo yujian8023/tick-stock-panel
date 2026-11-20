@@ -30,6 +30,14 @@
   .lede{margin:16px 0 0;max-width:640px;font-size:15px;line-height:1.9;color:var(--ink-2);}
   .lede b{color:var(--ink);font-weight:600;}
 
+  /* ---------- brand line ---------- */
+  .brandline{display:grid;grid-template-columns:1.05fr .9fr 1.35fr;gap:32px;margin-top:30px;padding-top:26px;border-top:1px solid var(--line);}
+  .brandline h5{margin:0 0 10px;font-size:11px;letter-spacing:.14em;color:var(--ink-3);font-weight:500;}
+  .brandline p{margin:0;font-size:13.5px;line-height:1.8;color:var(--ink-2);}
+  .brandline .big{font-size:30px;line-height:1.2;color:var(--ink);display:flex;align-items:center;gap:8px;}
+  .ai-mini{background:var(--red);color:#fff;font-family:"PingFang SC",sans-serif;font-size:12px;font-weight:700;letter-spacing:.02em;padding:2px 6px;border-radius:5px;line-height:1.6;}
+  .slogan{font-family:"Songti SC",STSong,serif;font-weight:700;font-size:19px;line-height:1.6;color:var(--ink);}
+
   /* ---------- section ---------- */
   .sec{margin-top:72px;}
   .sec-h{display:flex;align-items:baseline;gap:14px;margin-bottom:6px;}
@@ -86,6 +94,11 @@
   .next ul{margin:0;padding-left:18px;font-size:13px;line-height:2;color:#CFC9C2;}
   .next li b{color:#fff;font-weight:600;}
   .next .swatch{display:flex;gap:10px;margin-top:22px;}
+  .lockup{margin-top:26px;padding:26px 24px;border:1px solid #2C2C2C;border-radius:14px;background:#0E0E0E;display:flex;align-items:center;gap:26px;flex-wrap:wrap;}
+  .lockup-row{display:flex;align-items:center;gap:10px;}
+  .lockup .word{font-size:40px;line-height:1;color:#fff;letter-spacing:.02em;}
+  .lockup .ai{background:var(--red);color:#fff;font-size:14px;font-weight:700;letter-spacing:.02em;padding:4px 8px;border-radius:6px;font-family:"PingFang SC",sans-serif;}
+  .lockup-note{margin:0;font-size:11.5px;color:#6E6E6E;letter-spacing:.06em;}
   .swatch div{width:56px;height:56px;border-radius:12px;position:relative;font-size:10px;color:#fff;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;}
 
   footer{margin-top:40px;font-size:11.5px;color:#B4AFA9;letter-spacing:.04em;}
@@ -108,6 +121,20 @@
       按你发来的参考图重做的 <b>3D 光面版</b>：圆角方块身体、卷曲呆毛、腮红、短手短腿，材质和打光都对齐参考图。
       唯一改动是<b>手里那两件道具</b>——金币和上升箭头换成了放大镜，理由写在下面。
     </p>
+    <div class="brandline">
+      <div>
+        <h5>名字</h5>
+        <p class="big song">蜡烛仔<span class="ai-mini">AI</span></p>
+      </div>
+      <div>
+        <h5>念法</h5>
+        <p>口语只念「蜡烛仔」，AI 是身份，不是名字。</p>
+      </div>
+      <div>
+        <h5>宗旨</h5>
+        <p class="slogan">把工具交给散户，<br>把判断留给自己。</p>
+      </div>
+    </div>
   </header>
 
   <section class="sec">
@@ -255,7 +282,7 @@
       </div>
       <div class="rule">
         <span class="tag">密度</span>
-        <h4>一屏最多一个它</p>
+        <h4>一屏最多一个它</h4>
         <p>每个卡片都配一只，页面立刻变成表情包墙。它应该像编辑部的插图：出现一次，说明一件事。</p>
       </div>
       <div class="rule">
@@ -274,6 +301,12 @@
       <li>红涨绿跌（<b>#F04438</b> / <b>#12B76A</b>）只给价格和 K 线，不参与品牌。</li>
       <li>字标仍然是宋体「蜡烛仔」+ 红底白字 AI 小方标，和这只有体积感的仔放在一起不打架。</li>
     </ul>
+    <div class="lockup">
+      <div class="lockup-row">
+        <span class="word song">蜡烛仔</span><span class="ai">AI</span>
+      </div>
+      <p class="lockup-note">深色底反白版 · 宋体 700 + 品牌红方标</p>
+    </div>
     <div class="swatch">
       <div style="background:#D8392E">#D8392E</div>
       <div style="background:#F0524A">#F0524A</div>

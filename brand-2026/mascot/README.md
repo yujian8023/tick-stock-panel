@@ -48,6 +48,16 @@ python3 -m venv /tmp/.mascotvenv && /tmp/.mascotvenv/bin/pip install pillow
 
 Pillow 只装在本机 venv，不进仓库依赖。
 
+## 单文件版
+
+`build_single.py` 把 `角色形象.html` 里的图片全部换成 base64 内嵌，生成可直接发给别人的 `形象表-单文件.html`（约 3.5 MB，图片压到 560px）。
+
+```bash
+/tmp/.mascotvenv/bin/python build_single.py
+```
+
+单文件版是派生产物，已加入 `.gitignore`；源仍是 `角色形象.html` + `png/`。
+
 ## 生成记录
 
 统一使用 `image_edit`（seedream_5.5）+ 参考图 `mascot/raw/reference.png`，纯白背景、3D 卡通渲染、柔和影棚光。
