@@ -83,7 +83,7 @@ import { ExtensionSlot } from '@/extensions/ExtensionSlot'
 import { getFrontendExtensionNavigation } from '@/extensions/registry'
 
 // 品牌色 — 只用于 logo / brand 区域,不影响功能语义色
-const BRAND = '#8B5CF6'
+const BRAND = '#D8392E'
 
 // 核心四只指数 — 与后端 index_const.py 单一权威对齐 (前端展示层固定清单)
 export const CORE_INDEXES = [
@@ -940,15 +940,17 @@ export function Layout() {
           <div className={cn('flex', railMode ? 'flex-col items-center gap-2' : 'items-center gap-2')}>
             <Logo
               size={railMode ? 24 : 26}
-              className="shrink-0 drop-shadow-[0_0_8px_rgba(139,92,246,0.4)]"
-              style={{ color: BRAND }}
+              className="shrink-0 drop-shadow-[0_0_8px_rgba(216,57,46,0.45)]"
             />
             {!railMode && (
-              <div
-                className="font-bold text-[11px] uppercase tracking-[0.14em] text-foreground whitespace-nowrap"
-                style={{ textShadow: `0 0 10px ${BRAND}44` }}
-              >
-                Tick Stock Panel
+              <div className="flex items-center gap-1.5 whitespace-nowrap">
+                <span className="text-[15px] font-semibold tracking-tight text-foreground">蜡烛仔</span>
+                <span
+                  className="rounded-[4px] px-1.5 pb-[1px] pt-[2px] text-[9px] font-bold leading-none text-white"
+                  style={{ backgroundColor: BRAND }}
+                >
+                  AI
+                </span>
               </div>
             )}
             {/* 收起/展开 按钮 (桌面三态循环) / 移动端抽屉关闭按钮 */}

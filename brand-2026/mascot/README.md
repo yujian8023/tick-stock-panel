@@ -91,9 +91,33 @@ Pillow 只装在本机 venv，不进仓库依赖。
 | 价格 / K 线 / 榜单 | 不出场 |
 | 收盘后 / 周末 | 犯困 06 |
 
+## 站点落地（第一轮：标题 / favicon / 侧栏 / 登录页）
+
+3D 图缩不到 24px，所以落地时做了一枚**同形的扁平矢量标记**（`frontend/src/components/Logo.tsx` + `frontend/public/favicon.svg`）：圆角方块身体、卷曲呆毛、一双黑眼带白高光、白色笑线。16/20/24/32/48/64px 逐档实测过，最小时仍能看出「一张脸」。
+
+| 位置 | 改动 |
+| --- | --- |
+| 浏览器标题 | `frontend/index.html` → `蜡烛仔 AI · A股量化工作台`，补 description 与 apple-touch-icon |
+| favicon | `frontend/public/favicon.svg` 换成蜡烛仔标记；`apple-touch-icon.png` 180px 白底（带 16% 留白，iOS 圆角不咬脸） |
+| 侧栏品牌块 | `Layout.tsx` 品牌色 `#8B5CF6 → #D8392E`，logo 换成蜡烛仔，文字由「Tick Stock Panel」改为「蜡烛仔 + AI 方标」；收起态（rail）只留标记 |
+| 登录页 | `Auth.tsx` 顶部换成招手形象（`public/mascot/hello.png`，白卡 + 红色投影）+ 「蜡烛仔 AI」+ 宗旨一行 |
+
+`frontend/public/mascot/hello.png`（招手，登录页）与 `focus.png`（专注，备用）都是从 `png/` 压到 320px 的副本。
+
+### 为什么标记是扁平的
+
+3D 光面渲染在 24px 已经糊掉腮红和眼高光，favicon 16px 更是只剩一团红。标记只保留「方块 + 呆毛 + 眼 + 笑」四个特征，用纯色块画，任何尺寸都成立。**这不冲突**：大于等于 96px 的插图用 3D，小于等于 64px 的图标用矢量。
+
+### 尚未落地
+
+- `Onboarding.tsx` 仍写着「Tick Stock Panel / 欢迎使用 TSP」
+- `packaging/` 的 icon.ico / icns 未替换
+- 站点 UI 主色仍是紫 `#8B5CF6`（品牌红只用于品牌区，语义色红绿只给价格）
+
 ## 待办
 
-- [ ] 站点落地：`frontend/index.html` title、`frontend/public/favicon.svg`、`src/components/Logo.tsx`、`Layout.tsx` 品牌文字块、`Auth.tsx`、`Onboarding.tsx`、`packaging/` 图标
+- [x] 站点落地第一轮：title、favicon、侧栏品牌块、登录页
+- [ ] `Onboarding.tsx` 品牌文案
+- [ ] `packaging/` 桌面图标
 - [ ] 暗底版形象（深色首页用）
 - [ ] 专注脸做成「缓慢眨眼」动图 / Lottie，替换转圈 loader
-- [ ] 小尺寸简化图形与 3D 版的视觉统一（现在两套并存）

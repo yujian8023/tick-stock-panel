@@ -1,11 +1,12 @@
-// 原创 logo:方括号 [ ] 包裹一根带 wick 的 K 线
+// 蜡烛仔 logo: 圆角方块身体 + 卷曲呆毛 + 一双眼睛 + 笑
 //
 // 概念:
-//   - 外层 brackets:终端 / 代码 / 引用边界 — 赛博 + quant 气质
-//   - 中央 wick+body:一根标准 K 线 — 直接的金融指代
-//   - body 偏上 + 下影长:bullish 站稳感 (上影短 / 下影长)
+//   - 圆角方块 = 一根被压扁的 K 线 / 一支蜡烛, 也是站点吉祥物「蜡烛仔」的正面
+//   - 卷曲呆毛 = 蜡烛芯, 不做火苗: 我们不猜方向
+//   - 眼神 + 微笑 = 拟人化, 让工具看起来像人
 //
-// 用 currentColor,继承父级 color 设定,方便切换品牌色。
+// 配色固定为品牌红 #D8392E + 近黑的眼 + 白色笑; 亮暗底都可读, 不再继承父级 color。
+// 16px 实测：眼白高光在最小时仍成立 (见 brand-2026/mascot/README.md)。
 interface LogoProps {
   className?: string
   size?: number
@@ -22,37 +23,29 @@ export function Logo({ className, size = 32, style }: LogoProps) {
       className={className}
       style={style}
       role="img"
-      aria-label="Tick Stock Panel"
+      aria-label="蜡烛仔"
     >
-      {/* 左方括号 */}
+      {/* 呆毛 / 蜡烛芯 */}
       <path
-        d="M10 4 L4 4 L4 28 L10 28"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinejoin="miter"
-        strokeLinecap="butt"
-      />
-      {/* 右方括号 */}
-      <path
-        d="M22 4 L28 4 L28 28 L22 28"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinejoin="miter"
-        strokeLinecap="butt"
-      />
-      {/* K 线 wick(上下影线,半透明) */}
-      <line
-        x1="16" y1="7" x2="16" y2="25"
-        stroke="currentColor"
-        strokeWidth="1.5"
+        d="M16 7.4c0-2.8 2.6-2.9 2.6-4.6"
+        stroke="#D8392E"
+        strokeWidth="1.7"
         strokeLinecap="round"
-        strokeOpacity="0.6"
       />
-      {/* K 线 body — 偏上,上影短/下影长, bullish 站稳感 */}
-      <rect
-        x="13" y="9" width="6" height="10"
-        fill="currentColor"
-        rx="0.5"
+      {/* 圆角方块身体 */}
+      <rect x="6.3" y="7.1" width="19.4" height="21" rx="6" fill="#D8392E" />
+      {/* 眼 */}
+      <ellipse cx="12.4" cy="16.1" rx="2.3" ry="2.6" fill="#26090A" />
+      <ellipse cx="19.6" cy="16.1" rx="2.3" ry="2.6" fill="#26090A" />
+      {/* 眼白高光 */}
+      <ellipse cx="13.1" cy="15.3" rx=".8" ry=".9" fill="#fff" />
+      <ellipse cx="20.3" cy="15.3" rx=".8" ry=".9" fill="#fff" />
+      {/* 笑 */}
+      <path
+        d="M13.5 20.3c.9 1.7 4.1 1.7 5 0"
+        stroke="#fff"
+        strokeWidth="1.6"
+        strokeLinecap="round"
       />
     </svg>
   )

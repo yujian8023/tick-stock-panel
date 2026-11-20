@@ -17,7 +17,6 @@ import { useMutation } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { ArrowLeft, BadgeCheck, Eye, EyeOff, Loader2, Lock, Mail, MailCheck, ShieldAlert, Sparkles, UserPlus } from 'lucide-react'
 import { api, type AccountUser } from '@/lib/api'
-import { Logo } from '@/components/Logo'
 import { cn } from '@/lib/cn'
 
 type Mode = 'login' | 'register' | 'verify' | 'forgot' | 'reset'
@@ -165,10 +164,20 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
         transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
         className="relative w-full max-w-sm"
       >
-        {/* Logo */}
-        <div className="mb-6 flex flex-col items-center gap-2">
-          <Logo className="h-10 w-10" />
-          <h1 className="text-lg font-semibold text-foreground">Tick Stock Panel</h1>
+        {/* 品牌区：蜡烛仔招手 + 名字 + 宗旨 */}
+        <div className="mb-6 flex flex-col items-center gap-3">
+          <img
+            src="/mascot/hello.png"
+            alt="蜡烛仔"
+            className="h-24 w-24 rounded-2xl object-contain shadow-[0_10px_30px_rgba(216,57,46,0.35)]"
+          />
+          <div className="flex items-center gap-2">
+            <h1 className="text-lg font-semibold tracking-tight text-foreground">蜡烛仔</h1>
+            <span className="rounded-[5px] bg-[#D8392E] px-1.5 pb-[1px] pt-[2px] text-[10px] font-bold leading-none text-white">
+              AI
+            </span>
+          </div>
+          <p className="text-[11px] tracking-wide text-muted">把工具交给散户，把判断留给自己。</p>
         </div>
 
         <div className="rounded-card border border-border bg-surface/90 p-6 shadow-2xl backdrop-blur">
