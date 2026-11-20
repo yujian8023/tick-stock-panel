@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -693,6 +694,12 @@ async def capability_denied_handler(request: Request, exc: CapabilityDenied) -> 
 
 # 生产期静态文件(前端 dist)
 _static = Path(settings.static_dir)
+# 这些后缀的文件缺失时直接 404, 不能回退 index.html(否则图片/字体被当成 HTML)
+_STATIC_FILE_SUFFIXES = {
+    ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico", ".avif",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot",
+    ".txt", ".xml", ".map", ".css", ".js",
+}
 if _static.exists():
     if (_static / "assets").exists():
         # assets 文件名带内容 hash, 可安全长期缓存 (immutable),
@@ -708,12 +715,31 @@ if _static.exists():
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def spa_fallback(full_path: str):  # noqa: ARG001
-        """所有未匹配路径回退到 index.html — React Router 接管。
+        """未匹配路径: 先命中 static 目录里的真实文件, 否则回退 index.html — React Router 接管。
 
+        早前只挂了 /assets, 所以 /mascot/*.png、/favicon.svg 这类根级静态资源会被
+        无条件回退成 index.html(200 text/html), <img> 解码失败就变成破图。
         index.html 禁止缓存 (Cache-Control: no-store), 确保浏览器每次拿到
         最新版本引用的 JS/CSS 文件名 (assets 带 hash, 可长缓存)。
         """
         index = _static / "index.html"
+        static_root = _static.resolve()
+        hit: Path | None = None
+        if full_path and ".." not in full_path:
+            candidate = (_static / full_path).resolve()
+            # 防目录穿越: 解析后仍须落在 static 根内(含其直接子文件)
+            if static_root in candidate.parents and candidate.is_file():
+                hit = candidate
+        if hit is not None:
+            media_type = mimetypes.guess_type(hit.name)[0]
+            return FileResponse(
+                hit,
+                media_type=media_type,
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+        # 形如静态资源却不存在: 直接 404, 不要再用 HTML 冒充图片/字体
+        if Path(full_path).suffix.lower() in _STATIC_FILE_SUFFIXES:
+            return JSONResponse({"detail": "static asset not found"}, status_code=404)
         if index.exists():
             return FileResponse(
                 index,
