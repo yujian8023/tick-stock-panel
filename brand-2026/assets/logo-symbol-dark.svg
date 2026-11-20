@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="知微 TICKWISE">
+<defs><linearGradient id="zhihui" x1="8" y1="8" x2="56" y2="54" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#C4B5FD"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient></defs><path d="M16 50 H26 V38 H36 V26 H46 V14 H56" fill="none" stroke="url(#zhihui)" stroke-width="5" stroke-linejoin="miter" stroke-linecap="butt"/><rect x="8" y="46" width="8" height="8" fill="#D8B25A"/>
+</svg>

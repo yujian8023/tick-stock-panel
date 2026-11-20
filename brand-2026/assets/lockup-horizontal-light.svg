@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 176 64" width="352" height="128" role="img" aria-label="知微 TICKWISE">
+<defs><linearGradient id="zhihui" x1="8" y1="8" x2="56" y2="54" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#A78BFA"/><stop offset="1" stop-color="#7C3AED"/></linearGradient></defs><g transform="translate(0,4) scale(0.875)"><path d="M16 50 H26 V38 H36 V26 H46 V14 H56" fill="none" stroke="url(#zhihui)" stroke-width="5" stroke-linejoin="miter" stroke-linecap="butt"/><rect x="8" y="46" width="8" height="8" fill="#D8B25A"/></g><text x="74" y="38" font-family="'Songti SC','STSong','Noto Serif SC',serif" font-size="38" font-weight="700" letter-spacing="2" fill="#16171B">知微</text><text x="76" y="56" font-family="'JetBrains Mono','IBM Plex Mono',monospace" font-size="8" letter-spacing="3.2" fill="#7C3AED">TICKWISE</text>
+</svg>
