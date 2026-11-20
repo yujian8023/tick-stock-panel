@@ -3,7 +3,8 @@
 A股量化工作台（原 TSP / Tick Stock Panel）的品牌升级方案。命名、标志、宗旨均在本目录内完成，**不覆盖**仓库原有的 `brand/` 资产。
 
 > 第 1 版（知微 / 紫色阶梯）已作废，`品牌手册.html` 保留作过程存档。
-> 现行方案：**蜡烛仔 AI**，标志见 [`lazhu/标志提案.html`](./lazhu/标志提案.html)。
+> 现行方案：**蜡烛仔 AI**，标志见 [`lazhu2/拟人版.html`](./lazhu2/拟人版.html)（拟人版，有表情和手脚）。
+> `lazhu/` 里是上一轮的红白极简版（带绿点/气泡），已被否决，留作对比。
 
 - 标志提案（四版蜡烛仔 + 字标 + 应用）：[`lazhu/标志提案.html`](./lazhu/标志提案.html)
 - 品牌手册（第 1 版，仅存档）：[`品牌手册.html`](./品牌手册.html)
@@ -21,11 +22,13 @@ A股量化工作台（原 TSP / Tick Stock Panel）的品牌升级方案。命�
 
 ```
 brand-2026/
-├── lazhu/                     # 现行标志（蜡烛仔 AI）
-│   ├── 标志提案.html              # 四版标志 + 字标 + 应用场景
-│   ├── lazhu-{a,b,c,d}.svg        # 素仔 / 点灯仔 / 答话仔 / 一家仔
-│   ├── png/                       # 每个 512/128/32/16
-│   └── build_lazhu.py build_page.py
+├── lazhu2/                    # 现行标志（蜡烛仔 · 拟人版）
+│   ├── 拟人版.html                # 三个动作 + 四张脸 + 尺寸 + 应用
+│   ├── zai-stand/wave/step.svg    # 站桩仔 / 招手仔 / 跨步仔
+│   ├── zai-worry/wow/wink.svg     # 愁 / 惊 / 眨眼
+│   ├── zai-stand-16exact.svg      # 16px 缩减版（只留脸）
+│   └── png/ · build_zai.py build_page2.py
+├── lazhu/                     # 上一版（红白极简，带绿点/气泡），已否决
 ├── options/                   # 选型过程（红绿四方向 + 七个候选名）
 ├── 品牌手册.html               # 第 1 版存档，顶部已标注作废
 ├── 文案与宗旨.md               # 现行文案（蜡烛仔 AI）

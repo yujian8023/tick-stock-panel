@@ -1,0 +1,264 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>蜡烛仔 · 拟人版</title>
+<style>
+  :root { --red:#D8392E; --ink:#16171B; --paper:#FAF9F6; --line:#E4E1DA; --sub:#6B6862; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink);
+    font-family:-apple-system,"PingFang SC",sans-serif; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:1180px; margin:0 auto; padding:0 48px 110px; }
+
+  header { padding:78px 0 44px; }
+  .kicker { font-size:11.5px; letter-spacing:.22em; color:var(--sub); }
+  h1 { font-family:"Songti SC",serif; font-weight:700; font-size:62px; line-height:1.15;
+        margin:16px 0 0; letter-spacing:.02em; }
+  h1 em { font-style:normal; color:var(--red); }
+  .lede { max-width:640px; margin-top:20px; font-size:16px; line-height:1.85; color:#45433F; }
+  .rules { display:flex; gap:26px; margin-top:30px; flex-wrap:wrap; }
+  .rules div { flex:1 1 260px; }
+  .rules b { display:block; font-size:11px; letter-spacing:.1em; color:var(--sub); margin-bottom:7px; }
+  .rules p { margin:0; font-size:13.5px; line-height:1.8; color:#45433F; }
+
+  .hero { display:grid; grid-template-columns:1.1fr 1fr; gap:16px; margin-top:40px; }
+  .hero .box { border-radius:16px; display:flex; align-items:center; justify-content:center;
+               aspect-ratio:1.25; }
+  .hero .w { background:#fff; border:1px solid var(--line); }
+  .hero .b { background:#0A0A0B; }
+
+  .sec { margin-top:80px; border-top:1px solid var(--line); padding-top:48px; }
+  h2 { font-family:"Songti SC",serif; font-size:30px; margin:0 0 6px; }
+  .sub2 { font-size:13px; color:#6B6862; line-height:1.8; margin:0 0 28px; }
+
+  .poses { display:grid; grid-template-columns:repeat(3,1fr); gap:22px; }
+  .p { background:#fff; border:1px solid var(--line); border-radius:16px; padding:18px; }
+  .pstage { display:flex; justify-content:center; align-items:center; height:200px; }
+  .p h3 { font-family:"Songti SC",serif; font-size:22px; margin:6px 0 0; font-weight:700; }
+  .p h3 em { font-style:normal; font-size:9.5px; letter-spacing:.2em; color:#A8A49B;
+             margin-left:8px; vertical-align:3px; }
+  .pl { font-size:13.5px; color:#33312D; margin:6px 0 14px; }
+  dl { margin:0; display:grid; grid-template-columns:46px 1fr; gap:8px 10px; }
+  dt { font-size:10.5px; letter-spacing:.04em; color:#9C978D; padding-top:2px; white-space:nowrap; }
+  dd { margin:0; font-size:12.5px; line-height:1.75; color:#45433F; }
+
+  .faces { display:grid; grid-template-columns:repeat(4,1fr); gap:18px; }
+  .f { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px;
+        display:flex; flex-direction:column; align-items:center; gap:4px; }
+  .f b { font-family:"Songti SC",serif; font-size:19px; }
+  .f span { font-size:11.5px; color:#7A766E; text-align:center; line-height:1.6; }
+
+  .sizes { display:flex; align-items:flex-end; gap:40px; background:#fff; border:1px solid var(--line);
+           border-radius:16px; padding:26px 30px; }
+  .sizes .s { display:flex; flex-direction:column; align-items:center; gap:12px; }
+  .sizes .s i { font-style:normal; font-size:10.5px; color:#9C978D; font-family:ui-monospace,monospace; }
+  .sizes .note { margin-left:auto; max-width:430px; font-size:12.5px; line-height:1.8; color:#6B6862; }
+
+  .lock { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .lk { display:flex; align-items:center; gap:10px; border-radius:12px; padding:12px 18px; }
+  .lk.light { background:#fff; border:1px solid var(--line); }
+  .lk.dark { background:#0A0A0B; }
+  .lk b { font-family:"Songti SC",serif; font-size:26px; letter-spacing:.1em; }
+  .lk.dark b { color:#F7F6F3; }
+  .lk .ai { font-style:normal; font-family:ui-monospace,"SF Mono",monospace; font-size:10px;
+            letter-spacing:.12em; color:#fff; background:var(--red); border-radius:4px;
+            padding:3px 5px; transform:translateY(-6px); }
+
+  .apps { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; }
+  .app { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px;
+          display:flex; flex-direction:column; gap:12px; }
+  .app b { font-size:11px; letter-spacing:.12em; color:#9C978D; font-weight:600; }
+  .avatar { width:96px; height:96px; border-radius:50%; background:#0A0A0B;
+             display:flex; align-items:center; justify-content:center; }
+  .fav { display:flex; gap:14px; align-items:flex-end; }
+  .fav > div { background:#0A0A0B; border-radius:6px; padding:8px; display:flex; }
+  .vid { height:132px; border-radius:10px; position:relative; overflow:hidden;
+          background:linear-gradient(135deg,#1b1c22,#3a3b45 55%,#6b3a33); }
+  .vid .cor { position:absolute; left:12px; top:12px; display:flex; align-items:center; gap:7px; }
+  .vid .cor b { font-family:"Songti SC",serif; font-size:13px; color:#fff; letter-spacing:.06em; }
+  .vid .tl { position:absolute; left:12px; bottom:12px; font-size:11px; color:#E7E3DA; }
+
+  .rec { margin-top:76px; background:#0A0A0B; color:#F7F6F3; border-radius:18px;
+          padding:46px 50px; display:grid; grid-template-columns:1.3fr 1fr; gap:40px;
+          align-items:center; }
+  .rec h2 { color:#fff; font-size:26px; }
+  .rec .big { font-family:"Songti SC",serif; font-size:22px; color:#fff; line-height:1.55; margin:0 0 14px; }
+  .rec p { font-size:13.5px; line-height:1.9; color:#B9B5AC; }
+  .rec .m { display:flex; justify-content:center; }
+  footer { margin-top:64px; border-top:1px solid var(--line); padding-top:20px;
+            display:flex; justify-content:space-between; font-size:11px; color:#9C978D; }
+</style></head>
+<body><div class="wrap">
+
+<header>
+  <div class="kicker">蜡烛仔 AI · 拟人版 · 2026.11</div>
+  <h1>一个有<em>手脚</em>的小人</h1>
+  <div class="lede">
+    不再是符号，是一个角色。它是一根带影线的蜡烛，也是一个会站、会招手、会皱眉的小家伙。
+    AI 不在别处，就在它的表情里——它在看，它在算，它也会犯错。
+  </div>
+  <div class="rules">
+    <div><b>只用一种红</b><p>整只仔只有一个红 #D8392E，加白。没有绿：绿留给界面里的“跌”，不进标志。</p></div>
+    <div><b>手和脚必须看得见</b><p>四肢用 4.6 宽的圆头线，末端有手掌和脚掌，缩到 32px 仍能看出人形。</p></div>
+    <div><b>呆毛就是影线</b><p>头顶那根线是 K 线的上影线。下影线交给两条腿，所以它站着不会倒。</p></div>
+  </div>
+  <div class="hero">
+    <div class="box w"><svg viewBox="0 0 64 64" width="250" height="250" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#D8392E"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg></div>
+    <div class="box b"><svg viewBox="0 0 64 64" width="250" height="250" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#F0524A" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#F0524A"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#F0524A" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#F0524A"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#F0524A" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#F0524A"/><line x1="28" y1="48" x2="27" y2="54" stroke="#F0524A" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#F0524A" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#F0524A" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#F0524A" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg></div>
+  </div>
+</header>
+
+<section class="sec">
+  <h2>三个动作</h2>
+  <p class="sub2">同一个身体，换姿势就有不同的语气。标志只需要一个姿势，其余给界面用。</p>
+  <div class="poses">
+<div class="p">
+  <div class="pstage"><svg viewBox="0 0 64 64" width="170" height="170" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#D8392E"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg></div>
+  <h3>站桩仔<em>STAND</em></h3>
+  <p class="pl">正面站着，两手微张。</p>
+  <dl><dt>用在</dt><dd>主标、导航栏、App 图标、任何正式场合</dd><dt>为什么</dt><dd>最稳的姿势，缩到 32px 依然是个小人。</dd></dl>
+</div>
+<div class="p">
+  <div class="pstage"><svg viewBox="0 0 64 64" width="170" height="170" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="招手仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="41" y1="28" x2="50" y2="16.5" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="50" cy="16.5" r="3.4" fill="#D8392E"/><line x1="23" y1="30" x2="15" y2="38" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="15" cy="38" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg></div>
+  <h3>招手仔<em>WAVE</em></h3>
+  <p class="pl">一只手举起来打招呼。</p>
+  <dl><dt>用在</dt><dd>引导页、登录、空状态、视频片头</dd><dt>为什么</dt><dd>有动作就有情绪，适合“第一次见你”的场景。</dd></dl>
+</div>
+<div class="p">
+  <div class="pstage"><svg viewBox="0 0 64 64" width="170" height="170" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="跨步仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="23" y1="28" x2="13.5" y2="31" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="13.5" cy="31" r="3.2" fill="#D8392E"/><line x1="41" y1="30" x2="50.5" y2="27" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="50.5" cy="27" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="22" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="20.6" cy="55.9" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(-20 20.6 55.9)"/><line x1="36" y1="48" x2="43" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="44.4" cy="55.9" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(20 44.4 55.9)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg></div>
+  <h3>跨步仔<em>STEP</em></h3>
+  <p class="pl">迈开腿，一手前一手后。</p>
+  <dl><dt>用在</dt><dd>开始 / 进入 / 加载完成、活动页</dd><dt>为什么</dt><dd>表示“动起来了”，不适合静止的角落。</dd></dl>
+</div></div>
+</section>
+
+<section class="sec">
+  <h2>四张脸</h2>
+  <p class="sub2">表情是最便宜的情绪接口：同一个仔，换个脸，就能替系统说话。</p>
+  <div class="faces">
+<div class="f">
+  <div><svg viewBox="0 0 64 64" width="108" height="108" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#D8392E"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg></div>
+  <b>笑</b><span>默认表情，几乎所有界面都用它</span>
+</div>
+<div class="f">
+  <div><svg viewBox="0 0 64 64" width="108" height="108" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="皱眉仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#D8392E"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26.6" r="2.3" fill="#FFF"/><circle cx="37" cy="26.6" r="2.3" fill="#FFF"/><circle cx="27" cy="27" r="1.1" fill="#9E271F"/><circle cx="37" cy="27" r="1.1" fill="#9E271F"/><path d="M24.2 22.4 L29.2 23.6" stroke="#FFF" stroke-width="1.7" stroke-linecap="round"/><path d="M39.8 22.4 L34.8 23.6" stroke="#FFF" stroke-width="1.7" stroke-linecap="round"/><path d="M28.6 34.6 Q32 33 35.4 34.6" fill="none" stroke="#FFF" stroke-width="2.1"/>
+</svg></div>
+  <b>愁</b><span>数据缺失、接口报错、空结果</span>
+</div>
+<div class="f">
+  <div><svg viewBox="0 0 64 64" width="108" height="108" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="惊讶仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="41" y1="28" x2="50" y2="16.5" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="50" cy="16.5" r="3.4" fill="#D8392E"/><line x1="23" y1="30" x2="15" y2="38" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="15" cy="38" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="25.4" r="3" fill="#FFF"/><circle cx="37" cy="25.4" r="3" fill="#FFF"/><circle cx="27" cy="25.8" r="1.2" fill="#9E271F"/><circle cx="37" cy="25.8" r="1.2" fill="#9E271F"/><ellipse cx="32" cy="34.4" rx="2.2" ry="2.6" fill="#FFF"/>
+</svg></div>
+  <b>惊</b><span>异常波动、涨停打开这类提醒</span>
+</div>
+<div class="f">
+  <div><svg viewBox="0 0 64 64" width="108" height="108" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="眨眼仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="23" y1="28" x2="13.5" y2="31" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="13.5" cy="31" r="3.2" fill="#D8392E"/><line x1="41" y1="30" x2="50.5" y2="27" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="50.5" cy="27" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><path d="M24.6 26 Q27 23.2 29.4 26" fill="none" stroke="#FFF" stroke-width="2.2" stroke-linecap="round"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M28.2 33.6 Q32.4 37.2 36.6 32.6" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg></div>
+  <b>眨眼</b><span>彩蛋、完成、加载成功</span>
+</div></div>
+</section>
+
+<section class="sec">
+  <h2>尺寸</h2>
+  <p class="sub2">64 和 32 直接用小人；16px 是另一张图，只留脸。</p>
+  <div class="sizes">
+    <div class="s"><svg viewBox="0 0 64 64" width="96" height="96" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#D8392E"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg><i>96</i></div>
+    <div class="s"><svg viewBox="0 0 64 64" width="64" height="64" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#D8392E"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg><i>64</i></div>
+    <div class="s"><svg viewBox="0 0 64 64" width="32" height="32" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#D8392E"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg><i>32</i></div>
+    <div class="s"><svg viewBox="0 0 16 16" width="16" height="16" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" role="img" aria-label="蜡烛仔 16px">
+<rect x="3" y="2" width="10" height="12" rx="3.5" fill="#D8392E"/><circle cx="6.2" cy="7" r="1.7" fill="#FFF"/><circle cx="9.8" cy="7" r="1.7" fill="#FFF"/><path d="M6.8 9.6 Q8 10.8 9.2 9.6" fill="none" stroke="#FFF" stroke-width="1"/>
+</svg><i>16 实尺</i></div>
+    <div class="note">
+      16px 的手脚会糊成一团，所以单独做了一版“只剩一张脸”：红方块加两只眼睛和一个笑。
+      这是有意的减法，不是偷懒——标签页里认得出是它，就够了。
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <h2>字标</h2>
+  <p class="sub2">名字用宋体，AI 用一枚小方标，字号换了标也不会散。</p>
+  <div class="lock">
+    <div class="lk light"><svg viewBox="0 0 64 64" width="40" height="40" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#D8392E"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg><b>蜡烛仔</b><em class="ai">AI</em></div>
+    <div class="lk dark"><svg viewBox="0 0 64 64" width="40" height="40" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#F0524A" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#F0524A"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#F0524A" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#F0524A"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#F0524A" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#F0524A"/><line x1="28" y1="48" x2="27" y2="54" stroke="#F0524A" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#F0524A" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#F0524A" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#F0524A" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg><b>蜡烛仔</b><em class="ai">AI</em></div>
+    <div class="lk light"><svg viewBox="0 0 64 64" width="40" height="40" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="招手仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#D8392E" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#D8392E"/><line x1="41" y1="28" x2="50" y2="16.5" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="50" cy="16.5" r="3.4" fill="#D8392E"/><line x1="23" y1="30" x2="15" y2="38" stroke="#D8392E" stroke-width="4.6" stroke-linecap="round"/><circle cx="15" cy="38" r="3.2" fill="#D8392E"/><line x1="28" y1="48" x2="27" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#D8392E" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#D8392E" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg><b>蜡烛仔</b><em class="ai">AI</em></div>
+  </div>
+</section>
+
+<section class="sec">
+  <h2>放上去是什么样</h2>
+  <p class="sub2">头像、标签页、视频角标——三个最常被看见的位置。</p>
+  <div class="apps">
+    <div class="app"><b>社交头像 / 圆形裁切</b>
+      <div class="avatar"><svg viewBox="0 0 64 64" width="64" height="64" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#F0524A" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#F0524A"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#F0524A" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#F0524A"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#F0524A" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#F0524A"/><line x1="28" y1="48" x2="27" y2="54" stroke="#F0524A" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#F0524A" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#F0524A" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#F0524A" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg></div>
+    </div>
+    <div class="app"><b>favicon / 标签页</b>
+      <div class="fav">
+        <div><svg viewBox="0 0 16 16" width="32" height="32" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" role="img" aria-label="蜡烛仔 16px">
+<rect x="3" y="2" width="10" height="12" rx="3.5" fill="#F0524A"/><circle cx="6.2" cy="7" r="1.7" fill="#FFF"/><circle cx="9.8" cy="7" r="1.7" fill="#FFF"/><path d="M6.8 9.6 Q8 10.8 9.2 9.6" fill="none" stroke="#FFF" stroke-width="1"/>
+</svg></div>
+        <div><svg viewBox="0 0 16 16" width="16" height="16" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" role="img" aria-label="蜡烛仔 16px">
+<rect x="3" y="2" width="10" height="12" rx="3.5" fill="#F0524A"/><circle cx="6.2" cy="7" r="1.7" fill="#FFF"/><circle cx="9.8" cy="7" r="1.7" fill="#FFF"/><path d="M6.8 9.6 Q8 10.8 9.2 9.6" fill="none" stroke="#FFF" stroke-width="1"/>
+</svg></div>
+        <div style="background:#fff;border:1px solid var(--line)"><svg viewBox="0 0 16 16" width="16" height="16" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" role="img" aria-label="蜡烛仔 16px">
+<rect x="3" y="2" width="10" height="12" rx="3.5" fill="#D8392E"/><circle cx="6.2" cy="7" r="1.7" fill="#FFF"/><circle cx="9.8" cy="7" r="1.7" fill="#FFF"/><path d="M6.8 9.6 Q8 10.8 9.2 9.6" fill="none" stroke="#FFF" stroke-width="1"/>
+</svg></div>
+      </div>
+    </div>
+    <div class="app"><b>视频角标</b>
+      <div class="vid">
+        <div class="cor"><svg viewBox="0 0 64 64" width="22" height="22" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="站桩仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#F0524A" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#F0524A"/><line x1="23" y1="29" x2="14.5" y2="36" stroke="#F0524A" stroke-width="4.6" stroke-linecap="round"/><circle cx="14.5" cy="36" r="3.2" fill="#F0524A"/><line x1="41" y1="29" x2="49.5" y2="36" stroke="#F0524A" stroke-width="4.6" stroke-linecap="round"/><circle cx="49.5" cy="36" r="3.2" fill="#F0524A"/><line x1="28" y1="48" x2="27" y2="54" stroke="#F0524A" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#F0524A" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#F0524A" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#F0524A" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg><b>蜡烛仔</b></div>
+        <div class="tl">今天两市成交 1.7 万亿，红绿各半</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="rec">
+  <div>
+    <h2>建议</h2>
+    <p class="big">主标用站桩仔，界面里用招手仔和跨步仔，表情按场景换。</p>
+    <p>
+      站桩仔正面、对称、没有动作，所以在任何尺寸、任何背景下都成立，它就是身份的锚点。
+      招手仔负责“第一次见面”：登录、引导、空状态。跨步仔负责“动起来了”：开始计算、跑完回测。
+      四张脸不单独当标志，但可以让整个站点的语气统一——报错时是愁，异动时是惊，跑完时是眨眼。
+    </p>
+  </div>
+  <div class="m"><svg viewBox="0 0 64 64" width="190" height="190" style="display:block"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="招手仔">
+<line x1="32" y1="7.5" x2="32" y2="14" stroke="#F0524A" stroke-width="2.4"/><rect x="22" y="14" width="20" height="36" rx="6.5" fill="#F0524A"/><line x1="41" y1="28" x2="50" y2="16.5" stroke="#F0524A" stroke-width="4.6" stroke-linecap="round"/><circle cx="50" cy="16.5" r="3.4" fill="#F0524A"/><line x1="23" y1="30" x2="15" y2="38" stroke="#F0524A" stroke-width="4.6" stroke-linecap="round"/><circle cx="15" cy="38" r="3.2" fill="#F0524A"/><line x1="28" y1="48" x2="27" y2="54" stroke="#F0524A" stroke-width="5" stroke-linecap="round"/><ellipse cx="26.6" cy="56.2" rx="3.8" ry="2.3" fill="#F0524A" transform="rotate(0 26.6 56.2)"/><line x1="36" y1="48" x2="37" y2="54" stroke="#F0524A" stroke-width="5" stroke-linecap="round"/><ellipse cx="37.4" cy="56.2" rx="3.8" ry="2.3" fill="#F0524A" transform="rotate(0 37.4 56.2)"/><circle cx="27" cy="26" r="2.4" fill="#FFF"/><circle cx="37" cy="26" r="2.4" fill="#FFF"/><circle cx="27" cy="26.4" r="1.15" fill="#9E271F"/><circle cx="37" cy="26.4" r="1.15" fill="#9E271F"/><path d="M27.6 33.4 Q32 37.4 36.4 33.4" fill="none" stroke="#FFF" stroke-width="2.3"/>
+</svg></div>
+</section>
+
+<footer>
+  <div>蜡烛仔 AI · 拟人版 · 2026-11-20</div>
+  <div>红 #D8392E ／ 白 ／ 墨 #16171B</div>
+</footer>
+
+</div></body></html>
