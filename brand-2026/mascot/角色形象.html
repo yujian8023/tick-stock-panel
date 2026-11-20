@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>蜡烛仔 AI · 角色形象表</title>
+<style>
+  :root{
+    --red:#D8392E;
+    --ink:#141414;
+    --ink-2:#5A5A5A;
+    --ink-3:#8E8E8E;
+    --line:#E7E4E0;
+    --card:#FFFFFF;
+    --bg:#F7F6F4;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:"PingFang SC","Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:56px 44px 96px;}
+  .song{font-family:"Songti SC",STSong,"PingFang SC",serif;font-weight:700;}
+
+  /* ---------- head ---------- */
+  .head{border-bottom:1px solid var(--line);padding-bottom:34px;}
+  .kicker{font-size:12px;letter-spacing:.18em;color:var(--red);text-transform:uppercase;}
+  h1{margin:14px 0 0;font-size:46px;line-height:1.12;letter-spacing:-.01em;}
+  h1 em{font-style:normal;color:var(--red);}
+  .lede{margin:16px 0 0;max-width:640px;font-size:15px;line-height:1.9;color:var(--ink-2);}
+  .lede b{color:var(--ink);font-weight:600;}
+
+  /* ---------- section ---------- */
+  .sec{margin-top:72px;}
+  .sec-h{display:flex;align-items:baseline;gap:14px;margin-bottom:6px;}
+  .num{font-size:12px;letter-spacing:.14em;color:var(--ink-3);}
+  h2{margin:0;font-size:24px;letter-spacing:-.01em;}
+  .sec-sub{margin:8px 0 26px;font-size:13.5px;line-height:1.8;color:var(--ink-3);max-width:720px;}
+
+  /* ---------- compare ---------- */
+  .cmp{display:grid;grid-template-columns:1fr 1fr;gap:20px;}
+  .cmp .shot{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;display:flex;flex-direction:column;}
+  .cmp .shot img{width:100%;border-radius:10px;display:block;}
+  .cmp .cap{margin-top:16px;font-size:12.5px;line-height:1.7;color:var(--ink-2);}
+  .cmp .cap strong{display:block;color:var(--ink);font-size:13px;margin-bottom:4px;}
+
+  .note{display:flex;gap:14px;margin-top:18px;padding:16px 18px;background:#FFF6F5;border:1px solid #F3D7D4;border-radius:14px;}
+  .note .bar{width:3px;background:var(--red);border-radius:2px;flex:none;}
+  .note p{margin:0;font-size:13px;line-height:1.8;color:#7A3E39;}
+
+  /* ---------- grid ---------- */
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 16px 18px;transition:border-color .15s;}
+  .item:hover{border-color:#CFC9C2;}
+  .item .pic{background:#fff;border-radius:12px;overflow:hidden;}
+  .item .pic img{width:100%;display:block;aspect-ratio:1/1;object-fit:contain;}
+  .item .name{margin:14px 0 0;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;}
+  .item .name span{font-size:11px;color:#B4AFA9;font-weight:400;letter-spacing:.06em;}
+  .item .use{margin:6px 0 0;font-size:12.5px;line-height:1.7;color:var(--ink-3);}
+
+  /* ---------- focus block ---------- */
+  .focus{display:grid;grid-template-columns:420px 1fr;gap:34px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:28px;}
+  .focus img{width:100%;border-radius:14px;}
+  .focus h3{margin:0 0 10px;font-size:20px;}
+  .focus p{margin:0;font-size:13.5px;line-height:1.9;color:var(--ink-2);}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;}
+  .chip{font-size:12px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);color:var(--ink-2);background:#FBFAF9;}
+
+  /* ---------- table ---------- */
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:13px;}
+  th,td{text-align:left;padding:12px 16px;border-bottom:1px solid #F1EEEA;vertical-align:top;}
+  th{font-size:11.5px;letter-spacing:.1em;color:var(--ink-3);font-weight:500;background:#FBFAF9;}
+  tr:last-child td{border-bottom:none;}
+  td b{font-weight:600;}
+
+  /* ---------- rules ---------- */
+  .rules{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;}
+  .rule{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;}
+  .rule h4{margin:0 0 8px;font-size:13.5px;}
+  .rule p{margin:0;font-size:12.5px;line-height:1.8;color:var(--ink-3);}
+  .rule .tag{display:inline-block;font-size:10.5px;letter-spacing:.08em;color:var(--red);margin-bottom:8px;}
+
+  /* ---------- next ---------- */
+  .next{background:#141414;color:#fff;border-radius:20px;padding:30px 32px;margin-top:72px;}
+  .next h2{font-size:20px;margin:0 0 14px;}
+  .next ul{margin:0;padding-left:18px;font-size:13px;line-height:2;color:#CFC9C2;}
+  .next li b{color:#fff;font-weight:600;}
+  .next .swatch{display:flex;gap:10px;margin-top:22px;}
+  .swatch div{width:56px;height:56px;border-radius:12px;position:relative;font-size:10px;color:#fff;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;}
+
+  footer{margin-top:40px;font-size:11.5px;color:#B4AFA9;letter-spacing:.04em;}
+
+  @media (max-width:900px){
+    .wrap{padding:36px 22px 64px;}
+    h1{font-size:32px;}
+    .cmp,.focus,.rules{grid-template-columns:1fr;}
+    .grid{grid-template-columns:repeat(2,1fr);}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="head">
+    <div class="kicker">Lazhuzai AI · Mascot Sheet v1</div>
+    <h1 class="song">蜡烛仔的<br>六张脸 <em>和</em> 六个动作</h1>
+    <p class="lede">
+      按你发来的参考图重做的 <b>3D 光面版</b>：圆角方块身体、卷曲呆毛、腮红、短手短腿，材质和打光都对齐参考图。
+      唯一改动是<b>手里那两件道具</b>——金币和上升箭头换成了放大镜，理由写在下面。
+    </p>
+  </header>
+
+  <section class="sec">
+    <div class="sec-h"><span class="num">01</span><h2 class="song">从参考图到定稿</h2></div>
+    <p class="sec-sub">左边是你给的参考图，右边是按它重画的正面站姿。同一套材质、同一张脸，只是姿势从「举着战利品」变成了「站在这里等你」。</p>
+    <div class="cmp">
+      <div class="shot">
+        <img src="raw/reference.png" alt="参考图">
+        <div class="cap"><strong>你的参考图</strong>金币 + 上升箭头。手里这两件东西在讲一件事：我押中了。</div>
+      </div>
+      <div class="shot">
+        <img src="png/hero.png" alt="定稿主形象">
+        <div class="cap"><strong>定稿 · 主形象</strong>双手空空、站直、笑着等。它不告诉你结果，它是那个陪你查资料的人。</div>
+      </div>
+    </div>
+    <div class="note">
+      <div class="bar"></div>
+      <p><b>为什么去掉金币和箭头：</b>我们这个站点的底线是「不猜涨跌、不荐股」。一个举着上升箭头、攥着金币的吉祥物，等于每天在首页替用户预测方向——和我们的立场是冲突的。放大镜不一样，它只承诺「我帮你看清楚」，不承诺「我帮你赚到」。</p>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="num">02</span><h2 class="song">六张脸</h2></div>
+    <p class="sec-sub">同一个站姿，只换脸。表情要能覆盖产品里真实会出现的状态，而不是摆着好看。</p>
+    <div class="grid">
+      <div class="item">
+        <div class="pic"><img src="png/face-1.png" alt="大笑"></div>
+        <p class="name">大笑 <span>01</span></p>
+        <p class="use">回测跑完、订阅成功、数据补齐。好消息时的默认脸。</p>
+      </div>
+      <div class="item">
+        <div class="pic"><img src="png/face-2.png" alt="发愁"></div>
+        <p class="name">发愁 <span>02</span></p>
+        <p class="use">接口报错、数据缺失、这只票查不到。坏消息要有人味。</p>
+      </div>
+      <div class="item">
+        <div class="pic"><img src="png/face-3.png" alt="惊讶"></div>
+        <p class="name">惊讶 <span>03</span></p>
+        <p class="use">空列表、第一次进来、异动提醒。代替一个冷冰冰的「暂无数据」。</p>
+      </div>
+      <div class="item">
+        <div class="pic"><img src="png/face-4.png" alt="眨眼"></div>
+        <p class="name">眨眼 <span>04</span></p>
+        <p class="use">小提示、新功能上线、彩蛋。轻量，不抢主流程。</p>
+      </div>
+      <div class="item">
+        <div class="pic"><img src="png/face-5.png" alt="生气"></div>
+        <p class="name">生气 <span>05</span></p>
+        <p class="use">风险提示、追高警告、别乱点。这张脸用于「拦你一下」。</p>
+      </div>
+      <div class="item">
+        <div class="pic"><img src="png/face-6.png" alt="犯困"></div>
+        <p class="name">犯困 <span>06</span></p>
+        <p class="use">收盘后、周末、没有新数据。可以有点丧，但别可怜。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="num">03</span><h2 class="song">六个动作</h2></div>
+    <p class="sec-sub">同一张笑脸，只换身体。动作要能对上一件事，不然就是装饰。</p>
+    <div class="grid">
+      <div class="item">
+        <div class="pic"><img src="png/pose-1.png" alt="举手"></div>
+        <p class="name">举手欢呼 <span>01</span></p>
+        <p class="use">里程碑、上线公告、年度回顾。一年用一两次，克制点。</p>
+      </div>
+      <div class="item">
+        <div class="pic"><img src="png/pose-2.png" alt="招手"></div>
+        <p class="name">招手 <span>02</span></p>
+        <p class="use">首屏打招呼、新手引导、邮件署名。开场默认用这个。</p>
+      </div>
+      <div class="item">
+        <div class="pic"><img src="png/pose-3.png" alt="迈步"></div>
+        <p class="name">迈步 <span>03</span></p>
+        <p class="use">回测进行中、批量扫描、导入数据。动起来才不显得卡住。</p>
+      </div>
+      <div class="item">
+        <div class="pic"><img src="png/pose-4.png" alt="叉腰"></div>
+        <p class="name">叉腰 <span>04</span></p>
+        <p class="use">免责声明、不荐股说明、权限不足。站得住、不让步的姿势。</p>
+      </div>
+      <div class="item">
+        <div class="pic"><img src="png/pose-5.png" alt="思考"></div>
+        <p class="name">思考 <span>05</span></p>
+        <p class="use">手放在嘴边、眼睛斜着看。指标解释、名词科普、AI 回答前的等待。</p>
+      </div>
+      <div class="item">
+        <div class="pic"><img src="png/pose-6.png" alt="放大镜"></div>
+        <p class="name">拿放大镜 <span>06</span></p>
+        <p class="use">查财报、扒公告、个股详情。这是我们最该有的一张脸。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="num">04</span><h2 class="song">工作脸：专注</h2></div>
+    <p class="sec-sub">上面六张是「情绪」，这一张是「状态」。产品里 80% 的时间，它应该长这样。</p>
+    <div class="focus">
+      <img src="png/face-7.png" alt="专注">
+      <div>
+        <h3 class="song">正在算的时候，它不该在笑</h3>
+        <p>加载、计算、回测、拉数据——这些时刻用户是紧张的，吉祥物如果还在咧嘴笑，会显得轻浮。眼睛微眯、嘴唇抿成一线、眉毛轻压，这才像一个真的在盯着数字的人。这张脸建议做成动图：缓慢眨眼，一秒一次，比转圈 loader 好看得多。</p>
+        <div class="chips">
+          <span class="chip">回测进行中</span>
+          <span class="chip">AI 分析中</span>
+          <span class="chip">数据同步中</span>
+          <span class="chip">登录校验</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="num">05</span><h2 class="song">配对表</h2></div>
+    <p class="sec-sub">做前端的时候直接照这张表取图，不用每次重新判断。</p>
+    <table>
+      <tbody>
+        <tr><th>产品位置</th><th>用哪张</th><th>为什么</th></tr>
+        <tr><td><b>首页首屏</b></td><td>招手 · 02</td><td>第一次见面，先打招呼，不讲产品。</td></tr>
+        <tr><td><b>空状态 / 无搜索结果</b></td><td>惊讶 · 03</td><td>把「没找到」演成一个反应，而不是一句冷提示。</td></tr>
+        <tr><td><b>报错 / 数据缺失</b></td><td>发愁 · 02</td><td>让用户知道这是它的问题，不是用户的问题。</td></tr>
+        <tr><td><b>回测运行中</b></td><td>专注 · 07 + 迈步 · 03</td><td>状态脸配行动作，最像一个在干活的角色。</td></tr>
+        <tr><td><b>回测完成</b></td><td>大笑 · 01</td><td>只在这一刻笑，笑得才有分量。</td></tr>
+        <tr><td><b>风险提示 / 追高</b></td><td>生气 · 05</td><td>唯一允许「凶」的地方，用一次就够。</td></tr>
+        <tr><td><b>免责声明 / 不荐股</b></td><td>叉腰 · 04</td><td>立场要站得住，不要用笑脸讲原则。</td></tr>
+        <tr><td><b>股价、K 线、榜单</b></td><td><b>不出场</b></td><td>这里只放数据。角色出现在价格旁边，会被读成「它在推荐」。</td></tr>
+        <tr><td><b>收盘后 / 周末</b></td><td>犯困 · 06</td><td>跟着市场的节奏休息，比 24 小时亢奋更可信。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><span class="num">06</span><h2 class="song">几条不能破的规矩</h2></div>
+    <div class="rules">
+      <div class="rule">
+        <span class="tag">尺寸</span>
+        <h4>3D 图只用在 ≥96px 的地方</h4>
+        <p>光面渲染缩到 32px 以下会糊成一团红块，眼睛和腮红全丢。favicon、列表小图标继续用现有的简化矢量版，两套并存不冲突。</p>
+      </div>
+      <div class="rule">
+        <span class="tag">道具</span>
+        <h4>可以拿放大镜，不能拿钱</h4>
+        <p>金币、钞票、上升箭头、红绿涨停板——任何暗示「会赚」的东西都不许出现在它手上。这条比好看重要。</p>
+      </div>
+      <div class="rule">
+        <span class="tag">密度</span>
+        <h4>一屏最多一个它</p>
+        <p>每个卡片都配一只，页面立刻变成表情包墙。它应该像编辑部的插图：出现一次，说明一件事。</p>
+      </div>
+      <div class="rule">
+        <span class="tag">底色</span>
+        <h4>配白卡片，不要硬抠图</h4>
+        <p>现在这组是白底带柔和投影。放在纯白或浅灰卡片里最自然；深色页面另做一版暗底图，不要用抠图硬贴，边缘会脏。</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="next">
+    <h2 class="song">颜色只留一个红</h2>
+    <ul>
+      <li>品牌红 <b>#D8392E</b>，就是它身上这层漆。深色底提亮到 <b>#F0524A</b>。</li>
+      <li>腮红粉 <b>#F2A8A0</b> 只属于脸，不进 UI。</li>
+      <li>红涨绿跌（<b>#F04438</b> / <b>#12B76A</b>）只给价格和 K 线，不参与品牌。</li>
+      <li>字标仍然是宋体「蜡烛仔」+ 红底白字 AI 小方标，和这只有体积感的仔放在一起不打架。</li>
+    </ul>
+    <div class="swatch">
+      <div style="background:#D8392E">#D8392E</div>
+      <div style="background:#F0524A">#F0524A</div>
+      <div style="background:#F2A8A0;color:#8a4a45">#F2A8A0</div>
+      <div style="background:#141414">#141414</div>
+    </div>
+  </div>
+
+  <footer>蜡烛仔 AI · 角色形象表 v1 · 素材位于 mascot/png/ · 参考图原图见 mascot/raw/reference.png</footer>
+
+</div>
+</body>
+</html>
