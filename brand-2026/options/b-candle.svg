@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="蜡烛仔">
+<line x1="16.5" y1="23" x2="16.5" y2="30" stroke="#0F8A5F" stroke-width="2.4"/><line x1="16.5" y1="49" x2="16.5" y2="56" stroke="#0F8A5F" stroke-width="2.4"/><rect x="9" y="30" width="15" height="19" rx="3.5" fill="#0F8A5F"/><line x1="40" y1="7" x2="40" y2="16" stroke="#D8392E" stroke-width="3"/><line x1="40" y1="49" x2="40" y2="57" stroke="#D8392E" stroke-width="3"/><rect x="30" y="16" width="20" height="33" rx="4.5" fill="#D8392E"/><circle cx="36.5" cy="28" r="2.1" fill="#FFFFFF"/><circle cx="43.5" cy="28" r="2.1" fill="#FFFFFF"/><path d="M35.5 35 Q40 39.5 44.5 35" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>
+</svg>
