@@ -18,10 +18,18 @@ const NO_REMIND_KEY = 'tsp_adj_factor_no_remind'
  * 否则弹二次确认; dialog 需渲染在调用方页面根部。
  */
 export function useAdjFactorSyncGate() {
+  // 能力矩阵接口仅管理员可用; 普通用户跳过请求 (拿不到矩阵时按 fail-open 直接放行)
+  const { data: me } = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
   const matrix = useQuery({
     queryKey: QK.capabilityMatrix,
     queryFn: api.capabilityMatrix,
     staleTime: 60_000,
+    enabled: me?.role === 'admin',
   })
   const [pending, setPending] = useState<{ run: () => void } | null>(null)
   const [noRemind, setNoRemind] = useState(() => {

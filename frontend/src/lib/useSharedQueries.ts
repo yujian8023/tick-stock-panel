@@ -24,12 +24,14 @@ export function useCapabilities() {
  * 判定 (usable), 路由到可用插件时同样可用。路由偏好 / 档位探测 / 插件装卸
  * 变化时由设置页失效, 各页共享同一缓存自动刷新。
  */
-export function useCapabilityMatrix() {
+export function useCapabilityMatrix(enabled = true) {
   return useQuery({
     queryKey: QK.capabilityMatrix,
     queryFn: api.capabilityMatrix,
     // 矩阵仅在路由偏好/插件装卸时变化 (设置页会失效): 5 分钟新鲜度减少切页重拉
     staleTime: 5 * 60_000,
+    // 接口仅对管理员开放: 普通用户不发起请求 (否则 403 会触发全局错误提示)
+    enabled,
   })
 }
 

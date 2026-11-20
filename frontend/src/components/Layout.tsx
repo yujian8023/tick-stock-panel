@@ -461,7 +461,6 @@ type NavState = 'expanded' | 'rail' | 'hidden'
 export function Layout() {
   // ===== 共享 hooks (替代内联 useQuery) =====
   const { data: settingsState } = useSettings()
-  const { data: matrix } = useCapabilityMatrix()
   const { data: versionData } = useVersion()
   // 更新检查 (单例 store): 启动静默查一次 GitHub Releases, 供左下角版本号徽标
   const update = useUpdateCheck()
@@ -525,6 +524,9 @@ export function Layout() {
     retry: false,
     staleTime: 60_000,
   })
+  // 能力路由矩阵 — 接口侧已收口为管理员专属, 非管理员不发起请求 (否则 403 会弹全局错误)
+  const isAdmin = me?.role === 'admin'
+  const { data: matrix } = useCapabilityMatrix(isAdmin)
   // 桌面 hidden 态的左缘悬浮按钮: hover 1s 以 overlay 预览 (不挤压主区), 点击固定展开 (push)
   const [overlayPreview, setOverlayPreview] = useState(false)
   const overlayTimer = useRef<number | undefined>(undefined)

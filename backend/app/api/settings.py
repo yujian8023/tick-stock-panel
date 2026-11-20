@@ -621,9 +621,10 @@ def list_data_sources() -> dict:
 
 
 @router.get("/capability-matrix")
-def get_capability_matrix() -> dict:
+def get_capability_matrix(_: dict = Depends(require_admin)) -> dict:
     """能力 x 源路由矩阵: 能力注册表 + 各源能力声明 + 当前路由偏好, 设置页一次拉全。
 
+    仅管理员可读: 矩阵暴露各数据源与能力路由细节, 普通用户在侧栏也不展示该入口。
     偏好值经 preferences getters 注入 (自带合法源校验, 非法值回退默认),
     TickFlow 当前档位由 tickflow policy 注入 (候选按档位过滤),
     组装逻辑在 data_providers.capabilities, 本层保持薄。
