@@ -356,7 +356,10 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
   return (
     <div className="fixed inset-0 z-50 !mt-0 flex">
       <div className="flex-1 bg-black/45 backdrop-blur-[1px]" onClick={onClose} />
-      <div className="flex h-full w-full max-w-3xl flex-col overflow-y-auto border-l border-border bg-base shadow-2xl">
+      <div
+        className="flex h-full shrink-0 flex-col overflow-y-auto border-l border-border bg-base shadow-2xl"
+        style={{ width: 'min(1440px, 100%)' }}
+      >
         <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-base/95 px-4 py-3 backdrop-blur">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
