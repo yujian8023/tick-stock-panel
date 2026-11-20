@@ -20,22 +20,33 @@
 ```
 mascot/
 ├── 角色形象.html          # 形象表（本目录主交付）
+├── normalize_assets.py    # 统一画幅：抹平白底 → 去白边 → 按角色高度归一
 ├── raw/                   # 原图（未裁剪，1536×1536）
 │   ├── reference.png          # 用户参考图
 │   ├── hero.png               # 定稿主形象
 │   ├── faces.png              # 2×3 表情表原图（1254×1881）
 │   ├── poses.png              # 2×3 动作表原图
 │   ├── face5-angry.png        # 生气脸（单独重生成）
-│   └── face7-focus.png        # 专注脸（单独重生成）
-├── png/                   # 裁切后的可用素材（≤768px）
+│   ├── face7-focus.png        # 专注脸（单独重生成）
+│   └── cells/                 # 未归一化的单格裁切（脚本输入）
+├── png/                   # 可用素材（720×720，白底，角色高占 90%）
 │   ├── hero.png
 │   ├── face-1..6.png          # 大笑 / 发愁 / 惊讶 / 眨眼 / 生气 / 犯困
 │   ├── face-7.png             # 专注（工作脸，第七张）
 │   └── pose-1..6.png          # 举手 / 招手 / 迈步 / 叉腰 / 思考 / 放大镜
-└── preview/               # 页面截图
+└── preview/               # 页面与拼图截图
 ```
 
-裁切规则：表情表与动作表均为 2 列 3 行，单格 627×627，按左上角起算裁剪。
+裁切规则：表情表与动作表均为 2 列 3 行，单格 627×627，按左上角起算裁剪，落在 `raw/cells/`。
+归一化规则：从四角泛洪把灰白底压成纯白 → 取角色外接框 → 缩放到 720 画布、高度占 90% → 居中。
+不一样高的角色（举手版、叉腰版）因此在同一张表里视觉重量一致。
+
+```bash
+python3 -m venv /tmp/.mascotvenv && /tmp/.mascotvenv/bin/pip install pillow
+/tmp/.mascotvenv/bin/python normalize_assets.py
+```
+
+Pillow 只装在本机 venv，不进仓库依赖。
 
 ## 生成记录
 
