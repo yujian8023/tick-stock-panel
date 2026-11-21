@@ -177,6 +177,80 @@ SPECS: dict[str, dict] = {
         "event_lo": 10,
         "note": "越高=短期波动越大；与vol60同源，注意不要重复计入",
     },
+    # ── 无冷热方向（产品 heat=0）：水平值没有「越高越热」语义，统一改用 20 日变化口径 ──
+    "div_growth": {
+        "name": "红利/成长",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "mode": "chg20",
+        "note": "中证红利÷创业板指；分档为20日变化，升高=红利相对走强加速，不代表冷热",
+    },
+    "large_small": {
+        "name": "大盘/小盘",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "mode": "chg20",
+        "note": "沪深300÷中证1000；分档为20日变化，升高=大盘相对走强加速",
+    },
+    "value_growth": {
+        "name": "价值/成长",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "mode": "chg20",
+        "note": "全指价值÷全指成长；分档为20日变化，升高=价值相对走强加速",
+    },
+    "etf_amount_yi": {
+        "name": "核心ETF成交额",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "mode": "chg20",
+        "note": "20只核心ETF成交额合计；规模逐年扩张，水平不可比，用20日变化",
+    },
+    "etf_net_sub_yi": {
+        "name": "沪市核心ETF净申购",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "mode": "chg20",
+        "note": "可正可负；分档为20日变化，升高=净申购改善，不代表冷热",
+    },
+    "etf_net_sub_5d": {
+        "name": "沪市核心ETF净申购5日",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "mode": "chg20",
+        "note": "5日累计净申购；分档为20日变化，升高=资金流入加速",
+    },
+    "ind_dispersion": {
+        "name": "行业涨跌离散度",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "mode": "chg20",
+        "note": "行业涨跌分化程度；分档为20日变化，升高=分化加剧",
+    },
+    "ind_switch_20": {
+        "name": "20日领涨切换次数",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "source": "ind_top1_switch",
+        "transform": "roll20sum",
+        "note": "由 ind_top1_switch 20日累计派生；次数本身可比（0~20），用水平分位，越高=轮动越快",
+    },
 }
 
 
@@ -342,7 +416,16 @@ def study(key: str) -> pd.DataFrame:
     df = df.sort_values("date").reset_index(drop=True)
     df["date"] = pd.to_datetime(df["date"])
     px = df["sh_close"].to_numpy(dtype="float64")
-    v = df[key].to_numpy(dtype="float64")
+    src = spec.get("source", key)
+    v = df[src].to_numpy(dtype="float64")
+    if spec.get("transform") == "roll20sum":
+        # 部分指标未落盘，需由原子列派生（如 ind_switch_20 = ind_top1_switch 的 20 日累计）
+        v = pd.Series(v, dtype="float64").fillna(0).rolling(20).sum().to_numpy(dtype="float64")
+    mode = spec.get("mode")
+    if mode == "chg20":
+        # 无「冷热方向」的指标（风格比值、资金流、行业结构）改用 20 日变化做信号：
+        # 分档含义变为「20 日变化在过去 5 年中的相对位置」，衡量变化动能而非水平冷热
+        v = pd.Series(v, dtype="float64").diff(20).to_numpy(dtype="float64")
     df["_v"] = v
     df["_pct"] = rolling_pct(v)
     dirn = spec["direction"]
@@ -354,12 +437,13 @@ def study(key: str) -> pd.DataFrame:
     df["fdd250"] = fwd_maxdd(px, 250)
 
     valid = df[df["_pct"].notna()]
-    first = df[df[key].notna()]["date"].iloc[0]
+    first = df[df[src].notna()]["date"].iloc[0]
     last = df.iloc[-1]
-    print(f"\n{'='*78}\n{spec['name']} ({key})  方向 {dirn:+d}  {spec['note']}")
+    tag = "（20日变化口径）" if mode == "chg20" else ""
+    print(f"\n{'='*78}\n{spec['name']} ({key})  方向 {dirn:+d}{tag}  {spec['note']}")
     print(f"{'='*78}")
     print(f"样本 {df.date.iloc[0].date()} ~ {df.date.iloc[-1].date()}，{len(df)} 行；"
-          f"{key} 非空 {int(df[key].notna().sum())} 行，起始 {first.date()}；"
+          f"{src} 非空 {int(df[src].notna().sum())} 行，起始 {first.date()}；"
           f"分位可算 {len(valid)} 行")
     print(f"当前 {last.date.date()}  值 {last['_v']:.4f}  5年分位 {last['_pct']:.0f}%  "
           f"热度 {last['_heat']:.0f}%  z {last['_z']:+.2f}")
@@ -380,8 +464,10 @@ def study(key: str) -> pd.DataFrame:
     print(f"{'类型':<6}{'日期':<12}{'上证':>9}{'数值':>9}{'分位':>7}{'热度':>7}")
     for idx, kind in zigzag(px, 0.30):
         r = df.iloc[idx]
+        raw = r[spec.get("source", key)]
         print(f"{'牛顶' if kind=='peak' else '熊底':<6}{str(r.date)[:10]:<12}{r.sh_close:>9.1f}"
-              f"{r['_v']:>9.3f}{(r['_pct'] if pd.notna(r['_pct']) else -1):>7.0f}"
+              f"{(raw if pd.notna(raw) else float('nan')):>9.3f}"
+              f"{(r['_pct'] if pd.notna(r['_pct']) else -1):>7.0f}"
               f"{(r['_heat'] if pd.notna(r['_heat']) else -1):>7.0f}")
 
     print("\n[5] 相关性 + 块 bootstrap 95% 区间（block=250）")
