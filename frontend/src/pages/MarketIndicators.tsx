@@ -440,6 +440,7 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
 
         {metric.key === 'erp' && <ErpBacktestNote />}
         {metric.key === 'ma250_dev' && <Ma250DevBacktestNote />}
+        <BacktestNote metricKey={metric.key} />
 
         <div className="px-2 pt-3">
           {series.data?.compare && series.data.compare.rows.length > 0 && (
@@ -652,6 +653,311 @@ function MaCompareReadout({
       <div className="mt-1 text-[10px] leading-relaxed text-muted">
         负值＝短均线位于长均线下方（结构偏弱），正值＝短均线在上方（结构偏强）；|短长差| 越大，均线越发散。
       </div>
+    </div>
+  )
+}
+
+// ── 通用回测结论卡（数据驱动） ──
+// 新增指标只往 BACKTEST_NOTES 加一段数据，不改组件；无数据的指标返回 null
+type BacktestBand = { label: string; mean: number; win: number; dd?: number; n?: number }
+type BacktestNoteData = {
+  scope: string
+  headline: string
+  detail: string
+  kpis: { k: string; v: string }[]
+  bandTitle: string
+  bands: BacktestBand[]
+  findings: { label: string; text: string }[]
+  method: string
+}
+
+const BACKTEST_NOTES: Record<string, BacktestNoteData> = {
+  ind_conc5: {
+    scope: '2005-01 ~ 2026-11-20 · 上证 5,065 个交易日',
+    headline: '方向是顺势的，不是反转的：分位越高，未来一年越好；但顶和底都落在高分位，判不了顶。',
+    detail:
+      '分位从 0–20 到 80–100，一年后均值从 +4.9% 升到 +16.7%，最大回撤中位反而从 -11.3% 收窄到 -9.6%。抱团一旦形成，一年内大概率延续；代价是尾部风险集中，且统计上不显著。',
+    kpis: [
+      { k: '80–100 档', v: '一年 +16.7% / 63%' },
+      { k: '顶与底同高', v: '2007 顶 95% · 2008 底 96%' },
+      { k: 'ρ(一年)', v: '+0.166 · CI 跨 0' },
+    ],
+    bandTitle: '按 5 年滚动分位分档，未来 250 日表现（均值 / 胜率 / 回撤中位）',
+    bands: [
+      { label: '0–20', mean: 4.9, win: 36, dd: -11.3, n: 688 },
+      { label: '20–40', mean: 6.7, win: 43, dd: -11.5, n: 763 },
+      { label: '40–60', mean: 9.7, win: 53, dd: -10.0, n: 987 },
+      { label: '60–80', mean: 12.5, win: 57, dd: -10.3, n: 1129 },
+      { label: '80–100', mean: 16.7, win: 63, dd: -9.6, n: 1498 },
+    ],
+    findings: [
+      { label: '顺势，不是反转：', text: '分位越高一年越好、回撤越小；与「抱团见顶」的直觉相反。' },
+      {
+        label: '顶底不可分：',
+        text: '2007 顶 95%、2008 底 96%、2013 底 95%、2018 顶 99%，顶和底都在高分位；只有 2015 顶（25%）、2010 顶（7%）是低分位。',
+      },
+      {
+        label: '尾部风险不对称：',
+        text: '≥80 档 p10 -23.2%、最差 -70.9%（2007-09 后一年 -61.8%）。平均好不等于安全。',
+      },
+      {
+        label: '统计不显著：',
+        text: 'ρ +0.166，95%CI [-0.006, +0.349] 跨 0；2010 起 ρ +0.231，方向更干净但幅度不足以当独立信号。',
+      },
+      {
+        label: '单日会被大盘股扭曲：',
+        text: '2007-11-05 中石油上市，集中度单日 0.445→0.647，次日回落。',
+      },
+    ],
+    method:
+      '口径：5 年滚动分位（1,250 日窗口，最少 250 日）；前瞻收益以上证收盘计，不含分红与成本；逐日观测高度重叠，胜率不等同独立概率。行业标签用当前同花顺行业回填历史，存在轻微前视。',
+  },
+  amount_yi: {
+    scope: '2005-01 ~ 2026-11-20 · 上证 5,065 个交易日',
+    headline: '顶必放量，底不一定缩量；「缩量档 80% 胜率」是重叠样本造成的假象。',
+    detail:
+      '五轮牛市顶部的成交额分位都在 77% 以上，但 2013、2016 的放量恐慌底也在高位。低分位只有 250 天、去重后 3 次独立事件，不足以支撑「缩量抄底」。',
+    kpis: [
+      { k: '三轮牛顶分位', v: '89% / 100% / 99%' },
+      { k: '缩量档独立事件', v: '3 次（非 250 天）' },
+      { k: 'ρ(一年)', v: '-0.098 · CI 跨 0' },
+    ],
+    bandTitle: '按 5 年滚动分位分档，未来 250 日表现（均值 / 胜率 / 回撤中位）',
+    bands: [
+      { label: '0–20', mean: 16.0, win: 80, dd: -7.1, n: 250 },
+      { label: '20–40', mean: 13.1, win: 63, dd: -10.2, n: 487 },
+      { label: '40–60', mean: 8.3, win: 51, dd: -12.1, n: 776 },
+      { label: '60–80', mean: 8.3, win: 55, dd: -10.2, n: 1311 },
+      { label: '80–100', mean: 12.9, win: 45, dd: -11.1, n: 2241 },
+    ],
+    findings: [
+      {
+        label: '顶强底弱：',
+        text: '2007 顶 89%、2009 顶 100%、2010 顶 99%、2015 顶 99%、2018 顶 77%；但 2013 底 61%、2016 底 76% 也在高位——「顶必放量，底不一定缩量」。',
+      },
+      {
+        label: '80% 胜率是假象：',
+        text: '≤20 分位 250 天去重后仅 3 次事件（2011-12 -7.4%、2012-07 -0.2%、2024-08 +33.9%），80% 来自 2024 年 240 多天的重叠观测。',
+      },
+      {
+        label: '高分位均值高但胜率低：',
+        text: '80–100 档均值 +12.9%、胜率仅 45%：放量不区分「牛市中继」和「顶部派发」。',
+      },
+      {
+        label: '统计不显著：',
+        text: 'ρ -0.098，95%CI [-0.386, +0.063]；2010 起 ρ -0.142，仍跨 0。',
+      },
+      {
+        label: '漂移最严重：',
+        text: '成交额 2005 年约 120 亿/日 → 2026 年约 24,067 亿/日，5 年分位只能粗略定位，z 口径更可信。',
+      },
+    ],
+    method:
+      '口径：5 年滚动分位（1,250 日窗口，最少 250 日）；前瞻收益以上证收盘计；缩量档胜率按独立事件而非逐日天数衡量。',
+  },
+  dd250: {
+    scope: '2005-01 ~ 2026-11-20 · 上证 5,065 个交易日',
+    headline: '回撤越深，一年后略好，但幅度与显著性都不够单独择时；它的日变化和 MA250 偏离几乎是同一条线。',
+    detail:
+      '按热度（回撤越深越高）从 0–20 到 80–100，一年均值从 -0.2% 升到 +2.6%，胜率从 43% 升到 58%，最大回撤中位基本不变。2010 年以后深回撤档胜率 64%、接近新高档 45%，方向更干净；但 ρ +0.095 的 95% 区间跨 0，且 9 次极深回撤中有 3 次一年后仍下跌。',
+    kpis: [
+      { k: '当前读数', v: '-16.7% · 热度 96%' },
+      { k: '深回撤档（80–100）', v: '一年 +2.6% / 58%' },
+      { k: 'ρ(一年)', v: '+0.095 · CI 跨 0' },
+      { k: '与 MA250 偏离', v: '日变化相关 0.93' },
+    ],
+    bandTitle: '按 5 年滚动分位分档（热度=回撤深度），未来 250 日表现（均值 / 胜率 / 回撤中位）',
+    bands: [
+      { label: '0–20', mean: -0.2, win: 43, dd: -10.3, n: 1044 },
+      { label: '20–40', mean: 7.8, win: 47, dd: -11.2, n: 911 },
+      { label: '40–60', mean: 2.0, win: 47, dd: -13.4, n: 1143 },
+      { label: '60–80', mean: 3.4, win: 57, dd: -10.5, n: 863 },
+      { label: '80–100', mean: 2.6, win: 58, dd: -10.4, n: 855 },
+    ],
+    findings: [
+      {
+        label: '恒等式，不是信号：',
+        text: '牛顶当天必然 0%（创新高），熊底必然深（2008 -71%、2016 -49%、2019 -31%）；顶底读数由定义决定，只能事后确认，没有预测力。',
+      },
+      {
+        label: '深回撤不等于见底：',
+        text: '9 次热度≥90 的事件，一年后从 -69.1% 到 +74.5% 各半：2007-10 后 -69.1%、2015-07 后 -23.5%，但 2007-02 后 +74.5%、2008-10 后 +53.6%。',
+      },
+      {
+        label: '2010 后方向更干净：',
+        text: '深回撤档胜率 64%（469 天）vs 接近新高档 45%（879 天），ρ +0.103；比全样本更一致，仍不显著。',
+      },
+      {
+        label: '与 MA250 偏离重叠：',
+        text: '与 MA250 偏离日变化相关 0.93、水平相关 0.66；本质是同一偏离的「急跌版」，两者不要叠加使用。',
+      },
+    ],
+    method:
+      '口径：5 年滚动分位（1,250 日窗口，最少 250 日），方向取反（回撤越深=热度越高）；前瞻收益以上证收盘计，不含分红与成本；逐日观测高度重叠，胜率不等同独立概率。',
+  },
+  seal_rate: {
+    scope: '2005-01 ~ 2026-11-20 · 上证 5,065 个交易日',
+    headline: '封板率是日频情绪温度，不是择时器：高封板率后一年反而偏弱（ρ -0.090，区间不含 0），但幅度很小。',
+    detail:
+      '分位从 0–20 到 80–100，一年均值 +10.8% 降到 +7.1%，胜率 56% 降到 46%。这是本轮唯一置信区间不含 0 的指标，但 -0.09 的相关只能当「偏空提示」；熊底读数普遍很低（2%~22%），牛顶则在 22%~81% 之间分化。',
+    kpis: [
+      { k: '当前读数', v: '71.8% · 分位 59%' },
+      { k: '高封板档（80–100）', v: '一年 +7.1% / 46%' },
+      { k: 'ρ(一年)', v: '-0.090 · CI 不含 0' },
+      { k: '与涨停家数', v: '日变化相关 0.29' },
+    ],
+    bandTitle: '按 5 年滚动分位分档，未来 250 日表现（均值 / 胜率 / 回撤中位）',
+    bands: [
+      { label: '0–20', mean: 10.8, win: 56, dd: -10.1, n: 899 },
+      { label: '20–40', mean: 15.6, win: 57, dd: -10.2, n: 1042 },
+      { label: '40–60', mean: 9.9, win: 54, dd: -10.4, n: 1051 },
+      { label: '60–80', mean: 11.9, win: 49, dd: -10.3, n: 1068 },
+      { label: '80–100', mean: 7.1, win: 46, dd: -12.1, n: 1005 },
+    ],
+    findings: [
+      {
+        label: '唯一显著，但很弱：',
+        text: 'ρ -0.090，95%CI [-0.157, -0.020] 不含 0；2010 起 -0.073。方向稳定偏空，经济意义不足以单独触发卖出。',
+      },
+      {
+        label: '熊底低封板：',
+        text: '2016 底 2%、2008 底 18%、2019 底 21%、2013 底 22%；情绪冰点时涨停封不住，是同步确认而非领先信号。',
+      },
+      {
+        label: '牛顶读数分化：',
+        text: '2009 顶 81%、2010 顶 61%、2015 顶 58%、2007 顶 37%、2018 顶 22%；封板率不区分「强势主升」与「末端加速」。',
+      },
+      {
+        label: '没有持续状态：',
+        text: '≥80 从未连续 20 日，是日频跳动指标；单日读数噪声大，应看页面上的 5 日/20 日均值。',
+      },
+      {
+        label: '与涨停家数不同源：',
+        text: '与涨停家数日变化相关仅 0.29、与情绪评分 0.48；它衡量「封住的质量」而非「涨停的数量」，有独立信息。',
+      },
+    ],
+    method:
+      '口径：5 年滚动分位（1,250 日窗口，最少 250 日）；封板率=当日涨停未开板家数/涨停家数；前瞻收益以上证收盘计；逐日观测高度重叠，胜率不等同独立概率。',
+  },
+  avg_turnover: {
+    scope: '2005-01 ~ 2026-11-20 · 上证 5,314 个交易日',
+    headline: '单票成交额和全A成交额是同一条量能曲线的两种刻度（相关 0.87 / 日变化 0.91）；冷的时候一年胜率 73%，热的时候均值高但胜率只有 45%。',
+    detail:
+      '0–20 档一年 +10.6%、胜率 73%、回撤中位 -8.6%，是五档里最好的；80–100 档均值 +15.8% 但胜率仅 45%，均值被 2006–2007、2014–2015 的杠杆牛拉高，属于右偏分布。',
+    kpis: [
+      { k: '当前读数', v: '2.65 亿 · 分位 63%' },
+      { k: '冷档（0–20）', v: '一年 +10.6% / 73%' },
+      { k: '热档（80–100）', v: '一年 +15.8% / 45%' },
+      { k: 'ρ(一年)', v: '-0.089 · CI 跨 0' },
+    ],
+    bandTitle: '按 5 年滚动分位分档，未来 250 日表现（均值 / 胜率 / 回撤中位）',
+    bands: [
+      { label: '0–20', mean: 10.6, win: 73, dd: -8.6, n: 541 },
+      { label: '20–40', mean: 8.9, win: 49, dd: -11.8, n: 676 },
+      { label: '40–60', mean: 8.4, win: 54, dd: -11.3, n: 867 },
+      { label: '60–80', mean: 8.6, win: 54, dd: -9.8, n: 1255 },
+      { label: '80–100', mean: 15.8, win: 45, dd: -11.4, n: 1726 },
+    ],
+    findings: [
+      {
+        label: '冷档胜率最高：',
+        text: '0–20 档 541 天，一年 +10.6%、胜率 73%；但只有少数几段独立事件，需按事件而非天数理解。',
+      },
+      {
+        label: '热档均值高、胜率低：',
+        text: '80–100 档均值 +15.8% 但胜率 45%，均值与胜率背离，不要用均值判断方向。',
+      },
+      {
+        label: '顶的确认强于底：',
+        text: '2009 顶 99%、2015 顶 99%、2010 顶 98%、2007 顶 88%；熊底 2019 仅 8%、2016 底 74%。放量顶可靠，缩量底不可靠。',
+      },
+      {
+        label: '与全A成交额重叠：',
+        text: '与全A成交额水平相关 0.87、日变化 0.91，本质同一量能；两者只保留一个即可，不要叠加。',
+      },
+      {
+        label: '长期漂移：',
+        text: '2005 年约 0.19 亿/日 → 2026 年 2.65 亿/日，绝对水平不可比，只能用分位或去趋势 z。',
+      },
+    ],
+    method:
+      '口径：5 年滚动分位（1,250 日窗口，最少 250 日）；个股平均成交额=全A成交额/有成交个股数；前瞻收益以上证收盘计；逐日观测高度重叠。',
+  },
+}
+
+function BacktestNote({ metricKey }: { metricKey: string }) {
+  const [open, setOpen] = useState(false)
+  const d = BACKTEST_NOTES[metricKey]
+  if (!d) return null
+  return (
+    <div className="mx-2 mt-3 rounded-btn border border-border bg-surface/70 px-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-foreground">
+          <Info className="h-3.5 w-3.5 text-accent" />
+          回测结论
+          <span className="font-normal tabular-nums text-muted">{d.scope}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="shrink-0 text-[10px] text-accent hover:underline"
+        >
+          {open ? '收起' : '展开细节'}
+        </button>
+      </div>
+
+      <p className="mt-1.5 text-[11px] leading-relaxed text-secondary">
+        <span className="font-medium text-foreground">{d.headline}</span> {d.detail}
+      </p>
+
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {d.kpis.map((it) => (
+          <div key={it.k} className="rounded-btn border border-border bg-base/60 px-2 py-1.5">
+            <div className="text-[10px] text-muted">{it.k}</div>
+            <div className="mt-0.5 text-[11px] font-semibold tabular-nums text-foreground">{it.v}</div>
+          </div>
+        ))}
+      </div>
+
+      {open && (
+        <div className="mt-2 space-y-2 border-t border-border pt-2 text-[11px] leading-relaxed text-secondary">
+          <div>
+            <div className="mb-1 text-[10px] text-muted">{d.bandTitle}</div>
+            <div className="grid grid-cols-2 gap-1 sm:grid-cols-5">
+              {d.bands.map((r) => (
+                <div key={r.label} className="rounded-btn border border-border bg-base/60 px-1.5 py-1">
+                  <div className="flex items-baseline justify-between text-[10px] tabular-nums text-muted">
+                    <span>{r.label}</span>
+                    {r.n !== undefined && <span>{r.n}</span>}
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-1 tabular-nums">
+                    <span className="text-[10px] text-foreground/70">
+                      均值 {r.mean > 0 ? '+' : ''}{r.mean.toFixed(1)}%
+                    </span>
+                    <span className="text-[11px] font-semibold text-foreground">胜率 {r.win}%</span>
+                  </div>
+                  {r.dd !== undefined && (
+                    <div className="mt-0.5 text-[10px] tabular-nums text-muted">
+                      回撤中位 {r.dd.toFixed(1)}%
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <ul className="list-disc space-y-1 pl-4">
+            {d.findings.map((f) => (
+              <li key={f.label}>
+                <span className="text-foreground/80">{f.label}</span>
+                {f.text}
+              </li>
+            ))}
+          </ul>
+
+          <p className="text-[10px] text-muted">{d.method}</p>
+        </div>
+      )}
     </div>
   )
 }

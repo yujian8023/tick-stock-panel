@@ -57,6 +57,30 @@ SPECS: dict[str, dict] = {
         "event_lo": 10,
         "note": "越高=量能越热；绝对水平20年增长约200倍，只能用分位/z，不能用绝对值",
     },
+    "dd250": {
+        "name": "距250日高点回撤",
+        "direction": -1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "note": "数值为负，越深(越负)=回撤越大=热度越高(便宜)；0=接近新高",
+    },
+    "seal_rate": {
+        "name": "封板率",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "note": "涨停未开板占比，越高=承接越强=情绪越热",
+    },
+    "avg_turnover": {
+        "name": "个股平均成交额",
+        "direction": +1,
+        "drift": True,
+        "event_hi": 90,
+        "event_lo": 10,
+        "note": "单票平均成交额，随市场扩容长期上行，必须看分位/z",
+    },
 }
 
 
