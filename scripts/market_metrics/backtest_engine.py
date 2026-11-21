@@ -137,6 +137,46 @@ SPECS: dict[str, dict] = {
         "event_lo": 10,
         "note": "放量ETF占比，越高=越多ETF同步放量(资金一致性)",
     },
+    "score": {
+        "name": "情绪综合分",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "note": "0-100 综合情绪分，越高=越热；合成指标，与分项重复，需注意多重共线",
+    },
+    "limit_up": {
+        "name": "涨停家数",
+        "direction": +1,
+        "drift": True,
+        "event_hi": 90,
+        "event_lo": 10,
+        "note": "当日涨停家数；随上市公司数量增长存在长期漂移，分位口径优于绝对值",
+    },
+    "up_ratio": {
+        "name": "涨跌家数比",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "note": "上涨家数/下跌家数，越高=普涨；极端高值常出现在单日反弹",
+    },
+    "above_ma20_pct": {
+        "name": "站上MA20占比",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "note": "收盘站上20日均线的个股占比，越高=趋势广度越好",
+    },
+    "vol20": {
+        "name": "20日年化波动",
+        "direction": +1,
+        "drift": False,
+        "event_hi": 90,
+        "event_lo": 10,
+        "note": "越高=短期波动越大；与vol60同源，注意不要重复计入",
+    },
 }
 
 

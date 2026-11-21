@@ -671,6 +671,42 @@ type BacktestNoteData = {
   method: string
 }
 
+// P3 五个弱信号指标：回测过，但一年期 |ρ| ≤ 0.034 且区间全跨 0，共用一张「无方向信号」说明卡
+const NO_EDGE_NOTE: BacktestNoteData = {
+  scope: '2005-01 ~ 2026-11-20 · 上证 5,065 个交易日',
+  headline: '这个指标回测过了，但一年期相关性 |ρ| ≤ 0.034、置信区间全部跨 0：它描述当下状态，不预测一年方向。',
+  detail:
+    '五个弱信号指标（情绪综合分、涨停家数、涨跌家数比、站上 MA20 占比、20 日波动）用的是同一套口径：5 年滚动分位分 5 档、块 bootstrap 1,000 次。结果是五档一年均值只差 3–8 个百分点、胜率全部落在 45%–59%，没有一档能稳定区分未来一年。',
+  kpis: [
+    { k: '一年期 |ρ| 上限', v: '0.034' },
+    { k: '分档胜率区间', v: '45%–59%' },
+    { k: '覆盖率', v: '5,065 个交易日' },
+    { k: '结论', v: '同步读数，非择时' },
+  ],
+  bandTitle: '',
+  bands: [],
+  findings: [
+    {
+      label: '逐指标相关系数：',
+      text: '情绪综合分 +0.001、涨停家数 +0.003、涨跌家数比 +0.010、站上 MA20 占比 +0.034、20 日波动 -0.034；95% 区间全部跨 0。',
+    },
+    {
+      label: '分档没有单调性：',
+      text: '五档均值差 3–8 个百分点，胜率 45%–59%；与随机 50% 无法区分，硬讲「某档更好」会误导。',
+    },
+    {
+      label: '彼此高度重叠：',
+      text: '情绪综合分本身由这些分项合成；20 日波动与 60 日波动相关 0.87；涨停家数与连板高度相关仅 0.24 但同属情绪族。',
+    },
+    {
+      label: '正确用法：',
+      text: '当「当日情绪/宽度温度」读：配合量能、估值、拥挤度看共振，不单独作为买卖依据。',
+    },
+  ],
+  method:
+    '口径：5 年滚动分位（1,250 日窗口，最少 250 日）；前瞻收益以上证收盘计，不含分红与成本；块 bootstrap（block=250，1,000 次）给 95% 区间；逐日观测高度重叠。',
+}
+
 const BACKTEST_NOTES: Record<string, BacktestNoteData> = {
   ind_conc5: {
     scope: '2005-01 ~ 2026-11-20 · 上证 5,065 个交易日',
@@ -1163,6 +1199,11 @@ const BACKTEST_NOTES: Record<string, BacktestNoteData> = {
     method:
       '口径：5 年滚动分位（样本仅 1,405 天）；放量广度=20 只核心 ETF 中「20 日中位倍数 ≥1.5」的只数占比；前瞻收益以上证收盘计。样本不足，结论仅供参考。',
   },
+  score: NO_EDGE_NOTE,
+  limit_up: NO_EDGE_NOTE,
+  up_ratio: NO_EDGE_NOTE,
+  above_ma20_pct: NO_EDGE_NOTE,
+  vol20: NO_EDGE_NOTE,
 }
 
 function BacktestNote({ metricKey }: { metricKey: string }) {
@@ -1201,30 +1242,32 @@ function BacktestNote({ metricKey }: { metricKey: string }) {
 
       {open && (
         <div className="mt-2 space-y-2 border-t border-border pt-2 text-[11px] leading-relaxed text-secondary">
-          <div>
-            <div className="mb-1 text-[10px] text-muted">{d.bandTitle}</div>
-            <div className="grid grid-cols-2 gap-1 sm:grid-cols-5">
-              {d.bands.map((r) => (
-                <div key={r.label} className="rounded-btn border border-border bg-base/60 px-1.5 py-1">
-                  <div className="flex items-baseline justify-between text-[10px] tabular-nums text-muted">
-                    <span>{r.label}</span>
-                    {r.n !== undefined && <span>{r.n}</span>}
-                  </div>
-                  <div className="mt-0.5 flex items-baseline justify-between gap-1 tabular-nums">
-                    <span className="text-[10px] text-foreground/70">
-                      均值 {r.mean > 0 ? '+' : ''}{r.mean.toFixed(1)}%
-                    </span>
-                    <span className="text-[11px] font-semibold text-foreground">胜率 {r.win}%</span>
-                  </div>
-                  {r.dd !== undefined && (
-                    <div className="mt-0.5 text-[10px] tabular-nums text-muted">
-                      回撤中位 {r.dd.toFixed(1)}%
+          {d.bands.length > 0 && (
+            <div>
+              <div className="mb-1 text-[10px] text-muted">{d.bandTitle}</div>
+              <div className="grid grid-cols-2 gap-1 sm:grid-cols-5">
+                {d.bands.map((r) => (
+                  <div key={r.label} className="rounded-btn border border-border bg-base/60 px-1.5 py-1">
+                    <div className="flex items-baseline justify-between text-[10px] tabular-nums text-muted">
+                      <span>{r.label}</span>
+                      {r.n !== undefined && <span>{r.n}</span>}
                     </div>
-                  )}
-                </div>
-              ))}
+                    <div className="mt-0.5 flex items-baseline justify-between gap-1 tabular-nums">
+                      <span className="text-[10px] text-foreground/70">
+                        均值 {r.mean > 0 ? '+' : ''}{r.mean.toFixed(1)}%
+                      </span>
+                      <span className="text-[11px] font-semibold text-foreground">胜率 {r.win}%</span>
+                    </div>
+                    {r.dd !== undefined && (
+                      <div className="mt-0.5 text-[10px] tabular-nums text-muted">
+                        回撤中位 {r.dd.toFixed(1)}%
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <ul className="list-disc space-y-1 pl-4">
             {d.findings.map((f) => (
