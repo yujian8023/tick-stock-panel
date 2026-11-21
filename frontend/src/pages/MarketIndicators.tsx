@@ -453,6 +453,7 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
           ) : series.data && series.data.rows.length > 0 ? (
             <SeriesChart
               rows={series.data.rows}
+              mainName={metric.name}
               p10={series.data.stats?.p10 ?? null}
               p90={series.data.stats?.p90 ?? null}
               color={metric.heat === 0 ? '#64748b' : LEVEL_COLOR[metric.signal_level]}
@@ -477,7 +478,7 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
           </p>
           {series.data?.compare && series.data.compare.rows.length > 0 && (
             <p className="mt-1">
-              绿色线为{series.data.compare.name}（与指标值同为左轴、同单位{' '}
+              绿色线为{series.data.compare.name}（与本指标同为左轴、同单位{' '}
               {series.data.compare.unit ?? metric.unit}），可直接比较高低；两线之差反映短周期与长周期的位置关系。
             </p>
           )}
@@ -773,6 +774,7 @@ function StatBox({ label, value }: { label: string; value: string }) {
 
 function SeriesChart({
   rows,
+  mainName,
   p10,
   p90,
   color,
@@ -784,6 +786,8 @@ function SeriesChart({
   defaultRecentDays = 1250,
 }: {
   rows: { date: string; value: number }[]
+  // 主序列在图例中的名称：默认用指标名，避免统一显示「指标值」
+  mainName?: string
   p10: number | null
   p90: number | null
   color: string
@@ -805,6 +809,7 @@ function SeriesChart({
     const xs = rows.map((r) => r.date)
     const ys = rows.map((r) => r.value)
     const zoomStart = Math.max(0, xs.length - defaultRecentDays)
+    const mainLabel = mainName?.trim() || '指标值'
     const ovList = (overlays && overlays.length ? overlays : overlay ? [overlay] : []).filter(
       (o) => o.rows.length > 0,
     )
@@ -852,7 +857,7 @@ function SeriesChart({
       legend: hasOverlay || cmpSeries
         ? {
             data: [
-              '指标值',
+              mainLabel,
               ...(cmpSeries ? [cmpSeries.name] : []),
               ...ovList.map((o) => o.name),
             ],
@@ -924,7 +929,7 @@ function SeriesChart({
       ],
       series: [
         {
-          name: '指标值',
+          name: mainLabel,
           type: 'line',
           data: ys,
           showSymbol: false,
@@ -946,7 +951,7 @@ function SeriesChart({
         ...(hasOverlay ? ovSeries : []),
       ],
     }
-  }, [rows, p10, p90, color, overlay, overlays, compare, unit, defaultRecentDays])
+  }, [rows, mainName, p10, p90, color, overlay, overlays, compare, unit, defaultRecentDays])
 
   useEffect(() => {
     const onResize = () => instRef.current?.resize()
