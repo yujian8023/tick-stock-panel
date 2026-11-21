@@ -102,8 +102,8 @@ export function SignalNote({ metricKey }: Props) {
           <VerdictBadge verdict={note.verdict} />
           <span className="text-muted">
             {note.verdict === '判不出'
-              ? '不能可靠区分顶底，汇总见页末'
-              : '样本区间内无 30% 级转折，无法评估，汇总见页末'}
+              ? '不能可靠区分顶底'
+              : '样本区间内无 30% 级转折，无法评估'}
           </span>
         </div>
       </div>

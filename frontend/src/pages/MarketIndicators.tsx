@@ -14,7 +14,7 @@ import * as echarts from 'echarts'
 import {
   Loader2, RefreshCw, X, Gauge, Repeat, Waves, Wallet, Layers, Activity, Info,
 } from 'lucide-react'
-import { SignalNote, SignalSummaryCard } from './SignalNote'
+import { SignalNote } from './SignalNote'
 import {
   api,
   type MarketMetricItem,
@@ -323,18 +323,6 @@ export function MarketIndicators() {
           </section>
         )
       })}
-
-      {cats.length > 0 && (
-        <section className="space-y-2.5 pt-2">
-          <SectionTitle
-            icon={Activity}
-            title="顶底识别汇总"
-            hint="以上分类里，哪些指标识别不了顶底、哪些样本不够——单独列在这里，不与「能判」的指标混在一起。"
-          />
-          <SignalSummaryCard cardKey="__no_signal__" />
-          <SignalSummaryCard cardKey="__no_sample__" />
-        </section>
-      )}
 
       {activeKey && activeMetric && (
         <MetricDrawer metric={activeMetric} onClose={() => setActiveKey(null)} />

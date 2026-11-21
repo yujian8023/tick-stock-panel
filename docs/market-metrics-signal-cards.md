@@ -91,8 +91,8 @@
 | `scripts/market_metrics/topbot_export.py` | 从 parquet 导出 27 指标 × 9 档数据（含覆盖数、bestTop/bestBot） |
 | `frontend/src/pages/marketSignalBands.ts` | 自动生成的分档常量（勿手改） |
 | `frontend/src/pages/marketSignalNotes.ts` | 27 段文案：判定、一句话结论、3 个 KPI、分档说明、反例、口径 |
-| `frontend/src/pages/SignalNote.tsx` | 渲染组件；汇总卡成员只显示一行提示 |
-| `frontend/src/pages/MarketIndicators.tsx` | 抽屉里挂 `<SignalNote>`；页末挂两张汇总卡 |
+| `frontend/src/pages/SignalNote.tsx` | 渲染组件；判不出/样本不足的指标在各自抽屉里只显示一行结论 |
+| `frontend/src/pages/MarketIndicators.tsx` | 抽屉里挂 `<SignalNote>`（页末不另设汇总区） |
 
 卡片结构（沿用 ERP / MA250 两张已被认可的卡）：
 
