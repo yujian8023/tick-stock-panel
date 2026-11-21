@@ -146,6 +146,25 @@ def evaluate(df: pd.DataFrame, key: str, name: str, dirn: int, pivots: list[tupl
     top_warn, top_checked = warn(peaks, top_side)
     bot_warn, bot_checked = warn(troughs, bot_side)
 
+    # 实时概率：读数为极端档时，前后 ±30 日内真出现 30% 转折的频率 vs 无条件基线。
+    # 这是「后验命中」与「实时可用」的分界线：后验看顶底当天读数，实时看极端档里有多少真是顶底。
+    top_near = np.zeros(len(df), dtype=bool)
+    bot_near = np.zeros(len(df), dtype=bool)
+    for i in peaks:
+        top_near[max(0, i - 30) : i + 31] = True
+    for i in troughs:
+        bot_near[max(0, i - 30) : i + 31] = True
+    ok = ~pd.isna(pct)
+    hi_m = ok & (pct >= HIT_HI)
+    lo_m = ok & (pct <= HIT_LO)
+    # 反向指标（跌停家数、ERP）的「顶侧」在低分位，必须按归纳出的方向取档，不能用固定 ≥80
+    top_m = hi_m if top_side == "high" else lo_m
+    bot_m = hi_m if bot_side == "high" else lo_m
+    base_t = float(top_near[ok].mean()) if ok.sum() else np.nan
+    base_b = float(bot_near[ok].mean()) if ok.sum() else np.nan
+    top_prob = float(top_near[top_m].mean()) if (top_side and top_m.sum()) else np.nan
+    bot_prob = float(bot_near[bot_m].mean()) if (bot_side and bot_m.sum()) else np.nan
+
     return {
         "key": key,
         "name": name,
@@ -165,6 +184,11 @@ def evaluate(df: pd.DataFrame, key: str, name: str, dirn: int, pivots: list[tupl
         "lift_top": round(lift(peaks, top_side), 2) if pd.notna(lift(peaks, top_side)) else np.nan,
         "lift_bot": round(lift(troughs, bot_side), 2) if pd.notna(lift(troughs, bot_side)) else np.nan,
         "valid_days": valid_days,
+        "top_prob": round(top_prob * 100, 1) if pd.notna(top_prob) else np.nan,
+        "bot_prob": round(bot_prob * 100, 1) if pd.notna(bot_prob) else np.nan,
+        "base_prob": round(base_t * 100, 1) if pd.notna(base_t) else np.nan,
+        "top_mult": round(top_prob / base_t, 2) if pd.notna(top_prob) and base_t else np.nan,
+        "bot_mult": round(bot_prob / base_b, 2) if pd.notna(bot_prob) and base_b else np.nan,
         "tops": [round(x, 0) for x in tops],
         "bots": [round(x, 0) for x in bots],
         "rows": rows,
@@ -211,7 +235,7 @@ def main() -> None:
 
         print("\n[汇总] 顶=热分位≥80 命中 / 底=热分位≤20 命中；lift=P(顶底±20日|极端档)/基线")
         hdr = (f"{'指标':<22}{'顶读数':<22}{'底读数':<22}{'判顶':>5}{'判底':>5}"
-               f"{'lift顶':>7}{'lift底':>7}{'顶预警':>7}{'底预警':>7}  判定")
+               f"{'lift顶':>7}{'lift底':>7}{'实时顶':>8}{'实时底':>8}{'顶预警':>6}{'底预警':>6}  判定")
         print(hdr)
         print("-" * 96)
         for r in res:
@@ -219,10 +243,12 @@ def main() -> None:
             bp = "/".join(str(int(x)) for x in r["bots"]) or "—"
             lt = f"{r['lift_top']:.2f}" if pd.notna(r["lift_top"]) else "—"
             lb = f"{r['lift_bot']:.2f}" if pd.notna(r["lift_bot"]) else "—"
+            tm = f"{r['top_mult']:.2f}x" if pd.notna(r["top_mult"]) else "—"
+            bm = f"{r['bot_mult']:.2f}x" if pd.notna(r["bot_mult"]) else "—"
             print(
                 f"{r['name']:<22}{tp:<22}{bp:<22}"
                 f"{str(r['top_hit'])+'/'+str(r['top_n']):>5}{str(r['bot_hit'])+'/'+str(r['bot_n']):>5}"
-                f"{lt:>7}{lb:>7}"
+                f"{lt:>7}{lb:>7}{tm:>8}{bm:>8}"
                 f"{r['top_warn']}/{r['top_checked']:<5}{r['bot_warn']}/{r['bot_checked']:<5}"
                 f"  {verdict_of(r)}"
             )
