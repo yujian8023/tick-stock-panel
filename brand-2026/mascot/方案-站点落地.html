@@ -14,7 +14,7 @@
     --fg:#FAFAFA; --fg2:#C4C4CB; --fg3:#8E8E96; --blue:#3B82F6;
   }
   *{box-sizing:border-box}
-  html{-webkit-font-smoothing:antialiased}
+  html{-webkit-font-smoothing:antialiased;background:#FAF8F5}
   body{
     margin:0;background:var(--paper);color:var(--ink);
     font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Helvetica Neue",Arial,sans-serif;
@@ -39,6 +39,7 @@
   .verdict .big em{font-style:normal;color:#F0524A}
   .verdict ul{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:9px}
   .verdict li{display:flex;gap:10px;font-size:13.5px;color:var(--fg2);line-height:1.6}
+  .verdict .li-txt{flex:1}
   .verdict li i{flex:0 0 auto;width:5px;height:5px;border-radius:50%;background:#F0524A;margin-top:8px}
   .verdict .stage{height:210px;display:flex;align-items:center;justify-content:center}
   .verdict .stage svg{width:100%;height:100%}
@@ -200,38 +201,65 @@
   .mascot-svg{display:block;width:100%;height:100%}
   .boxfix{flex:0 0 auto}
   .boxfix svg{display:block;width:100%;height:100%}
+  /* v2 新增 */
+  .states{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:26px}
+  .stagebox{height:196px;background:var(--dark);border-radius:12px;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .stagebox .fig{height:118px;width:113px}
+  .bub{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#fff;color:#141416;font-size:10px;padding:5px 9px;border-radius:8px;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+  .ball{width:44px;height:44px;border-radius:50%;background:#17171A;border:1px solid #3A3A42;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,.55), 0 0 0 1px rgba(216,57,46,.18)}
+  .ball svg{width:20px;height:20px}
+  .dot-pulse{position:absolute;right:26px;top:26px;width:6px;height:6px;border-radius:50%;background:#F0524A}
+  .edge{justify-content:flex-start}
+  .edge-line{position:absolute;right:0;top:0;bottom:0;width:5px;background:repeating-linear-gradient(180deg,#2A2A30 0 6px,transparent 6px 12px)}
+  .peek{position:absolute;right:0;top:50%;transform:translateY(-50%);width:76px;height:74px}
+  .peek svg{width:100%;height:100%}
+  .st-name{margin-top:11px;font-weight:650;font-size:13px}
+  .st-desc{margin-top:3px;font-size:11px;color:var(--ink3);line-height:1.65}
+  .persona{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:26px;align-items:start}
+  .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .pitem{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:#fff}
+  .pn{font-size:10.5px;color:var(--red);font-weight:700}
+  .pt{margin-top:4px;font-size:13.5px;font-weight:600}
+  .pd{margin-top:3px;font-size:11.5px;color:var(--ink2);line-height:1.6}
+  .pjson{background:#111114;color:#DDD9D3;border-radius:10px;padding:16px 18px;font-size:10.5px;line-height:1.95;white-space:nowrap;overflow-x:auto}
+  .nodo{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:24px}
+  .nodo>div{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:#fff;display:flex;flex-direction:column;gap:4px}
+  .nodo b{font-size:13px}
+  .nodo span{font-size:11.5px;color:var(--ink3);line-height:1.6}
   @media (max-width:900px){
     .wrap{padding:40px 22px 70px}
     h1{font-size:30px}
     .verdict{grid-template-columns:1fr;gap:12px}
     .plan .body{grid-template-columns:1fr}
+    .states{grid-template-columns:1fr}
+    .persona{grid-template-columns:1fr}
+    .nodo{grid-template-columns:1fr}
     .share{grid-template-columns:1fr 180px;padding:0 20px}
     .share .txt2 .t1{font-size:19px}
   }
 </style>
-</head>
 <body>
 <div class="wrap">
 
   <!-- ===== 头部 ===== -->
-  <div class="kicker"><span class="bar"></span>AI STOCK · 品牌资产 2026 · 提案</div>
-  <h1>蜡烛仔 SVG：在站点里该怎么用</h1>
-  <p class="lead">你自己这版矢量形象，比我之前做的 3D 图更适合“长在界面里”——它有 7 张脸、6 套动作、可任意缩放、可代码化。下面是基于站内真实页面给出的四个用法，以及我建议的组合顺序。</p>
+  <div class="kicker"><span class="bar"></span>AI STOCK · 品牌资产 2026 · 提案 v2</div>
+  <h1>蜡烛仔：从“四个用法”收成一个“桌宠”</h1>
+  <p class="lead">v1 给的是四个用法。你划掉了两个、否掉了图片、要它更像一个伙伴。这一版收成单一主线：<b>桌宠</b>。而且因为站内已经有一个 AI 助手，它不该是第五个浮层 —— 它应该是那个助手的人格化形态。</p>
   <div class="meta">
-    <span class="chip"><b>2026.11.21</b></span>
-    <span class="chip">提案 · 未改动代码</span>
-    <span class="chip">依据：站内 <b>16</b> 处空状态 · <b>5</b> 步引导 · 现有 Logo / favicon 分工</span>
+    <span class="chip"><b>2026.11.22</b> · v2 修订</span>
+    <span class="chip">依据：你的 4 条建议 + 代码实况</span>
+    <span class="chip">未改动代码 · 待确认 4 个决策</span>
   </div>
 
   <!-- ===== 结论 ===== -->
   <div class="verdict">
     <div>
-      <div class="k">结论</div>
-      <div class="big">它是<em>角色</em>，不是<em>标志</em>。</div>
+      <div class="k">这一版的一句话</div>
+      <div class="big">助手是它，它也是助手。</div>
       <ul>
-        <li><i></i>≤32px 放不下它的五官 —— favicon、侧栏 rail 继续用现在的扁平标记（已上线，不动）</li>
-        <li><i></i>≥96px 交给它，优先用在“需要情绪”和“需要解释”的位置，而不是装饰</li>
-        <li><i></i>金币 + 上升箭头那套姿态不进站内 —— 那是“会赚”的暗示，和“不猜方向”打架</li>
+        <li><i></i><span class="li-txt">站内已有 <span class="mono">custom/assistant/</span>（流式对话 + 工具调用）和一个 44px 可拖拽悬浮球 —— 桌宠就长在这个位置上，不新增浮层</span></li>
+        <li><i></i><span class="li-txt">站内不再出现任何位图吉祥物：全部走内联 SVG + 组件内 keyframes，登录页那张 3D PNG 一并退场</span></li>
+        <li><i></i><span class="li-txt">只在 ≥1200×700 且鼠标可用的视口出现；情绪只跟“任务与数据状态”，<b>不跟指数涨跌</b></span></li>
       </ul>
     </div>
     <div class="stage live"><div class="boxfix" style="width:143px;height:150px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
@@ -413,20 +441,336 @@
       </svg></div></div>
   </div>
 
-  <!-- ===== 01 尺寸 ===== -->
+  <!-- ===== 00 修订 ===== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no mono">00</span>
+      <h2>你的四条，我怎么接的</h2>
+      <span class="cn mono">采纳 3 · 部分采纳 1</span>
+    </div>
+    <p class="sec-lead">没有一条是照抄的。下表写清每条的落点，以及我改动的地方和理由。</p>
+
+    <table>
+      <thead><tr><th style="width:210px">你的建议</th><th style="width:110px">结论</th><th>我调整的部分</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>手机端不显示，只在够大的屏幕显示</td>
+          <td style="color:var(--red);font-weight:600">采纳</td>
+          <td>判据从“设备类型”换成“视口 + 指针”：<span class="mono">≥1200 × ≥700</span> 且 <span class="mono">pointer: fine</span>。UA 不可靠，1366×768 的老笔记本也在范围内，所以高度门槛不设高</td>
+        </tr>
+        <tr>
+          <td>站内不用图片，用代码形式</td>
+          <td style="color:var(--red);font-weight:600">采纳</td>
+          <td>补一条：登录页现有的 3D PNG 一起退场，站内位图吉祥物归零；PNG / 3D 只留站外物料。注意“代码形式”≠“能动”，见 06</td>
+        </tr>
+        <tr>
+          <td>不做状态位和解说员，只做桌宠；显示才交互，隐藏不交互</td>
+          <td style="color:var(--red);font-weight:600">采纳</td>
+          <td>但保留两处<b>一次性触点</b>：登录页首屏、引导页末步。否则桌宠默认收起时，这个形象永远不会被看见。边缘呆毛保留，改成悬停才显形</td>
+        </tr>
+        <tr>
+          <td>交互全开 + 联动大盘/操作 + 每人一只独立的蜡烛仔</td>
+          <td style="color:#B4652A;font-weight:600">部分采纳</td>
+          <td>操作与任务状态联动做；<b>指数涨跌情绪不做</b>（等于用表情荐股）；<b>LLM 自由对话不做</b>，人格改走“确定性种子 + 固定语料”，理由见 04 / 05</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ===== 01 现状 ===== -->
   <section>
     <div class="sec-head">
       <span class="sec-no mono">01</span>
-      <h2>先把尺子量了：96px 是分水岭</h2>
+      <h2>三条代码里的现状，改写了第 4 条</h2>
+      <span class="cn mono">已核对源码</span>
+    </div>
+    <p class="sec-lead">你说“蜡烛仔就是当前网站上的 AI 助手”。我去查了，这句话不是愿景，是已经具备的事实 —— 只是还没给它一张脸。</p>
+
+    <div class="tech">
+      <div class="titem">
+        <span class="n mono">01</span>
+        <div>
+          <h4>站内已经有 AI 助手，也有一个可拖拽的悬浮球</h4>
+          <p><span class="mono">backend/app/custom/assistant/</span>：SSE 流式、工具调用、按角色挂工具（管理员/专业版/免费各一套）、⌘K 打开右侧滑入面板。前端 <span class="mono">AssistantFloatingButton.tsx</span> 是一个 <b>44px</b> 可拖拽圆球，位置存在 <span class="mono">localStorage['assistant.fab.pos.v1']</span>，拖拽阈值 6px，松手才落盘。</p>
+        </div>
+      </div>
+      <div class="titem">
+        <span class="n mono">02</span>
+        <div>
+          <h4>“每人一只”的数据基础已经有了</h4>
+          <p><span class="mono">preferences.json</span> 落在<b>每个用户自己的目录</b>（租户模式 → 用户目录，全局模式兼容旧数据），前端 <span class="mono">usePreferences</span> 已能读写。加一个 <span class="mono">mascot</span> 段就够，<b>不用建表、不用迁移</b>。这条把“人格化”从大工程降成小工程。</p>
+        </div>
+      </div>
+      <div class="titem">
+        <span class="n mono">03</span>
+        <div>
+          <h4>浮层已经不少了，别再加第四个</h4>
+          <p>现在同屏可能有三个：助手悬浮球、个股分析气泡（<span class="mono">StockAnalysisBubble</span>）、财务 AI 报告气泡（<span class="mono">AiReportBubble</span>），各自记位置。再挂一个独立桌宠，右下角会变成三方抢位 —— 这是我坚持“替换而不是并存”的原因。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="note" style="margin-top:24px">
+      <b>所以第 4 条的性质变了：</b>它不是“新造一个 AI 助手”，而是“给已有助手换一层壳”。工程量、合规风险、维护成本都比直觉里小一个量级 —— 前提是不另起一套对话体系。
+    </div>
+  </section>
+
+  <!-- ===== 02 三态 ===== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no mono">02</span>
+      <h2>它只有三种状态</h2>
+      <span class="cn mono">展开 · 收拢 · 边缘</span>
+    </div>
+    <p class="sec-lead">“显示才交互、隐藏不交互”要落成代码，就得先把状态定死。下面三种态覆盖全部交互，没有第四种。</p>
+
+    <div class="states">
+      <div class="state">
+        <div class="stagebox">
+          <div class="bub">数据我翻完了，去看看结果？</div>
+          <div class="fig"><div class="boxfix" style="width:112px;height:118px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
+        <defs>
+          <radialGradient id="m11pet_body" cx="30%" cy="22%" r="78%">
+           <stop offset="0%" stop-color="#FF6D52"></stop>
+           <stop offset="28%" stop-color="#EB4033"></stop>
+           <stop offset="70%" stop-color="#D8392E"></stop>
+           <stop offset="100%" stop-color="#9E1E16"></stop>
+         </radialGradient>
+          <linearGradient id="m11pet_limb" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#EF4B3E"></stop>
+      <stop offset="55%" stop-color="#D8392E"></stop>
+      <stop offset="100%" stop-color="#9B1D15"></stop>
+    </linearGradient>
+          <radialGradient id="m11pet_shoe" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#F75548"></stop>
+      <stop offset="55%" stop-color="#D8392E"></stop>
+      <stop offset="100%" stop-color="#8C1811"></stop>
+    </radialGradient>
+          <radialGradient id="m11pet_coin" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FFF099"></stop>
+      <stop offset="45%" stop-color="#F7C643"></stop>
+      <stop offset="100%" stop-color="#C98A12"></stop>
+    </radialGradient>
+          <linearGradient id="m11pet_arrow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF654D"></stop>
+      <stop offset="60%" stop-color="#E2392D"></stop>
+      <stop offset="100%" stop-color="#A61F16"></stop>
+    </linearGradient>
+          <linearGradient id="m11pet_gloss" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"></stop>
+            <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.08"></stop>
+            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"></stop>
+          </linearGradient>
+          <filter id="m11pet_softshadow" x="-15%" y="-15%" width="130%" height="130%">
+            <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#7A1811" flood-opacity="0.18"></feDropShadow>
+          </filter>
+        </defs>
+
+        <!-- Ground Shadow -->
+        <ellipse class="mascot-shadow" cx="200" cy="392" rx="88" ry="14" fill="#2A0B08" opacity="0.20"></ellipse>
+
+        <g class="mascot-body-group">
+          <!-- Lower Shadow Legs & Smooth Blind-Box Feet (zero jagged sole strokes) -->
+          <g>
+            <!-- Left Leg & Smooth Shoe -->
+            <g class="">
+              <!-- Short sturdy cylindrical leg -->
+              <path d="M 146 334 L 172 334 L 173 366 L 145 366 Z" fill="url(#m11pet_limb)"></path>
+              <rect x="145" y="334" width="27" height="10" fill="#7D140E" opacity="0.35"></rect>
+              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
+              <path d="M 131 371
+                       C 131 355, 141 348, 153.5 348
+                       C 166 348, 176 355, 176 371
+                       C 176 380, 167 384, 153.5 384
+                       C 140 384, 131 380, 131 371 Z" fill="url(#m11pet_shoe)"></path>
+              <path d="M 145 352 Q 158 346 171 354" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
+              <ellipse cx="151" cy="361" rx="8.5" ry="5.5" transform="rotate(-10 151 361)" fill="#FF9C8F" opacity="0.58"></ellipse>
+            </g>
+
+            <!-- Right Leg & Smooth Shoe -->
+            <g class="">
+              <!-- Short sturdy leg angled slightly outward -->
+              <path d="M 224 334 L 250 334 L 257 366 L 231 366 Z" fill="url(#m11pet_limb)"></path>
+              <path d="M 224 334 L 250 334 L 252 344 L 226 344 Z" fill="#7D140E" opacity="0.35"></path>
+              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
+              <path d="M 227 371
+                       C 227 355, 237 348, 249.5 348
+                       C 262 348, 272 355, 272 371
+                       C 272 380, 263 384, 249.5 384
+                       C 236 384, 227 380, 227 371 Z" fill="url(#m11pet_shoe)"></path>
+              <path d="M 231 354 Q 244 346 257 352" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
+              <path d="M 259 354 Q 268 361 268 372" fill="none" stroke="#FF9248" stroke-width="2.4" stroke-linecap="round" opacity="0.68"></path>
+              <ellipse cx="249" cy="361" rx="8.5" ry="5.5" transform="rotate(10 249 361)" fill="#FF9C8F" opacity="0.55"></ellipse>
+            </g>
+          </g>
+
+          <!-- Arms behind/side -->
+          
+        <g>
+          <path d="M 110 244 Q 88 268 102 292" fill="none" stroke="url(#m11pet_limb)" stroke-width="18" stroke-linecap="round"></path>
+          
+        <g transform="translate(105, 292) rotate(10) scale(1, 1)">
+          <!-- Main rounded fist -->
+          <path d="M -12 -8 C -15 2, -11 13, 0 13 C 10 13, 15 5, 13 -5 C 11 -12, 1 -14, -6 -11 Z" fill="url(#m11pet_shoe)"></path>
+          <!-- Distinct tucked thumb on inner/top side -->
+          <path d="M 3 -11 C 11 -14, 17 -7, 13 0 C 10 5, 3 4, 0 0" fill="url(#m11pet_shoe)" stroke="#8C1811" stroke-width="1.6" stroke-linecap="round"></path>
+          <!-- Knuckle crease -->
+          <path d="M -8 2 Q -2 6 5 4" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.55"></path>
+          <ellipse cx="-3" cy="-5" rx="5" ry="2.6" transform="rotate(-18 -3 -5)" fill="#FF9C8F" opacity="0.55"></ellipse>
+        </g>
+      
+        </g>
+      
+          
+        <g class="wave-arm-r">
+          <path d="M 290 236 Q 324 210 330 176" fill="none" stroke="url(#m11pet_limb)" stroke-width="18" stroke-linecap="round"></path>
+          <g class="wave-wrist-r">
+            
+          <g transform="translate(331, 171) rotate(14) scale(1, 1)">
+            <path d="M -7 12
+                     C -12 10, -14 4, -14 -1
+                     C -16 -4, -16 -9, -12 -11
+                     C -10 -12, -8 -10, -7 -8
+                     C -5 -15, 1 -18, 8 -16
+                     C 15 -14, 17 -4, 15 5
+                     C 13 12, 3 15, -7 12 Z" fill="url(#m11pet_shoe)" stroke="#8C1811" stroke-width="1.1" stroke-linejoin="round"></path>
+            <!-- Soft, subtle crease blending thumb into palm -->
+            <path d="M -8 -6 Q -6 -1 -2 1" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.62"></path>
+            <ellipse cx="4" cy="-7" rx="6" ry="3.4" transform="rotate(-18 4 -7)" fill="#FF9C8F" opacity="0.58"></ellipse>
+          </g>
+        
+          </g>
+          <g class="wave-arcs">
+            <path d="M 352 158 Q 361 170 353 182" fill="none" stroke="#D8392E" stroke-width="3.5" stroke-linecap="round"></path>
+            <path d="M 362 152 Q 373 170 363 188" fill="none" stroke="#FF6B52" stroke-width="3" stroke-linecap="round" opacity="0.8"></path>
+            <path d="M 309 156 Q 302 167 308 178" fill="none" stroke="#D8392E" stroke-width="3" stroke-linecap="round" opacity="0.75"></path>
+          </g>
+        </g>
+      
+
+          <!-- Upper Shadow Antenna / 呆毛 (5 selectable styles) -->
+          <g class="mascot-antenna">
+            
+                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#C9281E" stroke-width="11" stroke-linecap="round"></path>
+                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#FF5E4A" stroke-width="5" stroke-linecap="round" transform="translate(-1.5, -1)"></path>
+                <circle cx="224" cy="45" r="7.5" fill="url(#m11pet_shoe)"></circle>
+                <circle cx="221.5" cy="42.5" r="2.5" fill="#FFB2A6" opacity="0.85"></circle>
+              
+          </g>
+
+          <!-- Main Body: Solid Bullish Candlestick Rounded Rectangle -->
+          <g filter="url(#m11pet_softshadow)">
+            <rect x="108" y="96" width="184" height="244" rx="44" ry="44" fill="url(#m11pet_body)"></rect>
+            <!-- Rim highlight -->
+            <rect x="110" y="98" width="180" height="240" rx="42" ry="42" fill="none" stroke="#FF8875" stroke-width="2.2" opacity="0.65"></rect>
+            <!-- Glossy resin specular sheen -->
+            
+              <path d="M 118 148 Q 118 106 164 106 L 230 106 Q 175 118 142 162 Q 124 185 118 220 Z" fill="url(#m11pet_gloss)"></path>
+              <ellipse cx="144" cy="126" rx="18" ry="6" transform="rotate(-24 144 126)" fill="#FFFFFF" opacity="0.32"></ellipse>
+            
+          </g>
+
+          <!-- Face Layer -->
+          <g>
+            
+      <g>
+        <ellipse cx="141" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
+        <circle cx="136" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
+        <circle cx="143" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
+        <ellipse cx="259" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
+        <circle cx="254" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
+        <circle cx="261" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
+      </g>
+    
+            
+        <g>
+          <path d="M 140 204 Q 158 185 176 204" fill="none" stroke="#2D1512" stroke-width="7.5" stroke-linecap="round"></path>
+          <path d="M 148.1 197 Q 158 189 166.1 196" fill="none" stroke="#6B3C35" stroke-width="2" stroke-linecap="round" opacity="0.7"></path>
+        </g>
+      
+        <g>
+          <path d="M 224 204 Q 242 185 260 204" fill="none" stroke="#2D1512" stroke-width="7.5" stroke-linecap="round"></path>
+          <path d="M 232.1 197 Q 242 189 250.1 196" fill="none" stroke="#6B3C35" stroke-width="2" stroke-linecap="round" opacity="0.7"></path>
+        </g>
+      
+            
+        <path d="M 176 221 Q 200 225 224 221 Q 226 253 200 253 Q 174 253 176 221 Z" fill="#4C1512"></path>
+        <path d="M 182 222 Q 200 225 218 222 Q 214 231 200 231 Q 186 231 182 222 Z" fill="#FFFFFF"></path>
+        <ellipse cx="200" cy="246" rx="13" ry="7.5" fill="#F88B83"></ellipse>
+      
+            
+          </g>
+
+          <!-- Front Props (e.g. hand on chin) -->
+          
+        </g>
+      </svg></div></div>
+        </div>
+        <div class="st-name">展开态</div>
+        <div class="st-desc">96–120px · 可拖动<br>可点部位 · 点击开面板</div>
+      </div>
+      <div class="state">
+        <div class="stagebox">
+          <div class="dot-pulse"></div>
+          <div class="ball">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M16 7.4c0-2.8 2.6-2.9 2.6-4.6" stroke="#D8392E" stroke-width="1.7" stroke-linecap="round"/>
+              <rect x="6.3" y="7.1" width="19.4" height="21" rx="6" fill="#D8392E"/>
+              <ellipse cx="12.4" cy="16.1" rx="2.3" ry="2.6" fill="#26090A"/>
+              <ellipse cx="19.6" cy="16.1" rx="2.3" ry="2.6" fill="#26090A"/>
+              <ellipse cx="13.1" cy="15.3" rx=".8" ry=".9" fill="#fff"/>
+              <ellipse cx="20.3" cy="15.3" rx=".8" ry=".9" fill="#fff"/>
+              <path d="M13.5 20.3c.9 1.7 4.1 1.7 5 0" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </div>
+        </div>
+        <div class="st-name">收拢态</div>
+        <div class="st-desc">44px 圆标 · 静止<br>点击照常开面板</div>
+      </div>
+      <div class="state">
+        <div class="stagebox edge">
+          <div class="edge-line"></div>
+          <div class="peek">
+            <svg viewBox="0 0 72 70" fill="none">
+              <rect x="51" y="20" width="30" height="52" rx="10" fill="#D8392E"/>
+              <ellipse cx="57" cy="30" rx="3.6" ry="7" fill="#FF6B52" opacity=".4"/>
+              <path d="M56 22 C 55 9, 46 5, 36 7" stroke="#C9281E" stroke-width="5.6" stroke-linecap="round"/>
+              <path d="M56 22 C 55 9, 46 5, 36 7" stroke="#FF6B52" stroke-width="2.4" stroke-linecap="round"/>
+              <circle cx="35" cy="7" r="4.4" fill="#D8392E"/>
+              <circle cx="33.6" cy="5.6" r="1.5" fill="#FFB2A6" opacity=".85"/>
+            </svg>
+          </div>
+        </div>
+        <div class="st-name">边缘态</div>
+        <div class="st-desc">只露一根呆毛<br>悬停显形 · 点击召回</div>
+      </div>
+    </div>
+
+    <table>
+      <thead><tr><th style="width:110px">态</th><th style="width:150px">尺寸</th><th>交互</th><th style="width:230px">怎么进入</th></tr></thead>
+      <tbody>
+        <tr><td>展开</td><td class="mono">96–120px</td><td>拖动改位置；点部位触发动作与一句台词；单击开助手面板</td><td>用户主动召唤；有事件提示时自动展开一次</td></tr>
+        <tr><td>收拢</td><td class="mono">44px</td><td>只剩入口：单击开面板，不做任何动效</td><td>用户点收起；或 30s 无事件后自动收</td></tr>
+        <tr><td>边缘</td><td class="mono">呆毛</td><td>静止时零交互；鼠标进入热区才显形，点击召回</td><td>拖到视口边缘松手 2 秒</td></tr>
+      </tbody>
+    </table>
+
+    <p class="sec-lead" style="margin-top:22px">三种态的尺寸差，正好对应 03 那张实测图：<b>展开态必须 ≥96px，收拢态只能放扁平标记</b> —— 44px 的角色等于一团红。</p>
+  </section>
+
+  <!-- ===== 03 尺寸 ===== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no mono">03</span>
+      <h2>尺子还是那把：96px 是分水岭</h2>
       <span class="cn mono">真实矢量渲染 · 非缩放位图</span>
     </div>
-    <p class="sec-lead">同一份 SVG，按真实像素渲染。下面每个尺寸都是它在该像素下真实的样子，不是等比缩放效果图。</p>
+    <p class="sec-lead">v1 的实测结论没变，只是现在有了明确用途：展开态用它，收拢态不用它。</p>
 
     <div class="sheet">
       <div class="row light">
         <div class="tag mono">亮底 LIGHT</div>
-        <div class="ruler">
-          <div class="u"><div class="box" style="width:16px;height:18px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
+        <div class="ruler"><div class="u"><div class="box" style="width:16px;height:18px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
         <defs>
           <radialGradient id="m11rL0_body" cx="30%" cy="22%" r="78%">
            <stop offset="0%" stop-color="#FF6D52"></stop>
@@ -1664,14 +2008,12 @@
           <!-- Front Props (e.g. hand on chin) -->
           
         </g>
-      </svg></div><div class="lab mono">140px</div></div>
-        </div>
-        <div class="cut"><span class="ln"></span><span class="mono">96px · 最小可用尺寸</span><span class="ln"></span></div>
+      </svg></div><div class="lab mono">140px</div></div></div>
+        <div class="cut"><span class="ln"></span><span class="mono">96px · 展开态下限</span><span class="ln"></span></div>
       </div>
       <div class="row dark">
         <div class="tag mono">暗底 DARK（站点默认）</div>
-        <div class="ruler">
-          <div class="u"><div class="box" style="width:16px;height:18px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
+        <div class="ruler"><div class="u"><div class="box" style="width:16px;height:18px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
         <defs>
           <radialGradient id="m11rD0_body" cx="30%" cy="22%" r="78%">
            <stop offset="0%" stop-color="#FF6D52"></stop>
@@ -2909,1196 +3251,173 @@
           <!-- Front Props (e.g. hand on chin) -->
           
         </g>
-      </svg></div><div class="lab mono">140px</div></div>
-        </div>
+      </svg></div><div class="lab mono">140px</div></div></div>
+        <div class="cut"><span class="ln"></span><span class="mono">96px 在暗底同样清晰 · 暗底无需额外处理阴影</span><span class="ln"></span></div>
       </div>
-    </div>
-
-    <table>
-      <thead><tr><th style="width:110px">尺寸</th><th>实际能读到什么</th><th style="width:300px">判定</th></tr></thead>
-      <tbody>
-        <tr class="no"><td class="num">16 / 24 / 32</td><td>一团红，只认得出那根呆毛</td><td>favicon、侧栏 rail、任何小图标位 —— <b>不换</b></td></tr>
-        <tr class="no"><td class="num">48</td><td>看得出有脸，表情完全不可辨</td><td>只在“多角色并排”里当点缀</td></tr>
-        <tr class="no"><td class="num">64</td><td>表情轮廓可辨，道具（放大镜）糊成一坨</td><td>勉强，不推荐单独出现</td></tr>
-        <tr><td class="num" style="color:var(--red)">96</td><td>五官、腮红、道具都清楚</td><td><b>最小可用尺寸</b> —— 空状态、加载、提示卡</td></tr>
-        <tr><td class="num" style="color:var(--red)">140 +</td><td>神态成立，动效才有意义</td><td>主插图、引导页、登录页、分享物料</td></tr>
-      </tbody>
-    </table>
-  </section>
-
-  <!-- ===== 02 四个方案 ===== -->
-  <section>
-    <div class="sec-head">
-      <span class="sec-no mono">02</span>
-      <h2>四个用法，按性价比排序</h2>
-      <span class="cn mono">01 主力 · 02 推荐 · 03 押后 · 04 并行</span>
-    </div>
-
-    <div class="plans">
-
-      <!-- 方案 01 -->
-      <div class="plan">
-        <div class="top">
-          <span class="id rec mono">01</span>
-          <div>
-            <h3>状态位接管：把“暂无数据”换成它</h3>
-            <p class="pos">站点有 16 个页面在用同一个 <span class="mono">EmptyState</span> 组件，全站共用一处代码。改这一个文件，16 个页面同时有品牌感。</p>
-          </div>
-          <span class="badge r">建议先做</span>
-        </div>
-        <div class="body">
-          <div class="txt">
-            <div class="kv"><span class="k mono">放哪</span><div class="v">选股无命中、自选空列表、回测没跑过、新闻该时段没抓到、连板数据没回填、财务无数据、引导页 5 步、登录页 —— 全是“人在等一个结果”的位置</div></div>
-            <div class="kv"><span class="k mono">用哪张</span><div class="v">
-              <strong>惊讶</strong> 空数据 ／ <strong>发愁</strong> 无命中 ／ <strong>加载</strong> 跑批中 ／ <strong>欢呼</strong> 回填完成 ／ <strong>犯困</strong> 收盘后没数据 —— 五种情绪对应五种状态，不混用</div></div>
-            <div class="kv"><span class="k mono">怎么做</span><div class="v">新建 <span class="mono">Mascot</span> 组件，进 <span class="mono">EmptyState.tsx</span> 内部替换掉 lucide 图标位；<strong>16 个调用页面的代码一行都不用改</strong></div></div>
-            <div class="cost"><span>组件 0.5 天</span><span>16 处视觉核对 0.5 天</span><span class="warn">需重建镜像才在 3018 生效</span></div>
-          </div>
-          <div>
-            <div class="demo" style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-              <div>
-                <div class="ui">
-                  <div class="pane center">
-                    <svg class="ico" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                      <rect x="2" y="6" width="20" height="8" rx="1"/><path d="M17 14v7"/><path d="M7 14v7"/><path d="M17 3v3"/><path d="M7 3v3"/><path d="M10 14 2.3 6.3"/><path d="m14 6 7.7 7.7"/><path d="m8 6 8 8"/>
-                    </svg>
-                    <div class="t">当前筛选下没有命中标的</div>
-                    <div class="h">换一组条件，或者把涨幅区间放宽</div>
-                  </div>
-                  <div class="foot"><span>现在</span><span>lucide Construction 40px</span></div>
-                </div>
-              </div>
-              <div>
-                <div class="ui">
-                  <div class="pane center">
-                    <div class="viz" style="height:118px"><div class="boxfix" style="width:110px;height:116px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
-        <defs>
-          <radialGradient id="m5sur_body" cx="30%" cy="22%" r="78%">
-           <stop offset="0%" stop-color="#FF6D52"></stop>
-           <stop offset="28%" stop-color="#EB4033"></stop>
-           <stop offset="70%" stop-color="#D8392E"></stop>
-           <stop offset="100%" stop-color="#9E1E16"></stop>
-         </radialGradient>
-          <linearGradient id="m5sur_limb" x1="20%" y1="0%" x2="80%" y2="100%">
-      <stop offset="0%" stop-color="#EF4B3E"></stop>
-      <stop offset="55%" stop-color="#D8392E"></stop>
-      <stop offset="100%" stop-color="#9B1D15"></stop>
-    </linearGradient>
-          <radialGradient id="m5sur_shoe" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#F75548"></stop>
-      <stop offset="55%" stop-color="#D8392E"></stop>
-      <stop offset="100%" stop-color="#8C1811"></stop>
-    </radialGradient>
-          <radialGradient id="m5sur_coin" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#FFF099"></stop>
-      <stop offset="45%" stop-color="#F7C643"></stop>
-      <stop offset="100%" stop-color="#C98A12"></stop>
-    </radialGradient>
-          <linearGradient id="m5sur_arrow" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FF654D"></stop>
-      <stop offset="60%" stop-color="#E2392D"></stop>
-      <stop offset="100%" stop-color="#A61F16"></stop>
-    </linearGradient>
-          <linearGradient id="m5sur_gloss" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"></stop>
-            <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.08"></stop>
-            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"></stop>
-          </linearGradient>
-          <filter id="m5sur_softshadow" x="-15%" y="-15%" width="130%" height="130%">
-            <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#7A1811" flood-opacity="0.18"></feDropShadow>
-          </filter>
-        </defs>
-
-        <!-- Ground Shadow -->
-        <ellipse class="mascot-shadow" cx="200" cy="392" rx="88" ry="14" fill="#2A0B08" opacity="0.20"></ellipse>
-
-        <g class="mascot-body-group">
-          <!-- Lower Shadow Legs & Smooth Blind-Box Feet (zero jagged sole strokes) -->
-          <g>
-            <!-- Left Leg & Smooth Shoe -->
-            <g class="">
-              <!-- Short sturdy cylindrical leg -->
-              <path d="M 146 334 L 172 334 L 173 366 L 145 366 Z" fill="url(#m5sur_limb)"></path>
-              <rect x="145" y="334" width="27" height="10" fill="#7D140E" opacity="0.35"></rect>
-              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
-              <path d="M 131 371
-                       C 131 355, 141 348, 153.5 348
-                       C 166 348, 176 355, 176 371
-                       C 176 380, 167 384, 153.5 384
-                       C 140 384, 131 380, 131 371 Z" fill="url(#m5sur_shoe)"></path>
-              <path d="M 145 352 Q 158 346 171 354" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
-              <ellipse cx="151" cy="361" rx="8.5" ry="5.5" transform="rotate(-10 151 361)" fill="#FF9C8F" opacity="0.58"></ellipse>
-            </g>
-
-            <!-- Right Leg & Smooth Shoe -->
-            <g class="">
-              <!-- Short sturdy leg angled slightly outward -->
-              <path d="M 224 334 L 250 334 L 257 366 L 231 366 Z" fill="url(#m5sur_limb)"></path>
-              <path d="M 224 334 L 250 334 L 252 344 L 226 344 Z" fill="#7D140E" opacity="0.35"></path>
-              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
-              <path d="M 227 371
-                       C 227 355, 237 348, 249.5 348
-                       C 262 348, 272 355, 272 371
-                       C 272 380, 263 384, 249.5 384
-                       C 236 384, 227 380, 227 371 Z" fill="url(#m5sur_shoe)"></path>
-              <path d="M 231 354 Q 244 346 257 352" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
-              <path d="M 259 354 Q 268 361 268 372" fill="none" stroke="#FF9248" stroke-width="2.4" stroke-linecap="round" opacity="0.68"></path>
-              <ellipse cx="249" cy="361" rx="8.5" ry="5.5" transform="rotate(10 249 361)" fill="#FF9C8F" opacity="0.55"></ellipse>
-            </g>
-          </g>
-
-          <!-- Arms behind/side -->
-          
-        <g class="hips-arm-l">
-          <path d="M 110 240 Q 74 268 103 289" fill="none" stroke="url(#m5sur_limb)" stroke-width="19" stroke-linecap="round"></path>
-          
-        <g transform="translate(106, 289) rotate(12) scale(1, 1)">
-          <!-- Main rounded fist -->
-          <path d="M -12 -8 C -15 2, -11 13, 0 13 C 10 13, 15 5, 13 -5 C 11 -12, 1 -14, -6 -11 Z" fill="url(#m5sur_shoe)"></path>
-          <!-- Distinct tucked thumb on inner/top side -->
-          <path d="M 3 -11 C 11 -14, 17 -7, 13 0 C 10 5, 3 4, 0 0" fill="url(#m5sur_shoe)" stroke="#8C1811" stroke-width="1.6" stroke-linecap="round"></path>
-          <!-- Knuckle crease -->
-          <path d="M -8 2 Q -2 6 5 4" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.55"></path>
-          <ellipse cx="-3" cy="-5" rx="5" ry="2.6" transform="rotate(-18 -3 -5)" fill="#FF9C8F" opacity="0.55"></ellipse>
-        </g>
-      
-        </g>
-      
-          
-        <g class="hips-arm-r">
-          <path d="M 290 240 Q 326 268 297 289" fill="none" stroke="url(#m5sur_limb)" stroke-width="19" stroke-linecap="round"></path>
-          
-        <g transform="translate(294, 289) rotate(-12) scale(-1, 1)">
-          <!-- Main rounded fist -->
-          <path d="M -12 -8 C -15 2, -11 13, 0 13 C 10 13, 15 5, 13 -5 C 11 -12, 1 -14, -6 -11 Z" fill="url(#m5sur_shoe)"></path>
-          <!-- Distinct tucked thumb on inner/top side -->
-          <path d="M 3 -11 C 11 -14, 17 -7, 13 0 C 10 5, 3 4, 0 0" fill="url(#m5sur_shoe)" stroke="#8C1811" stroke-width="1.6" stroke-linecap="round"></path>
-          <!-- Knuckle crease -->
-          <path d="M -8 2 Q -2 6 5 4" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.55"></path>
-          <ellipse cx="-3" cy="-5" rx="5" ry="2.6" transform="rotate(-18 -3 -5)" fill="#FF9C8F" opacity="0.55"></ellipse>
-        </g>
-      
-        </g>
-      
-
-          <!-- Upper Shadow Antenna / 呆毛 (5 selectable styles) -->
-          <g class="mascot-antenna">
-            
-                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#C9281E" stroke-width="11" stroke-linecap="round"></path>
-                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#FF5E4A" stroke-width="5" stroke-linecap="round" transform="translate(-1.5, -1)"></path>
-                <circle cx="224" cy="45" r="7.5" fill="url(#m5sur_shoe)"></circle>
-                <circle cx="221.5" cy="42.5" r="2.5" fill="#FFB2A6" opacity="0.85"></circle>
-              
-          </g>
-
-          <!-- Main Body: Solid Bullish Candlestick Rounded Rectangle -->
-          <g filter="url(#m5sur_softshadow)">
-            <rect x="108" y="96" width="184" height="244" rx="44" ry="44" fill="url(#m5sur_body)"></rect>
-            <!-- Rim highlight -->
-            <rect x="110" y="98" width="180" height="240" rx="42" ry="42" fill="none" stroke="#FF8875" stroke-width="2.2" opacity="0.65"></rect>
-            <!-- Glossy resin specular sheen -->
-            
-              <path d="M 118 148 Q 118 106 164 106 L 230 106 Q 175 118 142 162 Q 124 185 118 220 Z" fill="url(#m5sur_gloss)"></path>
-              <ellipse cx="144" cy="126" rx="18" ry="6" transform="rotate(-24 144 126)" fill="#FFFFFF" opacity="0.32"></ellipse>
-            
-          </g>
-
-          <!-- Face Layer -->
-          <g>
-            
-      <g>
-        <ellipse cx="141" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
-        <circle cx="136" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
-        <circle cx="143" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
-        <ellipse cx="259" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
-        <circle cx="254" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
-        <circle cx="261" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
-      </g>
-    
-            
-        <g>
-          <circle cx="158" cy="198" r="19.5" fill="#2D1512"></circle>
-          <ellipse cx="158" cy="201" rx="16.575" ry="14.04" fill="#3D1C17"></ellipse>
-          <circle cx="151.76" cy="191.37" r="6.24" fill="#FFFFFF"></circle>
-          <circle cx="163.46" cy="201.12" r="2.925" fill="#FFFFFF" opacity="0.9"></circle>
-        </g>
-      
-        <g>
-          <circle cx="242" cy="198" r="19.5" fill="#2D1512"></circle>
-          <ellipse cx="242" cy="201" rx="16.575" ry="14.04" fill="#3D1C17"></ellipse>
-          <circle cx="235.76" cy="191.37" r="6.24" fill="#FFFFFF"></circle>
-          <circle cx="247.46" cy="201.12" r="2.925" fill="#FFFFFF" opacity="0.9"></circle>
-        </g>
-      
-            
-        <ellipse cx="200" cy="236" rx="11" ry="13.5" fill="#4C1512"></ellipse>
-        <ellipse cx="200" cy="242" rx="6.5" ry="5" fill="#F88B83"></ellipse>
-      
-            
-          </g>
-
-          <!-- Front Props (e.g. hand on chin) -->
-          
-        </g>
-      </svg></div></div>
-                    <div class="t">当前筛选下没有命中标的</div>
-                    <div class="h">换一组条件，或者把涨幅区间放宽</div>
-                  </div>
-                  <div class="foot"><span>改后</span><span>惊讶 · 116px</span></div>
-                </div>
-              </div>
-            </div>
-            <div class="cap">同一句文案，左：现在的灰线图标 ／ 右：角色化空状态</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 方案 02 -->
-      <div class="plan">
-        <div class="top">
-          <span class="id rec mono">02</span>
-          <div>
-            <h3>解说员：站在需要解释的地方</h3>
-            <p class="pos">指标体系、名词解释、免责声明、策略说明 —— 这些位置本来就该有人说话，现在是纯文字。</p>
-          </div>
-          <span class="badge r">推荐</span>
-        </div>
-        <div class="body">
-          <div class="txt">
-            <div class="kv"><span class="k mono">放哪</span><div class="v">指标说明卡、术语浮层、策略卡片的说明区、引导页每一步的右侧、免责声明块</div></div>
-            <div class="kv"><span class="k mono">用哪张</span><div class="v"><strong>放大镜</strong> “这个指标怎么算、从哪来” ／ <strong>叉腰</strong> “结论：这是环境不是信号” ／ <strong>招手</strong> 首次使用</div></div>
-            <div class="kv"><span class="k mono">为什么值得</span><div class="v">宗旨是“把工具交给散户，把判断留给自己”。界面上的解释文字越像人说的，这句话才立得住。放大镜是唯一一个既能当道具、又不暗示方向的姿态</div></div>
-            <div class="cost"><span>1–2 天</span><span>主要成本在写文案</span></div>
-          </div>
-          <div>
-            <div class="demo">
-              <div class="card-news">
-                <div style="display:grid;grid-template-columns:1fr 116px;gap:20px;align-items:center">
-                  <div>
-                    <div class="lab mono">指标说明</div>
-                    <div class="name">主力净流入</div>
-                    <div class="desc">按逐笔成交金额与主动方向推算的资金净额。它只描述“钱往哪边走”，不预测“明天涨不涨”。</div>
-                    <div class="src mono">来源 · 盘后成交明细</div>
-                  </div>
-                  <div class="viz" style="height:110px"><div class="boxfix" style="width:99px;height:104px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
-        <defs>
-          <radialGradient id="m10mag_body" cx="30%" cy="22%" r="78%">
-           <stop offset="0%" stop-color="#FF6D52"></stop>
-           <stop offset="28%" stop-color="#EB4033"></stop>
-           <stop offset="70%" stop-color="#D8392E"></stop>
-           <stop offset="100%" stop-color="#9E1E16"></stop>
-         </radialGradient>
-          <linearGradient id="m10mag_limb" x1="20%" y1="0%" x2="80%" y2="100%">
-      <stop offset="0%" stop-color="#EF4B3E"></stop>
-      <stop offset="55%" stop-color="#D8392E"></stop>
-      <stop offset="100%" stop-color="#9B1D15"></stop>
-    </linearGradient>
-          <radialGradient id="m10mag_shoe" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#F75548"></stop>
-      <stop offset="55%" stop-color="#D8392E"></stop>
-      <stop offset="100%" stop-color="#8C1811"></stop>
-    </radialGradient>
-          <radialGradient id="m10mag_coin" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#FFF099"></stop>
-      <stop offset="45%" stop-color="#F7C643"></stop>
-      <stop offset="100%" stop-color="#C98A12"></stop>
-    </radialGradient>
-          <linearGradient id="m10mag_arrow" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FF654D"></stop>
-      <stop offset="60%" stop-color="#E2392D"></stop>
-      <stop offset="100%" stop-color="#A61F16"></stop>
-    </linearGradient>
-          <linearGradient id="m10mag_gloss" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"></stop>
-            <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.08"></stop>
-            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"></stop>
-          </linearGradient>
-          <filter id="m10mag_softshadow" x="-15%" y="-15%" width="130%" height="130%">
-            <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#7A1811" flood-opacity="0.18"></feDropShadow>
-          </filter>
-        </defs>
-
-        <!-- Ground Shadow -->
-        <ellipse class="mascot-shadow" cx="200" cy="392" rx="88" ry="14" fill="#2A0B08" opacity="0.20"></ellipse>
-
-        <g class="mascot-body-group">
-          <!-- Lower Shadow Legs & Smooth Blind-Box Feet (zero jagged sole strokes) -->
-          <g>
-            <!-- Left Leg & Smooth Shoe -->
-            <g class="">
-              <!-- Short sturdy cylindrical leg -->
-              <path d="M 146 334 L 172 334 L 173 366 L 145 366 Z" fill="url(#m10mag_limb)"></path>
-              <rect x="145" y="334" width="27" height="10" fill="#7D140E" opacity="0.35"></rect>
-              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
-              <path d="M 131 371
-                       C 131 355, 141 348, 153.5 348
-                       C 166 348, 176 355, 176 371
-                       C 176 380, 167 384, 153.5 384
-                       C 140 384, 131 380, 131 371 Z" fill="url(#m10mag_shoe)"></path>
-              <path d="M 145 352 Q 158 346 171 354" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
-              <ellipse cx="151" cy="361" rx="8.5" ry="5.5" transform="rotate(-10 151 361)" fill="#FF9C8F" opacity="0.58"></ellipse>
-            </g>
-
-            <!-- Right Leg & Smooth Shoe -->
-            <g class="">
-              <!-- Short sturdy leg angled slightly outward -->
-              <path d="M 224 334 L 250 334 L 257 366 L 231 366 Z" fill="url(#m10mag_limb)"></path>
-              <path d="M 224 334 L 250 334 L 252 344 L 226 344 Z" fill="#7D140E" opacity="0.35"></path>
-              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
-              <path d="M 227 371
-                       C 227 355, 237 348, 249.5 348
-                       C 262 348, 272 355, 272 371
-                       C 272 380, 263 384, 249.5 384
-                       C 236 384, 227 380, 227 371 Z" fill="url(#m10mag_shoe)"></path>
-              <path d="M 231 354 Q 244 346 257 352" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
-              <path d="M 259 354 Q 268 361 268 372" fill="none" stroke="#FF9248" stroke-width="2.4" stroke-linecap="round" opacity="0.68"></path>
-              <ellipse cx="249" cy="361" rx="8.5" ry="5.5" transform="rotate(10 249 361)" fill="#FF9C8F" opacity="0.55"></ellipse>
-            </g>
-          </g>
-
-          <!-- Arms behind/side -->
-          
-        <g>
-          <path d="M 110 245 Q 84 268 102 292" fill="none" stroke="url(#m10mag_limb)" stroke-width="18" stroke-linecap="round"></path>
-          
-        <g transform="translate(105, 292) rotate(10) scale(1, 1)">
-          <!-- Main rounded fist -->
-          <path d="M -12 -8 C -15 2, -11 13, 0 13 C 10 13, 15 5, 13 -5 C 11 -12, 1 -14, -6 -11 Z" fill="url(#m10mag_shoe)"></path>
-          <!-- Distinct tucked thumb on inner/top side -->
-          <path d="M 3 -11 C 11 -14, 17 -7, 13 0 C 10 5, 3 4, 0 0" fill="url(#m10mag_shoe)" stroke="#8C1811" stroke-width="1.6" stroke-linecap="round"></path>
-          <!-- Knuckle crease -->
-          <path d="M -8 2 Q -2 6 5 4" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.55"></path>
-          <ellipse cx="-3" cy="-5" rx="5" ry="2.6" transform="rotate(-18 -3 -5)" fill="#FF9C8F" opacity="0.55"></ellipse>
-        </g>
-      
-        </g>
-      
-          
-        <g class="mag-scan-group">
-          <path d="M 290 252 Q 312 252 320 234" fill="none" stroke="url(#m10mag_limb)" stroke-width="19" stroke-linecap="round"></path>
-        </g>
-      
-
-          <!-- Upper Shadow Antenna / 呆毛 (5 selectable styles) -->
-          <g class="mascot-antenna">
-            
-                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#C9281E" stroke-width="11" stroke-linecap="round"></path>
-                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#FF5E4A" stroke-width="5" stroke-linecap="round" transform="translate(-1.5, -1)"></path>
-                <circle cx="224" cy="45" r="7.5" fill="url(#m10mag_shoe)"></circle>
-                <circle cx="221.5" cy="42.5" r="2.5" fill="#FFB2A6" opacity="0.85"></circle>
-              
-          </g>
-
-          <!-- Main Body: Solid Bullish Candlestick Rounded Rectangle -->
-          <g filter="url(#m10mag_softshadow)">
-            <rect x="108" y="96" width="184" height="244" rx="44" ry="44" fill="url(#m10mag_body)"></rect>
-            <!-- Rim highlight -->
-            <rect x="110" y="98" width="180" height="240" rx="42" ry="42" fill="none" stroke="#FF8875" stroke-width="2.2" opacity="0.65"></rect>
-            <!-- Glossy resin specular sheen -->
-            
-              <path d="M 118 148 Q 118 106 164 106 L 230 106 Q 175 118 142 162 Q 124 185 118 220 Z" fill="url(#m10mag_gloss)"></path>
-              <ellipse cx="144" cy="126" rx="18" ry="6" transform="rotate(-24 144 126)" fill="#FFFFFF" opacity="0.32"></ellipse>
-            
-          </g>
-
-          <!-- Face Layer -->
-          <g>
-            
-      <g>
-        <ellipse cx="141" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
-        <circle cx="136" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
-        <circle cx="143" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
-        <ellipse cx="259" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
-        <circle cx="254" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
-        <circle cx="261" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
-      </g>
-    
-            
-        <g>
-          <path d="M 140 204 Q 158 185 176 204" fill="none" stroke="#2D1512" stroke-width="7.5" stroke-linecap="round"></path>
-          <path d="M 148.1 197 Q 158 189 166.1 196" fill="none" stroke="#6B3C35" stroke-width="2" stroke-linecap="round" opacity="0.7"></path>
-        </g>
-      
-        <g>
-          <path d="M 224 204 Q 242 185 260 204" fill="none" stroke="#2D1512" stroke-width="7.5" stroke-linecap="round"></path>
-          <path d="M 232.1 197 Q 242 189 250.1 196" fill="none" stroke="#6B3C35" stroke-width="2" stroke-linecap="round" opacity="0.7"></path>
-        </g>
-      
-            
-        <path d="M 176 221 Q 200 225 224 221 Q 226 253 200 253 Q 174 253 176 221 Z" fill="#4C1512"></path>
-        <path d="M 182 222 Q 200 225 218 222 Q 214 231 200 231 Q 186 231 182 222 Z" fill="#FFFFFF"></path>
-        <ellipse cx="200" cy="246" rx="13" ry="7.5" fill="#F88B83"></ellipse>
-      
-            
-          </g>
-
-          <!-- Front Props (e.g. hand on chin) -->
-          
-        <g class="mag-scan-group" filter="url(#m10mag_softshadow)">
-          <!-- Back layer: upright thumb on the LEFT side of the handle + lower palm -->
-          <ellipse cx="310" cy="222" rx="8.5" ry="13.5" transform="rotate(-8 310 222)" fill="url(#m10mag_shoe)"></ellipse>
-          <ellipse cx="322" cy="238" rx="14" ry="11" fill="#9E1D15"></ellipse>
-          <ellipse cx="308" cy="216" rx="3.2" ry="5" transform="rotate(-8 308 216)" fill="#FF9C8F" opacity="0.45"></ellipse>
-
-          <!-- Middle layer: 3D Magnifying Glass tilted ~20deg -->
-          <g transform="translate(332, 194) rotate(20)">
-            <!-- Handle shadow + main handle -->
-            <rect x="-8" y="13" width="12" height="46" rx="6" fill="#18181B"></rect>
-            <rect x="-6" y="12" width="12" height="46" rx="6" fill="#2E2E35" stroke="#4B4B55" stroke-width="1"></rect>
-            <!-- Lens rim + glass -->
-            <circle cx="-1.5" cy="-10" r="24.5" fill="#18181B"></circle>
-            <circle cx="0" cy="-11" r="24" fill="#E3F2FD" fill-opacity="0.6" stroke="#2E2E35" stroke-width="7.5"></circle>
-            <path d="M -12 -21 Q -4 -27 6 -23" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round"></path>
-          </g>
-
-          <!-- Front layer: plump smooth mitten fingers wrapping across front-right of handle -->
-          <g transform="translate(329, 229) rotate(20)">
-            <ellipse cx="2" cy="0" rx="14.5" ry="16.5" fill="url(#m10mag_shoe)" stroke="#8C1811" stroke-width="1.2"></ellipse>
-            <ellipse cx="5" cy="-7" rx="5.5" ry="3.5" transform="rotate(28 5 -7)" fill="#FFA899" opacity="0.65"></ellipse>
-          </g>
-        </g>
-      
-        </g>
-      </svg></div></div>
-                </div>
-              </div>
-              <div class="cap">96–120px 侧置，一屏最多一个</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 方案 03 -->
-      <div class="plan">
-        <div class="top">
-          <span class="id hold mono">03</span>
-          <div>
-            <h3>常驻陪伴：侧栏底部一个小仔</h3>
-            <p class="pos">每个页面都在，随路由换表情，静默不循环动效。想法很讨喜，但先别做。</p>
-          </div>
-          <span class="badge h">建议押后</span>
-        </div>
-        <div class="body">
-          <div class="txt">
-            <div class="kv"><span class="k mono">问题</span><div class="v">侧栏可用宽度只到 56–72px。按 01 的实测，这个区间<strong>表情已经糊了</strong>——右边就是真身，你自己看。要做就必须再画一套“精简变体”：去腮红、粗五官、收手脚，等于第二个资产</div></div>
-            <div class="kv"><span class="k mono">代价</span><div class="v">每页常驻渲染 + 动效常驻，是性能与注意力的双重开销；量化工作台的第一诉求是“别抢数据”</div></div>
-            <div class="kv"><span class="k mono">条件</span><div class="v">等 01 / 02 上线、有真实反馈之后再评估；那时也该先看“精简变体”值不值得画</div></div>
-          </div>
-          <div>
-            <div class="demo" style="display:flex;gap:16px;align-items:flex-start;justify-content:center">
-              <div class="rail">
-                <svg class="logo" viewBox="0 0 32 32" fill="none">
-                  <path d="M16 7.4c0-2.8 2.6-2.9 2.6-4.6" stroke="#D8392E" stroke-width="1.7" stroke-linecap="round"/>
-                  <rect x="6.3" y="7.1" width="19.4" height="21" rx="6" fill="#D8392E"/>
-                  <ellipse cx="12.4" cy="16.1" rx="2.3" ry="2.6" fill="#26090A"/>
-                  <ellipse cx="19.6" cy="16.1" rx="2.3" ry="2.6" fill="#26090A"/>
-                  <ellipse cx="13.1" cy="15.3" rx=".8" ry=".9" fill="#fff"/>
-                  <ellipse cx="20.3" cy="15.3" rx=".8" ry=".9" fill="#fff"/>
-                  <path d="M13.5 20.3c.9 1.7 4.1 1.7 5 0" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
-                </svg>
-                <div class="dots"><i></i><i></i><i></i><i></i><i></i></div>
-                <div class="bottom">
-                  <div class="m"><div class="boxfix" style="width:50px;height:52px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
-        <defs>
-          <radialGradient id="m9r52_body" cx="30%" cy="22%" r="78%">
-           <stop offset="0%" stop-color="#FF6D52"></stop>
-           <stop offset="28%" stop-color="#EB4033"></stop>
-           <stop offset="70%" stop-color="#D8392E"></stop>
-           <stop offset="100%" stop-color="#9E1E16"></stop>
-         </radialGradient>
-          <linearGradient id="m9r52_limb" x1="20%" y1="0%" x2="80%" y2="100%">
-      <stop offset="0%" stop-color="#EF4B3E"></stop>
-      <stop offset="55%" stop-color="#D8392E"></stop>
-      <stop offset="100%" stop-color="#9B1D15"></stop>
-    </linearGradient>
-          <radialGradient id="m9r52_shoe" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#F75548"></stop>
-      <stop offset="55%" stop-color="#D8392E"></stop>
-      <stop offset="100%" stop-color="#8C1811"></stop>
-    </radialGradient>
-          <radialGradient id="m9r52_coin" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#FFF099"></stop>
-      <stop offset="45%" stop-color="#F7C643"></stop>
-      <stop offset="100%" stop-color="#C98A12"></stop>
-    </radialGradient>
-          <linearGradient id="m9r52_arrow" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FF654D"></stop>
-      <stop offset="60%" stop-color="#E2392D"></stop>
-      <stop offset="100%" stop-color="#A61F16"></stop>
-    </linearGradient>
-          <linearGradient id="m9r52_gloss" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"></stop>
-            <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.08"></stop>
-            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"></stop>
-          </linearGradient>
-          <filter id="m9r52_softshadow" x="-15%" y="-15%" width="130%" height="130%">
-            <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#7A1811" flood-opacity="0.18"></feDropShadow>
-          </filter>
-        </defs>
-
-        <!-- Ground Shadow -->
-        <ellipse class="mascot-shadow" cx="200" cy="392" rx="88" ry="14" fill="#2A0B08" opacity="0.20"></ellipse>
-
-        <g class="mascot-body-group">
-          <!-- Lower Shadow Legs & Smooth Blind-Box Feet (zero jagged sole strokes) -->
-          <g>
-            <!-- Left Leg & Smooth Shoe -->
-            <g class="">
-              <!-- Short sturdy cylindrical leg -->
-              <path d="M 146 334 L 172 334 L 173 366 L 145 366 Z" fill="url(#m9r52_limb)"></path>
-              <rect x="145" y="334" width="27" height="10" fill="#7D140E" opacity="0.35"></rect>
-              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
-              <path d="M 131 371
-                       C 131 355, 141 348, 153.5 348
-                       C 166 348, 176 355, 176 371
-                       C 176 380, 167 384, 153.5 384
-                       C 140 384, 131 380, 131 371 Z" fill="url(#m9r52_shoe)"></path>
-              <path d="M 145 352 Q 158 346 171 354" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
-              <ellipse cx="151" cy="361" rx="8.5" ry="5.5" transform="rotate(-10 151 361)" fill="#FF9C8F" opacity="0.58"></ellipse>
-            </g>
-
-            <!-- Right Leg & Smooth Shoe -->
-            <g class="">
-              <!-- Short sturdy leg angled slightly outward -->
-              <path d="M 224 334 L 250 334 L 257 366 L 231 366 Z" fill="url(#m9r52_limb)"></path>
-              <path d="M 224 334 L 250 334 L 252 344 L 226 344 Z" fill="#7D140E" opacity="0.35"></path>
-              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
-              <path d="M 227 371
-                       C 227 355, 237 348, 249.5 348
-                       C 262 348, 272 355, 272 371
-                       C 272 380, 263 384, 249.5 384
-                       C 236 384, 227 380, 227 371 Z" fill="url(#m9r52_shoe)"></path>
-              <path d="M 231 354 Q 244 346 257 352" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
-              <path d="M 259 354 Q 268 361 268 372" fill="none" stroke="#FF9248" stroke-width="2.4" stroke-linecap="round" opacity="0.68"></path>
-              <ellipse cx="249" cy="361" rx="8.5" ry="5.5" transform="rotate(10 249 361)" fill="#FF9C8F" opacity="0.55"></ellipse>
-            </g>
-          </g>
-
-          <!-- Arms behind/side -->
-          
-        <g class="hips-arm-l">
-          <path d="M 110 240 Q 74 268 103 289" fill="none" stroke="url(#m9r52_limb)" stroke-width="19" stroke-linecap="round"></path>
-          
-        <g transform="translate(106, 289) rotate(12) scale(1, 1)">
-          <!-- Main rounded fist -->
-          <path d="M -12 -8 C -15 2, -11 13, 0 13 C 10 13, 15 5, 13 -5 C 11 -12, 1 -14, -6 -11 Z" fill="url(#m9r52_shoe)"></path>
-          <!-- Distinct tucked thumb on inner/top side -->
-          <path d="M 3 -11 C 11 -14, 17 -7, 13 0 C 10 5, 3 4, 0 0" fill="url(#m9r52_shoe)" stroke="#8C1811" stroke-width="1.6" stroke-linecap="round"></path>
-          <!-- Knuckle crease -->
-          <path d="M -8 2 Q -2 6 5 4" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.55"></path>
-          <ellipse cx="-3" cy="-5" rx="5" ry="2.6" transform="rotate(-18 -3 -5)" fill="#FF9C8F" opacity="0.55"></ellipse>
-        </g>
-      
-        </g>
-      
-          
-        <g class="hips-arm-r">
-          <path d="M 290 240 Q 326 268 297 289" fill="none" stroke="url(#m9r52_limb)" stroke-width="19" stroke-linecap="round"></path>
-          
-        <g transform="translate(294, 289) rotate(-12) scale(-1, 1)">
-          <!-- Main rounded fist -->
-          <path d="M -12 -8 C -15 2, -11 13, 0 13 C 10 13, 15 5, 13 -5 C 11 -12, 1 -14, -6 -11 Z" fill="url(#m9r52_shoe)"></path>
-          <!-- Distinct tucked thumb on inner/top side -->
-          <path d="M 3 -11 C 11 -14, 17 -7, 13 0 C 10 5, 3 4, 0 0" fill="url(#m9r52_shoe)" stroke="#8C1811" stroke-width="1.6" stroke-linecap="round"></path>
-          <!-- Knuckle crease -->
-          <path d="M -8 2 Q -2 6 5 4" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.55"></path>
-          <ellipse cx="-3" cy="-5" rx="5" ry="2.6" transform="rotate(-18 -3 -5)" fill="#FF9C8F" opacity="0.55"></ellipse>
-        </g>
-      
-        </g>
-      
-
-          <!-- Upper Shadow Antenna / 呆毛 (5 selectable styles) -->
-          <g class="mascot-antenna">
-            
-                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#C9281E" stroke-width="11" stroke-linecap="round"></path>
-                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#FF5E4A" stroke-width="5" stroke-linecap="round" transform="translate(-1.5, -1)"></path>
-                <circle cx="224" cy="45" r="7.5" fill="url(#m9r52_shoe)"></circle>
-                <circle cx="221.5" cy="42.5" r="2.5" fill="#FFB2A6" opacity="0.85"></circle>
-              
-          </g>
-
-          <!-- Main Body: Solid Bullish Candlestick Rounded Rectangle -->
-          <g filter="url(#m9r52_softshadow)">
-            <rect x="108" y="96" width="184" height="244" rx="44" ry="44" fill="url(#m9r52_body)"></rect>
-            <!-- Rim highlight -->
-            <rect x="110" y="98" width="180" height="240" rx="42" ry="42" fill="none" stroke="#FF8875" stroke-width="2.2" opacity="0.65"></rect>
-            <!-- Glossy resin specular sheen -->
-            
-              <path d="M 118 148 Q 118 106 164 106 L 230 106 Q 175 118 142 162 Q 124 185 118 220 Z" fill="url(#m9r52_gloss)"></path>
-              <ellipse cx="144" cy="126" rx="18" ry="6" transform="rotate(-24 144 126)" fill="#FFFFFF" opacity="0.32"></ellipse>
-            
-          </g>
-
-          <!-- Face Layer -->
-          <g>
-            
-      <g>
-        <ellipse cx="141" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
-        <circle cx="136" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
-        <circle cx="143" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
-        <ellipse cx="259" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
-        <circle cx="254" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
-        <circle cx="261" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
-      </g>
-    
-            
-        <g>
-          <path d="M 140 204 Q 158 185 176 204" fill="none" stroke="#2D1512" stroke-width="7.5" stroke-linecap="round"></path>
-          <path d="M 148.1 197 Q 158 189 166.1 196" fill="none" stroke="#6B3C35" stroke-width="2" stroke-linecap="round" opacity="0.7"></path>
-        </g>
-      
-        <g>
-          <path d="M 224 204 Q 242 185 260 204" fill="none" stroke="#2D1512" stroke-width="7.5" stroke-linecap="round"></path>
-          <path d="M 232.1 197 Q 242 189 250.1 196" fill="none" stroke="#6B3C35" stroke-width="2" stroke-linecap="round" opacity="0.7"></path>
-        </g>
-      
-            
-        <path d="M 176 221 Q 200 225 224 221 Q 226 253 200 253 Q 174 253 176 221 Z" fill="#4C1512"></path>
-        <path d="M 182 222 Q 200 225 218 222 Q 214 231 200 231 Q 186 231 182 222 Z" fill="#FFFFFF"></path>
-        <ellipse cx="200" cy="246" rx="13" ry="7.5" fill="#F88B83"></ellipse>
-      
-            
-          </g>
-
-          <!-- Front Props (e.g. hand on chin) -->
-          
-        </g>
-      </svg></div></div>
-                  <div class="nm">蜡烛仔</div>
-                </div>
-              </div>
-              <div style="padding-top:6px">
-                <div style="display:flex;flex-direction:column;gap:10px">
-                  <div style="display:flex;align-items:center;gap:10px">
-                    <div style="width:96px;height:96px;border:1px dashed var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;background:#fff"><div style="width:96px;height:96px"><div class="boxfix" style="width:91px;height:96px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
-        <defs>
-          <radialGradient id="m9r56_body" cx="30%" cy="22%" r="78%">
-           <stop offset="0%" stop-color="#FF6D52"></stop>
-           <stop offset="28%" stop-color="#EB4033"></stop>
-           <stop offset="70%" stop-color="#D8392E"></stop>
-           <stop offset="100%" stop-color="#9E1E16"></stop>
-         </radialGradient>
-          <linearGradient id="m9r56_limb" x1="20%" y1="0%" x2="80%" y2="100%">
-      <stop offset="0%" stop-color="#EF4B3E"></stop>
-      <stop offset="55%" stop-color="#D8392E"></stop>
-      <stop offset="100%" stop-color="#9B1D15"></stop>
-    </linearGradient>
-          <radialGradient id="m9r56_shoe" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#F75548"></stop>
-      <stop offset="55%" stop-color="#D8392E"></stop>
-      <stop offset="100%" stop-color="#8C1811"></stop>
-    </radialGradient>
-          <radialGradient id="m9r56_coin" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#FFF099"></stop>
-      <stop offset="45%" stop-color="#F7C643"></stop>
-      <stop offset="100%" stop-color="#C98A12"></stop>
-    </radialGradient>
-          <linearGradient id="m9r56_arrow" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FF654D"></stop>
-      <stop offset="60%" stop-color="#E2392D"></stop>
-      <stop offset="100%" stop-color="#A61F16"></stop>
-    </linearGradient>
-          <linearGradient id="m9r56_gloss" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"></stop>
-            <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.08"></stop>
-            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"></stop>
-          </linearGradient>
-          <filter id="m9r56_softshadow" x="-15%" y="-15%" width="130%" height="130%">
-            <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#7A1811" flood-opacity="0.18"></feDropShadow>
-          </filter>
-        </defs>
-
-        <!-- Ground Shadow -->
-        <ellipse class="mascot-shadow" cx="200" cy="392" rx="88" ry="14" fill="#2A0B08" opacity="0.20"></ellipse>
-
-        <g class="mascot-body-group">
-          <!-- Lower Shadow Legs & Smooth Blind-Box Feet (zero jagged sole strokes) -->
-          <g>
-            <!-- Left Leg & Smooth Shoe -->
-            <g class="">
-              <!-- Short sturdy cylindrical leg -->
-              <path d="M 146 334 L 172 334 L 173 366 L 145 366 Z" fill="url(#m9r56_limb)"></path>
-              <rect x="145" y="334" width="27" height="10" fill="#7D140E" opacity="0.35"></rect>
-              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
-              <path d="M 131 371
-                       C 131 355, 141 348, 153.5 348
-                       C 166 348, 176 355, 176 371
-                       C 176 380, 167 384, 153.5 384
-                       C 140 384, 131 380, 131 371 Z" fill="url(#m9r56_shoe)"></path>
-              <path d="M 145 352 Q 158 346 171 354" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
-              <ellipse cx="151" cy="361" rx="8.5" ry="5.5" transform="rotate(-10 151 361)" fill="#FF9C8F" opacity="0.58"></ellipse>
-            </g>
-
-            <!-- Right Leg & Smooth Shoe -->
-            <g class="">
-              <!-- Short sturdy leg angled slightly outward -->
-              <path d="M 224 334 L 250 334 L 257 366 L 231 366 Z" fill="url(#m9r56_limb)"></path>
-              <path d="M 224 334 L 250 334 L 252 344 L 226 344 Z" fill="#7D140E" opacity="0.35"></path>
-              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
-              <path d="M 227 371
-                       C 227 355, 237 348, 249.5 348
-                       C 262 348, 272 355, 272 371
-                       C 272 380, 263 384, 249.5 384
-                       C 236 384, 227 380, 227 371 Z" fill="url(#m9r56_shoe)"></path>
-              <path d="M 231 354 Q 244 346 257 352" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
-              <path d="M 259 354 Q 268 361 268 372" fill="none" stroke="#FF9248" stroke-width="2.4" stroke-linecap="round" opacity="0.68"></path>
-              <ellipse cx="249" cy="361" rx="8.5" ry="5.5" transform="rotate(10 249 361)" fill="#FF9C8F" opacity="0.55"></ellipse>
-            </g>
-          </g>
-
-          <!-- Arms behind/side -->
-          
-        <g class="hips-arm-l">
-          <path d="M 110 240 Q 74 268 103 289" fill="none" stroke="url(#m9r56_limb)" stroke-width="19" stroke-linecap="round"></path>
-          
-        <g transform="translate(106, 289) rotate(12) scale(1, 1)">
-          <!-- Main rounded fist -->
-          <path d="M -12 -8 C -15 2, -11 13, 0 13 C 10 13, 15 5, 13 -5 C 11 -12, 1 -14, -6 -11 Z" fill="url(#m9r56_shoe)"></path>
-          <!-- Distinct tucked thumb on inner/top side -->
-          <path d="M 3 -11 C 11 -14, 17 -7, 13 0 C 10 5, 3 4, 0 0" fill="url(#m9r56_shoe)" stroke="#8C1811" stroke-width="1.6" stroke-linecap="round"></path>
-          <!-- Knuckle crease -->
-          <path d="M -8 2 Q -2 6 5 4" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.55"></path>
-          <ellipse cx="-3" cy="-5" rx="5" ry="2.6" transform="rotate(-18 -3 -5)" fill="#FF9C8F" opacity="0.55"></ellipse>
-        </g>
-      
-        </g>
-      
-          
-        <g class="hips-arm-r">
-          <path d="M 290 240 Q 326 268 297 289" fill="none" stroke="url(#m9r56_limb)" stroke-width="19" stroke-linecap="round"></path>
-          
-        <g transform="translate(294, 289) rotate(-12) scale(-1, 1)">
-          <!-- Main rounded fist -->
-          <path d="M -12 -8 C -15 2, -11 13, 0 13 C 10 13, 15 5, 13 -5 C 11 -12, 1 -14, -6 -11 Z" fill="url(#m9r56_shoe)"></path>
-          <!-- Distinct tucked thumb on inner/top side -->
-          <path d="M 3 -11 C 11 -14, 17 -7, 13 0 C 10 5, 3 4, 0 0" fill="url(#m9r56_shoe)" stroke="#8C1811" stroke-width="1.6" stroke-linecap="round"></path>
-          <!-- Knuckle crease -->
-          <path d="M -8 2 Q -2 6 5 4" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.55"></path>
-          <ellipse cx="-3" cy="-5" rx="5" ry="2.6" transform="rotate(-18 -3 -5)" fill="#FF9C8F" opacity="0.55"></ellipse>
-        </g>
-      
-        </g>
-      
-
-          <!-- Upper Shadow Antenna / 呆毛 (5 selectable styles) -->
-          <g class="mascot-antenna">
-            
-                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#C9281E" stroke-width="11" stroke-linecap="round"></path>
-                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#FF5E4A" stroke-width="5" stroke-linecap="round" transform="translate(-1.5, -1)"></path>
-                <circle cx="224" cy="45" r="7.5" fill="url(#m9r56_shoe)"></circle>
-                <circle cx="221.5" cy="42.5" r="2.5" fill="#FFB2A6" opacity="0.85"></circle>
-              
-          </g>
-
-          <!-- Main Body: Solid Bullish Candlestick Rounded Rectangle -->
-          <g filter="url(#m9r56_softshadow)">
-            <rect x="108" y="96" width="184" height="244" rx="44" ry="44" fill="url(#m9r56_body)"></rect>
-            <!-- Rim highlight -->
-            <rect x="110" y="98" width="180" height="240" rx="42" ry="42" fill="none" stroke="#FF8875" stroke-width="2.2" opacity="0.65"></rect>
-            <!-- Glossy resin specular sheen -->
-            
-              <path d="M 118 148 Q 118 106 164 106 L 230 106 Q 175 118 142 162 Q 124 185 118 220 Z" fill="url(#m9r56_gloss)"></path>
-              <ellipse cx="144" cy="126" rx="18" ry="6" transform="rotate(-24 144 126)" fill="#FFFFFF" opacity="0.32"></ellipse>
-            
-          </g>
-
-          <!-- Face Layer -->
-          <g>
-            
-      <g>
-        <ellipse cx="141" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
-        <circle cx="136" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
-        <circle cx="143" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
-        <ellipse cx="259" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
-        <circle cx="254" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
-        <circle cx="261" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
-      </g>
-    
-            
-        <g>
-          <path d="M 140 204 Q 158 185 176 204" fill="none" stroke="#2D1512" stroke-width="7.5" stroke-linecap="round"></path>
-          <path d="M 148.1 197 Q 158 189 166.1 196" fill="none" stroke="#6B3C35" stroke-width="2" stroke-linecap="round" opacity="0.7"></path>
-        </g>
-      
-        <g>
-          <path d="M 224 204 Q 242 185 260 204" fill="none" stroke="#2D1512" stroke-width="7.5" stroke-linecap="round"></path>
-          <path d="M 232.1 197 Q 242 189 250.1 196" fill="none" stroke="#6B3C35" stroke-width="2" stroke-linecap="round" opacity="0.7"></path>
-        </g>
-      
-            
-        <path d="M 176 221 Q 200 225 224 221 Q 226 253 200 253 Q 174 253 176 221 Z" fill="#4C1512"></path>
-        <path d="M 182 222 Q 200 225 218 222 Q 214 231 200 231 Q 186 231 182 222 Z" fill="#FFFFFF"></path>
-        <ellipse cx="200" cy="246" rx="13" ry="7.5" fill="#F88B83"></ellipse>
-      
-            
-          </g>
-
-          <!-- Front Props (e.g. hand on chin) -->
-          
-        </g>
-      </svg></div></div></div>
-                    <div style="font-size:10.5px;color:var(--ink3);line-height:1.5">96px 的同一张脸<br>表情与道具都成立</div>
-                  </div>
-                  <div style="font-size:11px;color:var(--ink3);line-height:1.7;max-width:170px">左边是 1:1 的侧栏 mock。<br>顶部 26px 扁平标记照常清楚，<br>底部角色在这个尺寸下只剩一坨红 —— 96px 才救得回来。</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 方案 04 -->
-      <div class="plan">
-        <div class="top">
-          <span class="id mono">04</span>
-          <div>
-            <h3>站外物料：把动效用到真正被看见的地方</h3>
-            <p class="pos">站内是窄场景，站外才是这套 SVG 的主场 —— 只有这里能用上“会动”。</p>
-          </div>
-          <span class="badge">可并行</span>
-        </div>
-        <div class="body">
-          <div class="txt">
-            <div class="kv"><span class="k mono">做哪些</span><div class="v">分享卡 1200×630（群里发的那张）、README 头图、视频片头/结尾 3 秒、直播角标、公众号首图</div></div>
-            <div class="kv"><span class="k mono">为什么</span><div class="v">3D 图在站内是“贴图”，出去也只能是静图；这套 SVG 可以导出成 GIF / 录成 MP4，招手、欢呼、小步快跑都成立 —— 拉新靠的是这个</div></div>
-            <div class="cost"><span>0.5 天</span><span>不影响产品代码</span></div>
-          </div>
-          <div>
-            <div class="demo" style="padding:10px">
-              <div class="share">
-                <div class="glow"></div>
-                <div class="txt2">
-                  <div class="kb mono">A 股量化工作台</div>
-                  <div class="t1">把工具交给散户<br>把判断<em>留给自己</em></div>
-                  <div class="t2">蜡烛仔 AI · 看板 / 选股 / 回测 / 复盘</div>
-                </div>
-                <div class="fig live"><div class="boxfix" style="width:229px;height:240px"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 420" class="mascot-svg" role="img" aria-label="蜡烛仔吉祥物">
-        <defs>
-          <radialGradient id="m11share_body" cx="30%" cy="22%" r="78%">
-           <stop offset="0%" stop-color="#FF6D52"></stop>
-           <stop offset="28%" stop-color="#EB4033"></stop>
-           <stop offset="70%" stop-color="#D8392E"></stop>
-           <stop offset="100%" stop-color="#9E1E16"></stop>
-         </radialGradient>
-          <linearGradient id="m11share_limb" x1="20%" y1="0%" x2="80%" y2="100%">
-      <stop offset="0%" stop-color="#EF4B3E"></stop>
-      <stop offset="55%" stop-color="#D8392E"></stop>
-      <stop offset="100%" stop-color="#9B1D15"></stop>
-    </linearGradient>
-          <radialGradient id="m11share_shoe" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#F75548"></stop>
-      <stop offset="55%" stop-color="#D8392E"></stop>
-      <stop offset="100%" stop-color="#8C1811"></stop>
-    </radialGradient>
-          <radialGradient id="m11share_coin" cx="35%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="#FFF099"></stop>
-      <stop offset="45%" stop-color="#F7C643"></stop>
-      <stop offset="100%" stop-color="#C98A12"></stop>
-    </radialGradient>
-          <linearGradient id="m11share_arrow" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FF654D"></stop>
-      <stop offset="60%" stop-color="#E2392D"></stop>
-      <stop offset="100%" stop-color="#A61F16"></stop>
-    </linearGradient>
-          <linearGradient id="m11share_gloss" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"></stop>
-            <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.08"></stop>
-            <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"></stop>
-          </linearGradient>
-          <filter id="m11share_softshadow" x="-15%" y="-15%" width="130%" height="130%">
-            <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#7A1811" flood-opacity="0.18"></feDropShadow>
-          </filter>
-        </defs>
-
-        <!-- Ground Shadow -->
-        <ellipse class="mascot-shadow" cx="200" cy="392" rx="88" ry="14" fill="#2A0B08" opacity="0.20"></ellipse>
-
-        <g class="mascot-body-group">
-          <!-- Lower Shadow Legs & Smooth Blind-Box Feet (zero jagged sole strokes) -->
-          <g>
-            <!-- Left Leg & Smooth Shoe -->
-            <g class="">
-              <!-- Short sturdy cylindrical leg -->
-              <path d="M 146 334 L 172 334 L 173 366 L 145 366 Z" fill="url(#m11share_limb)"></path>
-              <rect x="145" y="334" width="27" height="10" fill="#7D140E" opacity="0.35"></rect>
-              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
-              <path d="M 131 371
-                       C 131 355, 141 348, 153.5 348
-                       C 166 348, 176 355, 176 371
-                       C 176 380, 167 384, 153.5 384
-                       C 140 384, 131 380, 131 371 Z" fill="url(#m11share_shoe)"></path>
-              <path d="M 145 352 Q 158 346 171 354" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
-              <ellipse cx="151" cy="361" rx="8.5" ry="5.5" transform="rotate(-10 151 361)" fill="#FF9C8F" opacity="0.58"></ellipse>
-            </g>
-
-            <!-- Right Leg & Smooth Shoe -->
-            <g class="">
-              <!-- Short sturdy leg angled slightly outward -->
-              <path d="M 224 334 L 250 334 L 257 366 L 231 366 Z" fill="url(#m11share_limb)"></path>
-              <path d="M 224 334 L 250 334 L 252 344 L 226 344 Z" fill="#7D140E" opacity="0.35"></path>
-              <!-- Smooth 3D rounded shoe dome with clean anti-aliased bottom -->
-              <path d="M 227 371
-                       C 227 355, 237 348, 249.5 348
-                       C 262 348, 272 355, 272 371
-                       C 272 380, 263 384, 249.5 384
-                       C 236 384, 227 380, 227 371 Z" fill="url(#m11share_shoe)"></path>
-              <path d="M 231 354 Q 244 346 257 352" fill="none" stroke="#7D140E" stroke-width="1.6" stroke-linecap="round" opacity="0.48"></path>
-              <path d="M 259 354 Q 268 361 268 372" fill="none" stroke="#FF9248" stroke-width="2.4" stroke-linecap="round" opacity="0.68"></path>
-              <ellipse cx="249" cy="361" rx="8.5" ry="5.5" transform="rotate(10 249 361)" fill="#FF9C8F" opacity="0.55"></ellipse>
-            </g>
-          </g>
-
-          <!-- Arms behind/side -->
-          
-        <g>
-          <path d="M 110 244 Q 88 268 102 292" fill="none" stroke="url(#m11share_limb)" stroke-width="18" stroke-linecap="round"></path>
-          
-        <g transform="translate(105, 292) rotate(10) scale(1, 1)">
-          <!-- Main rounded fist -->
-          <path d="M -12 -8 C -15 2, -11 13, 0 13 C 10 13, 15 5, 13 -5 C 11 -12, 1 -14, -6 -11 Z" fill="url(#m11share_shoe)"></path>
-          <!-- Distinct tucked thumb on inner/top side -->
-          <path d="M 3 -11 C 11 -14, 17 -7, 13 0 C 10 5, 3 4, 0 0" fill="url(#m11share_shoe)" stroke="#8C1811" stroke-width="1.6" stroke-linecap="round"></path>
-          <!-- Knuckle crease -->
-          <path d="M -8 2 Q -2 6 5 4" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.55"></path>
-          <ellipse cx="-3" cy="-5" rx="5" ry="2.6" transform="rotate(-18 -3 -5)" fill="#FF9C8F" opacity="0.55"></ellipse>
-        </g>
-      
-        </g>
-      
-          
-        <g class="wave-arm-r">
-          <path d="M 290 236 Q 324 210 330 176" fill="none" stroke="url(#m11share_limb)" stroke-width="18" stroke-linecap="round"></path>
-          <g class="wave-wrist-r">
-            
-          <g transform="translate(331, 171) rotate(14) scale(1, 1)">
-            <path d="M -7 12
-                     C -12 10, -14 4, -14 -1
-                     C -16 -4, -16 -9, -12 -11
-                     C -10 -12, -8 -10, -7 -8
-                     C -5 -15, 1 -18, 8 -16
-                     C 15 -14, 17 -4, 15 5
-                     C 13 12, 3 15, -7 12 Z" fill="url(#m11share_shoe)" stroke="#8C1811" stroke-width="1.1" stroke-linejoin="round"></path>
-            <!-- Soft, subtle crease blending thumb into palm -->
-            <path d="M -8 -6 Q -6 -1 -2 1" fill="none" stroke="#8C1811" stroke-width="1.4" stroke-linecap="round" opacity="0.62"></path>
-            <ellipse cx="4" cy="-7" rx="6" ry="3.4" transform="rotate(-18 4 -7)" fill="#FF9C8F" opacity="0.58"></ellipse>
-          </g>
-        
-          </g>
-          <g class="wave-arcs">
-            <path d="M 352 158 Q 361 170 353 182" fill="none" stroke="#D8392E" stroke-width="3.5" stroke-linecap="round"></path>
-            <path d="M 362 152 Q 373 170 363 188" fill="none" stroke="#FF6B52" stroke-width="3" stroke-linecap="round" opacity="0.8"></path>
-            <path d="M 309 156 Q 302 167 308 178" fill="none" stroke="#D8392E" stroke-width="3" stroke-linecap="round" opacity="0.75"></path>
-          </g>
-        </g>
-      
-
-          <!-- Upper Shadow Antenna / 呆毛 (5 selectable styles) -->
-          <g class="mascot-antenna">
-            
-                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#C9281E" stroke-width="11" stroke-linecap="round"></path>
-                <path d="M 200 100 Q 198 62 222 46" fill="none" stroke="#FF5E4A" stroke-width="5" stroke-linecap="round" transform="translate(-1.5, -1)"></path>
-                <circle cx="224" cy="45" r="7.5" fill="url(#m11share_shoe)"></circle>
-                <circle cx="221.5" cy="42.5" r="2.5" fill="#FFB2A6" opacity="0.85"></circle>
-              
-          </g>
-
-          <!-- Main Body: Solid Bullish Candlestick Rounded Rectangle -->
-          <g filter="url(#m11share_softshadow)">
-            <rect x="108" y="96" width="184" height="244" rx="44" ry="44" fill="url(#m11share_body)"></rect>
-            <!-- Rim highlight -->
-            <rect x="110" y="98" width="180" height="240" rx="42" ry="42" fill="none" stroke="#FF8875" stroke-width="2.2" opacity="0.65"></rect>
-            <!-- Glossy resin specular sheen -->
-            
-              <path d="M 118 148 Q 118 106 164 106 L 230 106 Q 175 118 142 162 Q 124 185 118 220 Z" fill="url(#m11share_gloss)"></path>
-              <ellipse cx="144" cy="126" rx="18" ry="6" transform="rotate(-24 144 126)" fill="#FFFFFF" opacity="0.32"></ellipse>
-            
-          </g>
-
-          <!-- Face Layer -->
-          <g>
-            
-      <g>
-        <ellipse cx="141" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
-        <circle cx="136" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
-        <circle cx="143" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
-        <ellipse cx="259" cy="223" rx="16" ry="10.5" fill="#F6A299" opacity="0.92"></ellipse>
-        <circle cx="254" cy="219" r="2" fill="#FFFFFF" opacity="0.75"></circle>
-        <circle cx="261" cy="218" r="1.3" fill="#FFFFFF" opacity="0.65"></circle>
-      </g>
-    
-            
-        <g>
-          <path d="M 140 204 Q 158 185 176 204" fill="none" stroke="#2D1512" stroke-width="7.5" stroke-linecap="round"></path>
-          <path d="M 148.1 197 Q 158 189 166.1 196" fill="none" stroke="#6B3C35" stroke-width="2" stroke-linecap="round" opacity="0.7"></path>
-        </g>
-      
-        <g>
-          <path d="M 224 204 Q 242 185 260 204" fill="none" stroke="#2D1512" stroke-width="7.5" stroke-linecap="round"></path>
-          <path d="M 232.1 197 Q 242 189 250.1 196" fill="none" stroke="#6B3C35" stroke-width="2" stroke-linecap="round" opacity="0.7"></path>
-        </g>
-      
-            
-        <path d="M 176 221 Q 200 225 224 221 Q 226 253 200 253 Q 174 253 176 221 Z" fill="#4C1512"></path>
-        <path d="M 182 222 Q 200 225 218 222 Q 214 231 200 231 Q 186 231 182 222 Z" fill="#FFFFFF"></path>
-        <ellipse cx="200" cy="246" rx="13" ry="7.5" fill="#F88B83"></ellipse>
-      
-            
-          </g>
-
-          <!-- Front Props (e.g. hand on chin) -->
-          
-        </g>
-      </svg></div></div>
-              </div>
-              <div class="cap">1.91:1 分享卡 · 动效版可导出 GIF</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
     </div>
   </section>
 
-  <!-- ===== 03 对照表 ===== -->
-  <section>
-    <div class="sec-head">
-      <span class="sec-no mono">03</span>
-      <h2>站点状态对照表</h2>
-      <span class="cn mono">页面 × 场景 × 角色 × 尺寸</span>
-    </div>
-    <p class="sec-lead">按站内真实页面排的。原则只有两条：<b>同一屏只出现一个</b>；<b>价格、K 线、涨幅榜旁边不放</b> —— 那些位置不放角色，数据才不被稀释。</p>
-
-    <table>
-      <thead><tr><th style="width:120px">页面</th><th>场景</th><th style="width:190px">角色 / 姿态</th><th style="width:86px">尺寸</th></tr></thead>
-      <tbody>
-        <tr><td>看板 Dashboard</td><td>首次进入、当天没数据</td><td>招手 + 笑眼</td><td class="mono">128</td></tr>
-        <tr><td>自选 Watchlist</td><td>列表为空</td><td>惊讶</td><td class="mono">96</td></tr>
-        <tr><td>选股 Screener</td><td>当前条件无命中</td><td>发愁</td><td class="mono">96</td></tr>
-        <tr><td>策略回测 Backtest</td><td>跑批中</td><td>加载（小步快跑 + 加载点）</td><td class="mono">96</td></tr>
-        <tr><td>策略回测 Backtest</td><td>回测完成</td><td>欢呼</td><td class="mono">120</td></tr>
-        <tr><td>财务 Financials</td><td>暂无财务数据</td><td>放大镜</td><td class="mono">96</td></tr>
-        <tr><td>新闻 News</td><td>该时段没抓到内容</td><td>犯困（带小鼻涕泡）</td><td class="mono">96</td></tr>
-        <tr><td>连板 LimitUpLadder</td><td>无连板数据</td><td>发愁</td><td class="mono">96</td></tr>
-        <tr><td>市场环境 Regime</td><td>未跑盘后管道</td><td>放大镜“去查一下”</td><td class="mono">96</td></tr>
-        <tr><td>复盘 Review</td><td>空复盘</td><td>叉腰“今天没什么可说”</td><td class="mono">96</td></tr>
-        <tr><td>引导 Onboarding</td><td>5 步向导的欢迎 / 配 Key / 完成</td><td>招手 → 放大镜 → 欢呼</td><td class="mono">96–140</td></tr>
-        <tr><td>登录 Auth</td><td>首屏</td><td>招手（替换现在那张 3D）</td><td class="mono">180</td></tr>
-      </tbody>
-    </table>
-
-    <div class="note" style="margin-top:24px">
-      <b>一个必须说的取舍：</b>演示页里主形象默认拿“金币 + 红色上升箭头”。这个姿态不进站点任何位置 —— 它暗示“跟着我会赚”，和“不荐股、不猜方向”直接冲突，看到的人会当真。站内只用 招手 / 放大镜 / 叉腰 / 欢呼 / 加载 / 犯困 这几张。
-    </div>
-  </section>
-
-  <!-- ===== 04 技术 ===== -->
+  <!-- ===== 04 映射 ===== -->
   <section>
     <div class="sec-head">
       <span class="sec-no mono">04</span>
-      <h2>落进 React 的五个坑</h2>
-      <span class="cn mono">已实测</span>
+      <h2>什么事件让它动，什么我拦掉了</h2>
+      <span class="cn mono">事实驱动 · 不猜方向</span>
+    </div>
+    <p class="sec-lead">联动不是“随便有点反应”，而是把已有的事件翻译成表情。判据只有一条：<b>这件事是已经发生的事实，还是对未来的暗示</b>。前者做，后者一概不做。</p>
+
+    <table>
+      <thead><tr><th style="width:190px">触发</th><th style="width:150px">事件来源</th><th style="width:110px">姿态</th><th>台词方向</th></tr></thead>
+      <tbody>
+        <tr><td>助手开始思考</td><td class="mono">assistant.sending</td><td>加载</td><td>不开口，只动；超过 8 秒才说一句“在翻数据”</td></tr>
+        <tr><td>助手调用工具取数</td><td>流事件足迹</td><td>放大镜</td><td>“我去翻一下这个指标”</td></tr>
+        <tr><td>回答完成</td><td>stream end</td><td>大笑</td><td>“好啦，结论在面板里”</td></tr>
+        <tr><td>报错 / 无 Key</td><td>error 事件</td><td>发愁</td><td>“这步卡住了，去设置里看看”</td></tr>
+        <tr><td>盘后管道跑完</td><td>数据新鲜度</td><td>欢呼</td><td>“今天的账算完了”</td></tr>
+        <tr><td>数据未回填 / 过期</td><td>数据新鲜度</td><td>犯困</td><td>“这块还没数据，先眯一会儿”</td></tr>
+        <tr><td>回测跑完</td><td class="mono">backtest</td><td>欢呼</td><td>“跑完了，去看结果”</td></tr>
+        <tr><td>回测失败</td><td class="mono">backtest</td><td>发愁</td><td>“这次没跑通，看看参数”</td></tr>
+        <tr><td>非交易日</td><td>交易日历</td><td>犯困</td><td>“今天休市，正好复盘”</td></tr>
+        <tr><td>切页 / 加自选 / 导出</td><td>UI 事件</td><td>招手 / 叉腰</td><td>2 秒后自动收回，不打扰</td></tr>
+        <tr style="opacity:.45"><td>指数涨了 / 跌了</td><td>行情</td><td style="text-decoration:line-through">笑 / 哭</td><td><b>不做</b>：跌了就哭等于看空，涨了就笑等于看多</td></tr>
+      </tbody>
+    </table>
+
+    <div class="note">
+      <b>为什么坚决不做涨跌情绪：</b>散户会把角色的情绪直接读成“它看好/看空”。一个红蜡烛在跌的时候哭，比任何文案都更像方向判断 —— 这和“不荐股、不猜方向”是正面冲突。做法上不是“少做一点”，是<b>整条链路不接行情数据</b>，免得以后被顺手加上。
+    </div>
+  </section>
+
+  <!-- ===== 05 人格 ===== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no mono">05</span>
+      <h2>“每人一只”—— 轻人格，不做对话</h2>
+      <span class="cn mono">确定性种子 · 可跨设备</span>
+    </div>
+    <p class="sec-lead">你要“每个用户都有自己独立的蜡烛仔”。要实现这件事，不需要第二个 AI，只需要一个<b>由 userId 推导出来的确定性种子</b>：同一账号在哪台机器上都是同一只，换个账号就是另一只。</p>
+
+    <div class="persona">
+      <div class="pgrid">
+        <div class="pitem"><div class="pn mono">01</div><div class="pt">呆毛</div><div class="pd">3 选 1 · 圆球 / 渐细弯钩 / 双撮</div></div>
+        <div class="pitem"><div class="pn mono">02</div><div class="pt">质感</div><div class="pd">2 选 1 · 亮面树脂 / 哑光</div></div>
+        <div class="pitem"><div class="pn mono">03</div><div class="pt">口头禅包</div><div class="pd">4 套 · 稳重 / 活泼 / 话少 / 老派</div></div>
+        <div class="pitem"><div class="pn mono">04</div><div class="pt">名字</div><div class="pd">可改 · 默认“蜡烛仔”，上限 6 字</div></div>
+      </div>
+      <div class="pjson mono">
+        <span class="c">// data/user_data/preferences.json（每个用户自己的目录）</span><br>
+        "mascot": {<br>
+        &nbsp;&nbsp;"seed": "a91f…",        <span class="c">// hash(userId)，不落原文</span><br>
+        &nbsp;&nbsp;"name": "蜡烛仔",<br>
+        &nbsp;&nbsp;"tone": "steady",      <span class="c">// 决定用哪套固定语料</span><br>
+        &nbsp;&nbsp;"visible": true,<br>
+        &nbsp;&nbsp;"pos": { "edge": "right", "x": 1380, "y": 640 }<br>
+        }
+      </div>
+    </div>
+
+    <p class="sec-lead" style="margin-top:24px">语料是<b>预写好的模板句</b>，不生成新话。这一条是我对“AI 助手”这个说法的边界：形象可以像人，话必须可控 —— 不点评个股、不预测、不承诺收益。</p>
+
+    <div class="note" style="margin-top:20px">
+      <b>为什么不在这版接 LLM：</b>① 合规 —— 会聊个股的助手就是投资建议边界，站内已有助手也要靠 prompt 收口；② 成本 —— 每用户 token、幻觉、审计；③ 体验 —— 量化工作台用户要数据不要闲聊。人格化的价值在“它认得我”，不在“它什么都能聊”。真要做对话，应该是给<b>现有助手</b>换皮，不是再造一个。
+    </div>
+  </section>
+
+  <!-- ===== 06 技术 ===== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no mono">06</span>
+      <h2>落进 React 之前，先修这 7 处</h2>
+      <span class="cn mono">含 1 个现存 bug</span>
     </div>
 
     <div class="tech">
       <div class="titem">
         <span class="n mono">01</span>
-        <div>
-          <h4>动效不跟着 SVG 走</h4>
-          <p>导出的 <span class="mono">.svg</span> 只有几何，<span class="mono">@keyframes</span> 全在演示页的页面 CSS 里。直接 <span class="mono">&lt;img src="x.svg"&gt;</span> 进去，就是一张静图 —— 必须是组件内联 + 自带 keyframes。浮动 / 呆毛 / 各姿态的 <span class="mono">transform-origin</span> 也一并搬过去。</p>
-          <pre><span class="c">/* Mascot.module.css — 只搬需要的几条 */</span>
-.mascot .body-group { animation: mascot-float 3.2s ease-in-out infinite; transform-origin: 200px 330px; }
-.mascot .antenna    { animation: antenna-sway 2.2s ease-in-out infinite; transform-origin: 200px 100px; }
-.mascot .wave-arm   { animation: wave-arm .65s ease-in-out infinite;   transform-origin: 290px 236px; }
-
-<span class="r">@media (prefers-reduced-motion: reduce) { .mascot * { animation: none !important; } }</span></pre>
-        </div>
+        <div><h4>气泡会溢出视口（现存 bug）</h4>
+        <p>实测：默认右下角时气泡右边界到 <span class="mono">1477</span>，视口 <span class="mono">1440</span>，右侧被切掉 37px。做法：靠边时气泡整体翻转或夹回视口，与站内 <span class="mono">WarmupBadge</span> 的 clamp 写法一致。</p></div>
       </div>
-
       <div class="titem">
         <span class="n mono">02</span>
-        <div>
-          <h4>同一份 SVG 出现两次，渐变会串</h4>
-          <p>生成器每次给实例一个 uid 前缀（<span class="mono">m12_</span>）。同一页放两份硬编码的同一个 SVG，id 就重了，被引用的渐变会取到第一份。复制时把前缀改掉即可，一个字符串替换的事。</p>
-          <pre><span class="c">// 组件里按实例序号加后缀，避免多实例撞 id</span>
-const uid = `m${<span class="g">useId</span>().replace(/:/g, '')}`
-const html = svg.replaceAll(srcPrefix, uid)</pre>
-        </div>
+        <div><h4>拖拽与位置持久化直接复用它，不要重写</h4>
+        <p><span class="mono">AssistantFloatingButton</span> 已经解决：6px 阈值区分点击与拖拽、拖拽期改 DOM style 保 60fps、松手才落盘、resize 时 clamp 回可见区。桌宠照抄这套，把键从 <span class="mono">assistant.fab.pos.v1</span> 换成 <span class="mono">mascot.pos.v1</span>。</p></div>
       </div>
-
       <div class="titem">
         <span class="n mono">03</span>
-        <div>
-          <h4>体积很小，不必担心</h4>
-          <p>单张 <span class="mono">viewBox 400×420</span> 只有 <b>10.8 KB</b>，比一张 320px 的 PNG 还轻。空状态这种低频渲染的位置直接内联没问题；<b>不需要</b>做成雪碧图或按需加载。</p>
-        </div>
+        <div><h4>动效不跟着 SVG 走</h4>
+        <p>导出的 <span class="mono">.svg</span> 只有几何，<span class="mono">@keyframes</span> 全在页面 CSS 里。<span class="mono">&lt;img src&gt;</span> 进去就是静图，必须组件内联 + 自带 keyframes，<span class="mono">transform-origin</span> 也一起搬。</p></div>
       </div>
-
       <div class="titem">
         <span class="n mono">04</span>
-        <div>
-          <h4>不要把它硬缩到 48px 以下</h4>
-          <p>01 那张实测图就是证据。真要在小尺寸用它，得重新出一套精简变体（去腮红、粗五官、收手脚），那是第二个资产，不在这次范围里 —— 小尺寸继续用 <span class="mono">Logo.tsx</span> 的扁平标记。</p>
-        </div>
+        <div><h4>别每次事件都重渲染整份 SVG</h4>
+        <p>单张 10.8KB / 90 个节点，常驻没问题；但原型是 <span class="mono">innerHTML</span> 整份替换。站内应改成“换 class + 换姿态组”，避免每 8 秒重排一次 DOM。</p></div>
       </div>
-
       <div class="titem">
         <span class="n mono">05</span>
-        <div>
-          <h4>底部那块软阴影要按底色分开</h4>
-          <p>SVG 自带一个 <span class="mono">mascot-shadow</span> 椭圆。在站点暗底（<span class="mono">#0A0A0B</span>）它几乎看不见，属于浪费；放到白卡上会变成一块灰。建议：暗底直接隐藏，白卡上保留并把透明度压到 <span class="mono">0.10</span> 左右。</p>
-        </div>
+        <div><h4>大屏守卫要新建，站内没有统一媒体查询工具</h4>
+        <p>目前只有散落的 <span class="mono">window.innerWidth</span>。加一个 <span class="mono">useMascotAllowed()</span>：<span class="mono">≥1200×700</span> 且 <span class="mono">(pointer: fine)</span>，监听 resize 与 pointer 变化，<b>不满足时整只不挂载</b>（不是隐藏）。</p></div>
+      </div>
+      <div class="titem">
+        <span class="n mono">06</span>
+        <div><h4>reduced-motion 与移动端</h4>
+        <p>原型全文 0 处 <span class="mono">prefers-reduced-motion</span>、0 个 <span class="mono">@media</span>。站内必须补：降级时关浮动与摆动、保留静态姿态。</p></div>
+      </div>
+      <div class="titem">
+        <span class="n mono">07</span>
+        <div><h4>图层顺序要单独定</h4>
+        <p>原型 <span class="mono">z-index: 60</span>。站内要压过正文、但必须低于 Dialog 与 Toast，否则一条成功提示会被桌宠挡住。建议：桌宠 40 / Drawer 50 / Dialog 60 / Toast 70。</p></div>
       </div>
     </div>
   </section>
 
-  <!-- ===== 05 节奏 ===== -->
+  <!-- ===== 07 待确认 ===== -->
   <section>
     <div class="sec-head">
-      <span class="sec-no mono">05</span>
-      <h2>建议的落地节奏</h2><span class="cn mono">两周</span>
+      <span class="sec-no mono">07</span>
+      <h2>还差你 4 个决定</h2>
+      <span class="cn mono">附我的默认假设</span>
     </div>
-    <p class="sec-lead">先做“改一处、16 页受益”的，再做“要写文案”的，最后才是站外。03 那个常驻陪伴不进这一轮。</p>
+    <p class="sec-lead">这四个点会改变工程量，我不替你拍。你现在不表态，我就按“默认”那列走。</p>
 
-    <div class="steps">
-      <div class="step">
-        <div class="when mono">第 1 步 · 本周</div>
-        <div class="what">
-          <h4>主力：组件 + 空状态全量接管 + 登录页</h4>
-          <p><span class="mono">Mascot.tsx</span>（内联 SVG + keyframes）→ 改 <span class="mono">EmptyState.tsx</span> 内部 → 登录页 3D 图换成 180px 招手。这一轮做完，全站 16 个空状态、加载态、登录页都有品牌感，页面代码零改动。</p>
-        </div>
-      </div>
-      <div class="step">
-        <div class="when mono">第 2 步 · 下周</div>
-        <div class="what">
-          <h4>解说员位：指标说明与引导页</h4>
-          <p>放大镜仔进指标说明卡、术语浮层、引导 5 步的右侧。成本主要在写那几句人话文案，不在图形。</p>
-        </div>
-      </div>
-      <div class="step">
-        <div class="when mono">并行</div>
-        <div class="what">
-          <h4>站外物料：分享卡 / README / 片头</h4>
-          <p>不影响产品代码，可以随时插空做。动效版导出 GIF，这是 3D 静图做不到的部分。</p>
-        </div>
-      </div>
-      <div class="step">
-        <div class="when mono">押后</div>
-        <div class="what">
-          <h4>常驻陪伴：等反馈再定</h4>
-          <p>需要先解决 56px 可读性，等于再画一套精简资产。01 / 02 上线有真实使用反馈后再讨论。</p>
-        </div>
-      </div>
+    <table>
+      <thead><tr><th style="width:190px">决策点</th><th>选项</th><th style="width:250px">我的默认</th></tr></thead>
+      <tbody>
+        <tr><td>和现有 44px 悬浮球的关系</td><td>替换它（桌宠＝助手入口）／ 并存两套 ／ 桌宠不接助手</td><td><b>替换</b>。并存会让右下角同时有 2 个浮层，且助手入口被拆成两个</td></tr>
+        <tr><td>手机端的 AI 入口</td><td>保留 40px 图标 ／ 只放静态小图 ／ 完全不放</td><td><b>保留 40px 图标</b>。手机端不出形象，但 AI 功能不能丢</td></tr>
+        <tr><td>登录页 / 引导页的一次性触点</td><td>两处都留 ／ 只留登录页 ／ 都不留</td><td><b>两处都留</b>，各只出现一次。否则形象曝光全靠用户主动召唤</td></tr>
+        <tr><td>人格化深度</td><td>轻人格（种子 + 改名 + 固定语料）／ 轻人格 + 长期记忆 ／ 接 LLM</td><td><b>轻人格</b>。记忆与 LLM 都留到有真实反馈之后</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ===== 08 不做 ===== -->
+  <section>
+    <div class="sec-head">
+      <span class="sec-no mono">08</span>
+      <h2>这一版明确不做的</h2>
+      <span class="cn mono">写下来，免得被顺手加上</span>
+    </div>
+    <div class="nodo">
+      <div><b>状态位接管</b><span>16 处 EmptyState 保持现状，不换角色</span></div>
+      <div><b>解说员位</b><span>指标说明、术语浮层一律不加形象</span></div>
+      <div><b>涨跌情绪联动</b><span>整条链路不接行情数据</span></div>
+      <div><b>LLM 自由对话</b><span>话术仍走现有助手的 prompt 与工具</span></div>
+      <div><b>站内位图吉祥物</b><span>含登录页 3D PNG；位图只留站外物料</span></div>
+      <div><b>金币 / 上升箭头 / 涨幅图表 / 锦鲤</b><span>“会赚”与“招财”语义，站内一律禁用</span></div>
     </div>
 
-    <div class="note">
-      <b>一个前提要提前说清：</b>3018 现在跑的还是旧镜像，之前那批品牌改动（<span class="mono">f5cfff33</span>）也还没重建进容器。这些都要 <span class="mono">docker build -t tsp-secondary:dev .</span> + 换容器才看得到，会有几十秒中断 —— 你点头我再做，不会擅自重启。另外按你的规矩，每轮改完我都会 <span class="mono">git commit</span> 并补对应改动文档。
+    <div class="note" style="margin-top:26px">
+      <b>唯一保留的“火”类道具：</b>点亮烛火。它的语义是温暖与陪伴，不是涨跌 —— 但不要出现在价格、K 线、涨幅榜旁边。
+    </div>
+
+    <div class="note" style="border-left-color:#B9B4AD;background:#F6F3EF;color:#5A5550;margin-top:14px">
+      <b>一个没有解决的前提：</b>3018 现在跑的仍是旧镜像，之前那批品牌改动（<span class="mono">f5cfff33</span>）也没重建进容器。这些都要 <span class="mono">docker build -t tsp-secondary:dev .</span> + 换容器才看得到，会有几十秒中断 —— 你点头我再做。
     </div>
   </section>
 
   <footer>
-    <span>蜡烛仔 AI · 站点落地提案 · 2026.11.21</span>
-    <span class="mono">未改动代码 · 资产待定稿于 brand-2026/mascot/</span>
+    <span>蜡烛仔 AI · 站点落地提案 v2 · 2026.11.22</span>
+    <span class="mono">未改动代码 · 待确认 4 个决策</span>
   </footer>
 
 </div>

@@ -124,11 +124,23 @@ Pillow 只装在本机 venv，不进仓库依赖。
 - **技术前提**：动效不随导出的 `.svg` 走，`@keyframes` 必须组件内联；同页多实例要给 uid 前缀加后缀，否则渐变撞 id
 
 
+## 2026-11-22 · v2：四个方案收成一只桌宠
+
+用户定调：只做桌宠、站内全部代码化、大屏才出现、交互全开。`方案-站点落地.html` 已改为 v2（同一文件，git 里有 v1 版本）。
+
+- **定位**：桌宠＝现有 AI 助手的人格化形态，替换 44px `AssistantFloatingButton`，**不新增浮层**（站内已有助手球 / 个股气泡 / 财务报告气泡三个浮层）
+- **三态**：展开 96–120px（可拖、可点部位、开面板）／收拢 44px（扁平标记）／边缘只露呆毛（悬停显形）
+- **不做**：EmptyState 接管、解说员位、**指数涨跌情绪联动**、LLM 自由对话、站内位图吉祥物
+- **轻人格**：`preferences.json` 加 `mascot` 段（seed / name / tone / visible / pos），由 userId 哈希出确定性种子，跨设备同一只
+- **7 个技术前提**：气泡右溢 37px 的 bug、复用悬浮球拖拽与持久化、keyframes 内联、避免整份 SVG 重渲染、新建 `useMascotAllowed()`（≥1200×700 且 pointer:fine）、reduced-motion、图层序（桌宠 40 / Drawer 50 / Dialog 60 / Toast 70）
+- **待确认 4 项**（文档 07 节）：与悬浮球的关系 / 手机端 AI 入口 / 登录页与引导页触点 / 人格深度
+
+
 ## 待办
 
 - [x] 站点落地第一轮：title、favicon、侧栏品牌块、登录页
 - [x] SVG 版形象使用方案（`方案-站点落地.html`）
-- [ ] 方案 01 落地：`Mascot.tsx` + `EmptyState.tsx` 接管
+- [ ] 桌宠落地（待 4 项决策确认）：`Mascot.tsx` + 替换 `AssistantFloatingButton`
 - [ ] `Onboarding.tsx` 品牌文案
 - [ ] `packaging/` 桌面图标
 - [ ] 暗底版形象（深色首页用）
