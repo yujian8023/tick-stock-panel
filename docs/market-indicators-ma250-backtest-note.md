@@ -27,6 +27,20 @@
 
 口径说明写进了卡片末尾：分位取 1,250 日滚动百分位（最少 250 日）；前瞻收益以上证收盘计，不含分红与成本；逐日观测重叠，胜率不等同独立样本概率；ZigZag 30% 下独立顶底仅 10 组，不能外推到更短周期。
 
+## 叠加上证综指（2026-11-21 补充）
+
+`ma250_dev` 原本按 `docs/market-metrics-overlay-sh-close.md` 的判据**不加** overlay：它本身就是 `(sh_close / MA250 − 1) × 100`，与上证日变化相关 0.96，叠加信息增量低。
+
+用户提出「指标中没有添加上证综指数据吗」后加入，只改后端指标定义：
+
+```python
+"overlay": "sh_close", "overlay_name": "上证综指"
+```
+
+前端无需改动 —— `SeriesChart` 已通用支持右轴 overlay（`yAxisIndex: 1`）+ 图例 + 底部「橙色线为上证综指（右轴）」说明。接口 `GET /api/market-metrics/series?metric=ma250_dev` 现返回 `overlay.name=上证综指`、`overlay.rows=5065`，最新值 3533.79。
+
+取舍已记入 overlay 文档 3.2b 节：看具体点位更直观，但两线同形、交叉点无数学含义；`ma60_dev` / `dd250` 仍不加。
+
 ## 未做的部分
 
 - 没有新增后端字段或接口，分位阈值仍是前端常量；
