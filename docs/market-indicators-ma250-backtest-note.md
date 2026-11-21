@@ -71,6 +71,7 @@
 
 - `SeriesChart` 新增 `compare` prop，生成左轴（`yAxisIndex: 0`）绿色线 `#10b981`，并加入图例与 tooltip 单位；
 - `SeriesChart` 新增 `mainName` prop：图例第一条改用指标名（如「距MA250偏离」「全A成交额」），不再统一显示「指标值」；
+- 所有指标抽屉统一显示图例（`selectedMode: false`，只作标识、不可点击隐藏）；原先没有对照线的指标也带指标名，单线图不再没有标题；
 - 抽屉图表上方新增 `MaCompareReadout`：显示「短长差（MA60/MA250−1）」、MA60 偏离、MA250 偏离三项；
 - 底部说明区分两轴：绿色线与被看指标同为左轴，橙色线为上证右轴。
 

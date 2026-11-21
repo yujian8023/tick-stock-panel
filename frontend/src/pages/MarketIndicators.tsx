@@ -853,20 +853,21 @@ function SeriesChart({
     })
     return {
       animation: false,
-      grid: { left: 52, right: hasOverlay ? 54 : 16, top: hasOverlay ? 26 : 12, bottom: 44 },
-      legend: hasOverlay || cmpSeries
-        ? {
-            data: [
-              mainLabel,
-              ...(cmpSeries ? [cmpSeries.name] : []),
-              ...ovList.map((o) => o.name),
-            ],
-            top: 2,
-            itemWidth: 12,
-            itemHeight: 8,
-            textStyle: { fontSize: 10, color: '#94a3b8' },
-          }
-        : undefined,
+      // 所有指标统一显示图例（第一条固定为指标名），单线图也有标题，避免读图时不知在看什么
+      grid: { left: 52, right: hasOverlay ? 54 : 16, top: 26, bottom: 44 },
+      legend: {
+        data: [
+          mainLabel,
+          ...(cmpSeries ? [cmpSeries.name] : []),
+          ...ovList.map((o) => o.name),
+        ],
+        top: 2,
+        itemWidth: 12,
+        itemHeight: 8,
+        // 图例只作标识，不允许点击隐藏曲线
+        selectedMode: false,
+        textStyle: { fontSize: 10, color: '#94a3b8' },
+      },
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'line' },
