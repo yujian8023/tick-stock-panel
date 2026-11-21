@@ -15,6 +15,7 @@ import {
   Loader2, RefreshCw, X, Gauge, Repeat, Waves, Wallet, Layers, Activity, Info,
 } from 'lucide-react'
 import { SignalNote } from './SignalNote'
+import { TopBotHitStrip } from './TopBotHitStrip'
 import {
   api,
   type MarketMetricItem,
@@ -309,6 +310,8 @@ export function MarketIndicators() {
           count={readout.count}
         />
       )}
+
+      {cats.length > 0 && <TopBotHitStrip metrics={cats.flatMap((c) => c.metrics)} />}
 
       {cats.map((c) => {
         const Icon = CAT_ICON[c.key] ?? Activity

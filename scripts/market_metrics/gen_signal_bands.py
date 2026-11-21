@@ -27,10 +27,71 @@ export const SIGNAL_BANDS: Record<string, SignalBand[]> = {
 """
 
 
+TRIGGER_HEAD = """// 自动生成：scripts/market_metrics/gen_signal_bands.py
+// 每侧收录所有达到判定门槛（≥1.8× 基线）的档位；读数落在任一带内即可算击中。
+export type SignalTrigger = {
+  bands: [number, number][]
+  best: number
+  mult: number
+  cnt: number
+}
+export type SignalSides = { top?: SignalTrigger; bot?: SignalTrigger }
+
+export const SIGNAL_TRIGGERS: Record<string, SignalSides> = {
+"""
+
+MULT = 1.8
+TH = 6 * MULT
+
+# 与 marketSignalNotes.ts 的判定一致：只有判出的方向才纳入统计，
+# 否则「判不出」的指标会因为某一档偶然超过门槛而被误算成能判顶/底。
+VERDICT_SIDES = {
+    "双向可辨": ("top", "bot"),
+    "仅能判顶": ("top",),
+    "仅能判底": ("bot",),
+}
+
+
+def write_triggers(data, out: str) -> int:
+    rows = []
+    for m in data["metrics"]:
+        allowed = VERDICT_SIDES.get(m.get("verdict"), ())
+        sides = []
+        for side, field, bands in (
+            ("top", "bestTop", m.get("bands")),
+            ("bot", "bestBot", m.get("bands")),
+        ):
+            if side not in allowed or not bands:
+                continue
+            hit_bands = [b for b in bands if b[side] >= TH]
+            if not hit_bands:
+                continue
+            spans = ", ".join(
+                "[%d, %d]" % (int(b["lo"]), int(b["hi"])) for b in hit_bands
+            )
+            best = m.get(field)
+            sides.append(
+                "%s: { bands: [%s], best: %s, mult: %s, cnt: %d }"
+                % (
+                    side,
+                    spans,
+                    max(b[side] for b in hit_bands),
+                    best["mult"] if best else 0,
+                    best["cnt"] if best else 0,
+                )
+            )
+        if sides:
+            rows.append("  %s: { %s }," % (m["key"], ", ".join(sides)))
+    with open(out, "w") as f:
+        f.write(TRIGGER_HEAD + "\n".join(rows) + "\n}\n")
+    return len(rows)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default="/tmp/topbot.json")
     ap.add_argument("--out", default="frontend/src/pages/marketSignalBands.ts")
+    ap.add_argument("--triggers", default="frontend/src/pages/marketSignalTriggers.ts")
     args = ap.parse_args()
 
     data = json.load(open(args.src))
@@ -52,6 +113,7 @@ def main() -> None:
     with open(args.out, "w") as f:
         f.write("".join(out))
     print("written", sum(1 for m in data["metrics"] if m.get("bands")), "series ->", args.out)
+    print("triggers:", write_triggers(data, args.triggers), "indicators ->", args.triggers)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,108 @@
+import { Info } from 'lucide-react'
+import type { MarketMetricItem } from '@/lib/api'
+import { SIGNAL_TRIGGERS, type SignalTrigger } from './marketSignalTriggers'
+
+const cardCls =
+  'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm'
+
+const BOT_COLOR = '#0284c7'
+const TOP_COLOR = '#e11d48'
+
+/** 分档为闭开区间 [lo, hi)，最高档包含 100；落在任一带内都算该指标已发出信号 */
+function inBand(v: number, t: SignalTrigger) {
+  return t.bands.some(([lo, hi]) => v >= lo && (hi >= 100 ? v <= 100 : v < hi))
+}
+
+function HitHalf({
+  label,
+  color,
+  hitKeys,
+  total,
+  names,
+}: {
+  label: string
+  color: string
+  hitKeys: string[]
+  total: number
+  names: string[]
+}) {
+  const hit = hitKeys.length
+  return (
+    <div
+      className="min-w-[8rem]"
+      title={hit > 0 ? `命中：${names.join('、')}` : '当前没有指标落在极端档'}
+    >
+      <div className="flex items-baseline gap-2">
+        <span className="text-[10px] text-muted">{label}</span>
+        <span className="text-lg font-semibold tabular-nums leading-none" style={{ color }}>
+          {hit}
+          <span className="text-xs font-normal text-muted"> / {total}</span>
+        </span>
+      </div>
+      <div className="mt-1.5 flex gap-1">
+        {Array.from({ length: total }).map((_, i) => (
+          <span
+            key={i}
+            className="h-1.5 w-5 rounded-full"
+            style={{ background: i < hit ? color : 'hsl(var(--border))' }}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** 熊底 / 牛顶 击中情况：分母只算「判定达到门槛」的指标，读数进该侧最优档算一次击中 */
+export function TopBotHitStrip({ metrics }: { metrics: MarketMetricItem[] }) {
+  const byKey = new Map(metrics.map((m) => [m.key, m]))
+  const sidesOf = (side: 'top' | 'bot') =>
+    Object.keys(SIGNAL_TRIGGERS).filter((k) => SIGNAL_TRIGGERS[k][side])
+
+  const judge = (side: 'top' | 'bot') => {
+    const keys = sidesOf(side)
+    const hits = keys.filter((k) => {
+      const m = byKey.get(k)
+      const t = SIGNAL_TRIGGERS[k][side]
+      if (!m || m.pct_roll == null || !t) return false
+      return inBand(Math.round(m.pct_roll), t)
+    })
+    return { total: keys.length, hit: hits, names: hits.map((k) => byKey.get(k)?.name ?? k) }
+  }
+
+  const bot = judge('bot')
+  const top = judge('top')
+
+  return (
+    <div className={`${cardCls} px-4 py-3`}>
+      <div className="flex flex-wrap items-center gap-x-7 gap-y-3">
+        <div className="text-[10px] uppercase tracking-wide text-muted">顶底命中</div>
+
+        <HitHalf
+          label="熊底击中"
+          color={BOT_COLOR}
+          hitKeys={bot.hit}
+          total={bot.total}
+          names={bot.names}
+        />
+
+        <div className="hidden h-9 w-px bg-border sm:block" />
+
+        <HitHalf
+          label="牛顶击中"
+          color={TOP_COLOR}
+          hitKeys={top.hit}
+          total={top.total}
+          names={top.names}
+        />
+
+        <div className="flex items-center gap-1 text-[10px] leading-relaxed text-muted">
+          <Info className="h-3 w-3 shrink-0" />
+          <span>
+            分母只算判定达标的指标（底 {bot.total} 个 / 顶 {top.total} 个）；
+            当前分位落在任一达标档内算一次击中
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
