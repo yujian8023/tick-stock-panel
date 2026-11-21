@@ -5,7 +5,7 @@
  *   - initialized=false → 显示「注册」（系统首个账号自动成为管理员）
  *   - initialized=true, authenticated=false → 登录页（可切换注册 / 忘记密码）
  *   - authenticated=true → 直接进入面板
- *   - register 成功后 → 「验证邮箱」步骤（可跳过）
+ *   - register 成功后 → 「验证邮箱」步骤（必须完成，验证通过后才发放会话）
  *   - forgot / reset → 忘记密码自助重置流程
  *
  * 兼容: 后端若无多用户体系（旧版 /api/accounts 404）时, 回退到原
@@ -32,6 +32,7 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
   const [localError, setLocalError] = useState('')
   const [notice, setNotice] = useState('')
   const [devCode, setDevCode] = useState('')
+  const [resending, setResending] = useState(false)
 
   // 账号体系状态: 加载中(null) / 可用 / 回退旧面板密码
   const [status, setStatus] = useState<{ initialized: boolean; authenticated: boolean; user: AccountUser | null } | null>(null)
@@ -72,23 +73,19 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
       }
       if (mode === 'register') return api.accountRegister(email, password)
       if (mode === 'login') return api.accountLogin(email, password)
-      if (mode === 'verify') return api.accountVerifyEmail(code)
+      if (mode === 'verify') return api.accountVerifyEmail(code, email)
       if (mode === 'forgot') return api.accountForgotPassword(email)
       return api.accountResetPassword(email, code, password) // reset
     },
     onSuccess: (data: any) => {
       if (mode === 'register') {
-        // 注册成功 → 进入邮箱验证步骤（自动发送验证码）
+        // 注册成功 → 进入邮箱验证。验证码已由后端随注册一并发出，不再重复请求（避免触发 60 秒限流）
+        const r = (data ?? {}) as { sent?: boolean; dev_code?: string | null }
         go('verify')
-        setDevCode('')
-        api.accountSendVerify()
-          .then(r => {
-            if (r.sent === false && r.dev_code) setDevCode(r.dev_code)
-            setNotice(r.sent === false
-              ? '未配置邮件服务，当前为开发模式：验证码见下方（生产环境请在「设置 → 邮件推送」配置 SMTP）'
-              : '验证码已发送至你的邮箱（15 分钟内有效）')
-          })
-          .catch(() => setNotice('验证码发送失败，可稍后在个人菜单重新发送'))
+        setDevCode(r.dev_code ?? '')
+        setNotice(r.sent === false
+          ? '未配置邮件服务，当前为开发模式：验证码见下方（生产环境请在「设置 → 邮件推送」配置 SMTP）'
+          : '验证码已发送至你的邮箱（15 分钟内有效）')
         return
       }
       if (mode === 'verify') {
@@ -116,9 +113,53 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
       navigate(redirect, { replace: true })
     },
     onError: (err: any) => {
-      setLocalError(err?.message || (isSetup ? '设置失败' : '操作失败'))
+      const msg = err?.message || ''
+      if (mode === 'login' && msg.includes('EMAIL_UNVERIFIED')) {
+        go('verify')
+        setDevCode('')
+        setNotice('该邮箱还未完成验证，正在重新发送验证码')
+        api.accountSendVerify(email)
+          .then(r => {
+            if (r.sent === false && r.dev_code) {
+              setDevCode(r.dev_code)
+              setNotice('未配置邮件服务，当前为开发模式：验证码见下方')
+            } else if (r.sent) {
+              setNotice('验证码已发送至你的邮箱（15 分钟内有效）')
+            } else {
+              setNotice('该邮箱还未完成验证，请点击下方「重新发送验证码」')
+            }
+          })
+          .catch(() => setNotice('该邮箱还未完成验证，请点击下方「重新发送验证码」'))
+        return
+      }
+      setLocalError(msg || (isSetup ? '设置失败' : '操作失败'))
     },
   })
+
+  const resendCode = async () => {
+    if (!email) { setLocalError('请输入邮箱地址'); return }
+    setResending(true)
+    setLocalError('')
+    try {
+      const r = await api.accountSendVerify(email)
+      if (r.already_verified) {
+        setNotice('该邮箱已完成验证，可直接登录')
+        return
+      }
+      if (r.sent === false && r.dev_code) {
+        setDevCode(r.dev_code)
+        setNotice('未配置邮件服务，当前为开发模式：验证码见下方')
+      } else if (r.sent === false) {
+        setNotice('发送过于频繁（同邮箱 60 秒一次），请稍后重试')
+      } else {
+        setNotice('验证码已重新发送（15 分钟内有效）')
+      }
+    } catch (err: any) {
+      setLocalError(err?.message || '发送失败')
+    } finally {
+      setResending(false)
+    }
+  }
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -150,7 +191,7 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
     ? ({ login: '登录', register: '创建账号', verify: '验证邮箱', forgot: '忘记密码', reset: '重置密码' } as const)[mode]
     : (isSetup ? '设置访问密码' : '登录访问')
   const subtitle = isAccounts
-    ? ({ login: '请输入邮箱与密码以继续', register: status?.initialized === false ? '首个注册账号自动成为管理员' : '创建账号，立即可用（免费版，可随时升级）', verify: '输入验证码完成邮箱验证（可跳过）', forgot: '输入注册邮箱，验证码将发送至已验证邮箱', reset: '输入验证码并设置新密码' } as const)[mode]
+    ? ({ login: '请输入邮箱与密码以继续', register: status?.initialized === false ? '首个注册账号自动成为管理员' : '创建账号，验证邮箱后即可使用（免费版，可随时升级）', verify: '输入 6 位验证码完成邮箱验证，验证后自动进入', forgot: '输入注册邮箱，验证码将发送至已验证邮箱', reset: '输入验证码并设置新密码' } as const)[mode]
     : (isSetup ? '首次使用, 请为面板设置访问密码' : '请输入访问密码以继续')
 
   return (
@@ -296,7 +337,7 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
               {submitMut.isPending ? (
                 <><Loader2 className="h-4 w-4 animate-spin" />处理中…</>
               ) : (
-                <>{isAccounts ? ({ login: '登录', register: '注册并进入', verify: '完成验证并进入', forgot: '发送验证码', reset: '重置密码' } as const)[mode] : (isSetup ? '设置并进入' : '登录')}</>
+                <>{isAccounts ? ({ login: '登录', register: '注册并发送验证码', verify: '完成验证并进入', forgot: '发送验证码', reset: '重置密码' } as const)[mode] : (isSetup ? '设置并进入' : '登录')}</>
               )}
             </button>
           </form>
@@ -312,13 +353,31 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
                   </span>
                   <button type="button" onClick={() => go('forgot')} className="underline-offset-2 hover:underline hover:text-foreground">忘记密码？</button>
                 </>
-              ) : mode === 'register' || mode === 'verify' ? (
+              ) : mode === 'verify' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={resendCode}
+                    disabled={resending}
+                    className="underline-offset-2 hover:underline hover:text-foreground disabled:opacity-50"
+                  >
+                    {resending ? '发送中…' : '没收到？重新发送验证码'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => go('login')}
+                    className="inline-flex items-center gap-1 underline-offset-2 hover:underline hover:text-foreground"
+                  >
+                    <ArrowLeft className="h-3 w-3" />返回登录
+                  </button>
+                </>
+              ) : mode === 'register' ? (
                 <button
                   type="button"
-                  onClick={() => (mode === 'verify' ? navigate('/', { replace: true }) : go('login'))}
+                  onClick={() => go('login')}
                   className="inline-flex items-center gap-1 text-accent underline-offset-2 hover:underline"
                 >
-                  <ArrowLeft className="h-3 w-3" />{mode === 'verify' ? '跳过，直接进入（稍后验证）' : '已有账号？去登录'}
+                  <ArrowLeft className="h-3 w-3" />已有账号？去登录
                 </button>
               ) : (
                 <button type="button" onClick={() => go('login')} className="inline-flex items-center gap-1 text-accent underline-offset-2 hover:underline">

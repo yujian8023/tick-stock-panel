@@ -2,13 +2,13 @@
 
 端点:
   GET  /api/accounts/status        — 系统初始化状态 + 当前登录用户
-  POST /api/accounts/register      — 邮箱注册（首个用户自动成为管理员）
+  POST /api/accounts/register      — 邮箱注册（首个用户自动成为管理员；注册后须验证邮箱才发会话）
   POST /api/accounts/login         — 邮箱 + 密码登录（HttpOnly cookie 会话）
   POST /api/accounts/logout        — 注销当前会话
   GET  /api/accounts/me            — 当前用户信息（含角色 / 订阅 / 配额）
   POST /api/accounts/change-password — 修改密码（需已登录）
-  POST /api/accounts/send-verify   — 发送邮箱验证码（需已登录）
-  POST /api/accounts/verify-email  — 提交验证码完成邮箱验证（需已登录）
+  POST /api/accounts/send-verify   — 发送邮箱验证码（已登录；未登录可凭 email 重发）
+  POST /api/accounts/verify-email  — 提交验证码完成邮箱验证（已登录或用 email 未登录验证）
   POST /api/accounts/forgot-password — 忘记密码：向注册邮箱发送重置验证码
   POST /api/accounts/reset-password  — 验证码 + 新密码完成重置
 
@@ -113,11 +113,12 @@ class ChangePasswordRequest(BaseModel):
 
 
 class SendVerifyRequest(BaseModel):
-    pass
+    email: str | None = Field(default=None, description="未登录时用于重发验证码")
 
 
 class VerifyEmailRequest(BaseModel):
     code: str = Field(..., min_length=4, max_length=8, description="邮箱验证码")
+    email: str | None = Field(default=None, description="未登录验证时用于定位账号；已登录可省略")
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -186,9 +187,17 @@ def register(body: RegisterRequest, response: Response, request: Request) -> dic
         user = user_store.create_user(email, body.password)
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    token = user_store.create_session(user["id"])
-    _set_session_cookie(response, token)
-    return {"user": user_store.public_user(user)}
+    # 注册后不直接发放会话：必须先完成邮箱验证，避免绕过验证直接进入面板
+    _rate_limit_code_send(f"verify:{user['id']}")
+    result = _issue_code(
+        user["id"], user_store.VERIFY_PURPOSE, email, "【Tick Stock Panel】邮箱验证码"
+    )
+    return {
+        "user": user_store.public_user(user),
+        "need_verify": True,
+        "sent": result.get("sent", False),
+        "dev_code": result.get("dev_code"),
+    }
 
 
 @router.post("/login")
@@ -205,6 +214,9 @@ def login(body: LoginRequest, response: Response, request: Request) -> dict:
         _record_fail(ip)
         raise HTTPException(status_code=401, detail="邮箱或密码错误")
     _record_success(ip)
+    if not user_store.is_email_verified(user):
+        # 不发放会话，前端据此转到「验证邮箱」并重发验证码
+        raise HTTPException(status_code=403, detail="EMAIL_UNVERIFIED")
     token = user_store.create_session(user["id"])
     _set_session_cookie(response, token)
     return {"user": user_store.public_user(user)}
@@ -272,11 +284,16 @@ def _issue_code(user_id: int, purpose: str, to_email: str, subject: str) -> dict
 
 
 @router.post("/send-verify")
-def send_verify(request: Request) -> dict:
-    """发送邮箱验证码（需已登录）。"""
+def send_verify(request: Request, body: SendVerifyRequest | None = None) -> dict:
+    """发送邮箱验证码。已登录直接发给当前用户；未登录可凭 email 重发（统一响应防枚举）。"""
     user = _current_user(request)
     if user is None:
-        raise HTTPException(status_code=401, detail="未登录或会话已过期")
+        email = (body.email or "").strip().lower() if body else ""
+        if not email or not _EMAIL_RE.match(email):
+            return {"ok": True, "sent": False}
+        user = user_store.get_user_by_email(email)
+        if user is None or user_store.is_email_verified(user):
+            return {"ok": True, "sent": False}
     if user_store.is_email_verified(user):
         return {"ok": True, "already_verified": True}
     _rate_limit_code_send(f"verify:{user['id']}")
@@ -285,16 +302,30 @@ def send_verify(request: Request) -> dict:
 
 
 @router.post("/verify-email")
-def verify_email(body: VerifyEmailRequest, request: Request) -> dict:
-    """提交验证码，完成邮箱验证（需已登录）。"""
+def verify_email(body: VerifyEmailRequest, request: Request, response: Response) -> dict:
+    """提交验证码完成邮箱验证。
+
+    已登录：直接验证当前用户；
+    未登录（注册后尚未建立会话）：凭 email + code 验证，成功后补发会话。
+    """
     user = _current_user(request)
-    if user is None:
-        raise HTTPException(status_code=401, detail="未登录或会话已过期")
+    anonymous = user is None
+    if anonymous:
+        email = (body.email or "").strip().lower()
+        if not email:
+            raise HTTPException(status_code=401, detail="未登录或会话已过期")
+        user = user_store.get_user_by_email(email)
+        # 不区分「无此账号」与「验证码错误」，避免邮箱枚举
+        if user is None:
+            raise HTTPException(status_code=400, detail="验证码不正确或已过期")
     if user_store.is_email_verified(user):
         return {"ok": True, "already_verified": True}
     if not user_store.consume_verification_code(user["id"], user_store.VERIFY_PURPOSE, body.code):
         raise HTTPException(status_code=400, detail="验证码不正确或已过期")
     user_store.set_email_verified(user["id"])
+    if anonymous:
+        token = user_store.create_session(user["id"])
+        _set_session_cookie(response, token)
     return {"ok": True}
 
 

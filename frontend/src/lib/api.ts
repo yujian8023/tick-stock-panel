@@ -2552,11 +2552,15 @@ export const api = {
   // ===== Accounts (多用户账号体系: 邮箱注册 + 三级权限) =====
   accountStatus: () =>
     request<{ initialized: boolean; authenticated: boolean; user: AccountUser | null }>('/api/accounts/status'),
+  /** 注册：不直接发放会话，返回 need_verify；验证码由后端一并发出 */
   accountRegister: (email: string, password: string) =>
-    request<{ user: AccountUser }>('/api/accounts/register', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    }),
+    request<{ user: AccountUser; need_verify: boolean; sent: boolean; dev_code?: string | null }>(
+      '/api/accounts/register',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      },
+    ),
   accountLogin: (email: string, password: string) =>
     request<{ user: AccountUser }>('/api/accounts/login', {
       method: 'POST',
@@ -2572,16 +2576,17 @@ export const api = {
       body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
     }),
   /** 发送邮箱验证码（需登录）。SMTP 未配置时返回 dev_code（开发模式） */
-  accountSendVerify: () =>
+  /** 发送邮箱验证码（已登录；未登录可传 email 重发）。SMTP 未配置时返回 dev_code */
+  accountSendVerify: (email?: string) =>
     request<{ ok: boolean; already_verified?: boolean; sent?: boolean; dev_code?: string }>(
       '/api/accounts/send-verify',
-      { method: 'POST' },
+      { method: 'POST', body: JSON.stringify(email ? { email } : {}) },
     ),
-  /** 提交邮箱验证码完成验证（需登录） */
-  accountVerifyEmail: (code: string) =>
-    request<{ ok: boolean }>('/api/accounts/verify-email', {
+  /** 提交邮箱验证码：已登录直接验证；未登录带 email，成功后后端补发会话 */
+  accountVerifyEmail: (code: string, email?: string) =>
+    request<{ ok: boolean; already_verified?: boolean }>('/api/accounts/verify-email', {
       method: 'POST',
-      body: JSON.stringify({ code }),
+      body: JSON.stringify(email ? { code, email } : { code }),
     }),
   /** 忘记密码：向已验证邮箱发送重置验证码（统一返回 ok 防枚举） */
   accountForgotPassword: (email: string) =>
