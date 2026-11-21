@@ -725,6 +725,13 @@ export interface MarketMetricSeries {
   rows: { date: string; value: number }[]
   overlay?: { name: string; rows: { date: string; value: number }[] } | null
   overlays?: { name: string; rows: { date: string; value: number }[] }[] | null
+  /** 同量纲同轴对照序列（共用左轴，如 MA60 偏离 vs MA250 偏离） */
+  compare?: {
+    name: string
+    unit?: string
+    axis?: 'left'
+    rows: { date: string; value: number }[]
+  } | null
   /** 该指标自身最新有效值的日期 */
   as_of?: string | null
   stats: MarketMetricSeriesStats | null

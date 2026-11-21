@@ -65,7 +65,9 @@ METRICS: list[dict] = [
      "overlay": "sh_close", "overlay_name": "上证综指"},
     {"key": "ma250_dev", "cat": "trend", "name": "距MA250偏离", "unit": "%", "heat": 1, "digits": 1,
      "scale": 100, "desc": "上证收盘相对 250 日均线的偏离度", "since": "2006",
-     "overlay": "sh_close", "overlay_name": "上证综指"},
+     "overlay": "sh_close", "overlay_name": "上证综指",
+     # 同量纲对照（共用左轴）：短周期偏离，便于与长周期偏离直接比高低
+     "compare": {"col": "ma60_dev", "name": "MA60偏离", "unit": "%", "scale": 100, "digits": 1}},
     {"key": "dd250", "cat": "trend", "name": "距250日高点回撤", "unit": "%", "heat": -1, "digits": 1,
      "scale": 100, "desc": "相对近 250 日最高收盘的回撤，负值越深越冷", "since": "2006",
      "overlay": "sh_close", "overlay_name": "上证综指"},
@@ -304,6 +306,22 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
                 for r in sel_rows if r.get(col) is not None
             ],
         })
+    # 同轴对照（如 MA60 偏离 vs MA250 偏离）：同量纲，共用左轴，可直接比较高低
+    compare = None
+    cmp = meta.get("compare")
+    if cmp and cmp.get("col") in sel.columns:
+        ccol = cmp["col"]
+        cscale = float(cmp.get("scale", meta.get("scale", 1.0)))
+        cdigits = int(cmp.get("digits", digits))
+        compare = {
+            "name": cmp.get("name", ccol),
+            "unit": cmp.get("unit", meta.get("unit", "")),
+            "axis": "left",
+            "rows": [
+                {"date": str(r["date"]), "value": round(float(r[ccol]) * cscale, cdigits)}
+                for r in sel_rows if r.get(ccol) is not None
+            ],
+        }
     return {
         "metric": key,
         "found": True,
@@ -314,6 +332,7 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
         "rows": rows,
         "overlay": overlay,
         "overlays": overlays,
+        "compare": compare,
         "as_of": payload.get("as_of"),
         "stats": {k: payload.get(k) for k in ("value", "pct_roll", "pct_all", "p10", "p50", "p90", "signal", "signal_level", "heat")},
     }

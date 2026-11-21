@@ -35,6 +35,8 @@ const LEVEL_COLOR: Record<MetricSignalLevel, string> = {
 // 对照基准（右轴）配色：第一条橙色沿用原上证综指样式，第二条青色区分分子/分母
 const OVERLAY_COLORS = ['#f59e0b', '#22d3ee', '#a78bfa']
 const OVERLAY_COLOR_NAMES = ['橙色', '青色', '紫色']
+// 同轴对照线（与主值同单位、共用左轴）：固定绿色，与橙色右轴、蓝色主值都能区分
+const COMPARE_COLOR = '#10b981'
 
 const LEVEL_BADGE: Record<MetricSignalLevel, string> = {
   hot: 'border-rose-500/30 bg-rose-500/10 text-rose-500',
@@ -440,6 +442,9 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
         {metric.key === 'ma250_dev' && <Ma250DevBacktestNote />}
 
         <div className="px-2 pt-3">
+          {series.data?.compare && series.data.compare.rows.length > 0 && (
+            <MaCompareReadout main={series.data.rows} cmp={series.data.compare} />
+          )}
           {series.isLoading ? (
             <div className="flex h-72 items-center justify-center gap-2 text-xs text-muted">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -453,6 +458,7 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
               color={metric.heat === 0 ? '#64748b' : LEVEL_COLOR[metric.signal_level]}
               overlay={series.data.overlay ?? null}
               overlays={series.data.overlays ?? null}
+              compare={series.data.compare ?? null}
               unit={metric.unit}
               onRangeSum={isNetSub ? setRangeSum : undefined}
               defaultRecentDays={isNetSub ? 63 : 1250}
@@ -469,6 +475,12 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
             样本 {metric.samples.toLocaleString()} 个交易日，自 {metric.since} 起。
             灰色虚线为近 5 年的 10% / 90% 分位值；默认展示最近 {isNetSub ? '3 个月' : '5 年'}，可拖动下方滑块查看全历史。
           </p>
+          {series.data?.compare && series.data.compare.rows.length > 0 && (
+            <p className="mt-1">
+              绿色线为{series.data.compare.name}（与指标值同为左轴、同单位{' '}
+              {series.data.compare.unit ?? metric.unit}），可直接比较高低；两线之差反映短周期与长周期的位置关系。
+            </p>
+          )}
           {(() => {
             const ovs = (
               series.data?.overlays?.length
@@ -606,6 +618,43 @@ function ErpBacktestNote() {
   )
 }
 
+// ── 同轴对照读数: MA60 偏离 vs MA250 偏离（短长周期位置关系） ──
+// 短长差 = MA60/MA250 − 1；负值=短均线在长均线下方(结构偏弱)，正值=在上方(结构偏强)
+function MaCompareReadout({
+  main,
+  cmp,
+}: {
+  main: { date: string; value: number }[]
+  cmp: { name: string; rows: { date: string; value: number }[] }
+}) {
+  const last = main[main.length - 1]
+  if (!last) return null
+  const peer =
+    cmp.rows.find((r) => r.date === last.date) ?? cmp.rows[cmp.rows.length - 1]
+  if (!peer) return null
+  const ma250 = last.value
+  const ma60 = peer.value
+  const gap = ((1 + ma250 / 100) / (1 + ma60 / 100) - 1) * 100
+  const signed = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`
+  return (
+    <div className="mb-2 rounded-lg border border-border/60 bg-base/40 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        <span className="text-muted">短长差（MA60/MA250−1）</span>
+        <span className="text-base font-semibold tabular-nums text-foreground">{signed(gap)}</span>
+        <span className="text-muted">
+          MA60 偏离 <span className="tabular-nums text-foreground">{signed(ma60)}</span>
+        </span>
+        <span className="text-muted">
+          MA250 偏离 <span className="tabular-nums text-foreground">{signed(ma250)}</span>
+        </span>
+      </div>
+      <div className="mt-1 text-[10px] leading-relaxed text-muted">
+        负值＝短均线位于长均线下方（结构偏弱），正值＝短均线在上方（结构偏强）；|短长差| 越大，均线越发散。
+      </div>
+    </div>
+  )
+}
+
 // ── 距MA250偏离: 回测结论卡 ──
 // 来源: scripts/market_metrics/backtest_engine.py ma250_dev 跑出,
 // 完整结论见 docs/market-metrics-backtest-batch1.md
@@ -729,6 +778,7 @@ function SeriesChart({
   color,
   overlay,
   overlays,
+  compare,
   unit,
   onRangeSum,
   defaultRecentDays = 1250,
@@ -739,6 +789,8 @@ function SeriesChart({
   color: string
   overlay?: { name: string; rows: { date: string; value: number }[] } | null
   overlays?: { name: string; rows: { date: string; value: number }[] }[] | null
+  // 同量纲同轴对照序列（共用左轴），如 MA60 偏离 vs MA250 偏离
+  compare?: { name: string; unit?: string; rows: { date: string; value: number }[] } | null
   unit?: string
   // 启用后，时间轴区间变化时回传区间合计(供净申购这类可累加指标使用)
   onRangeSum?: (info: { start: string; end: string; sum: number; days: number } | null) => void
@@ -758,6 +810,25 @@ function SeriesChart({
     )
     const hasOverlay = ovList.length > 0
     const ovAxisColor = ovList.length === 1 ? OVERLAY_COLORS[0] : '#94a3b8'
+    // 同轴对照线：与主值共用左轴(单位相同)，不占用右轴
+    const cmpSeries =
+      compare && compare.rows.length > 0
+        ? (() => {
+            const m = new Map(compare.rows.map((r) => [r.date, r.value]))
+            return {
+              name: compare.name,
+              type: 'line' as const,
+              yAxisIndex: 0,
+              data: xs.map((d) => (m.has(d) ? m.get(d)! : null)),
+              showSymbol: false,
+              connectNulls: false,
+              lineStyle: { width: 1, color: COMPARE_COLOR, opacity: 0.9 },
+              itemStyle: { color: COMPARE_COLOR },
+              z: 2,
+              silent: true,
+            }
+          })()
+        : null
     // 参照序列按主序列的日期轴对齐，缺日期留 null（不连接），避免错位
     const ovSeries = ovList.map((o, i) => {
       const m = new Map(o.rows.map((r) => [r.date, r.value]))
@@ -778,9 +849,13 @@ function SeriesChart({
     return {
       animation: false,
       grid: { left: 52, right: hasOverlay ? 54 : 16, top: hasOverlay ? 26 : 12, bottom: 44 },
-      legend: hasOverlay
+      legend: hasOverlay || cmpSeries
         ? {
-            data: ['指标值', ...ovList.map((o) => o.name)],
+            data: [
+              '指标值',
+              ...(cmpSeries ? [cmpSeries.name] : []),
+              ...ovList.map((o) => o.name),
+            ],
             top: 2,
             itemWidth: 12,
             itemHeight: 8,
@@ -802,7 +877,13 @@ function SeriesChart({
           const head = arr[0]?.axisValue ?? ''
           const lines = arr.map((p) => {
             const v = p.value === null || p.value === undefined ? '—' : String(p.value)
-            return `${p.marker ?? ''} ${p.seriesName ?? ''}: ${v}${p.seriesIndex === 0 ? (unit ?? '') : ''}`
+            const suffix =
+              p.seriesIndex === 0
+                ? (unit ?? '')
+                : compare && p.seriesName === compare.name
+                  ? (compare.unit ?? '')
+                  : ''
+            return `${p.marker ?? ''} ${p.seriesName ?? ''}: ${v}${suffix}`
           })
           return [head, ...lines].join('<br/>')
         },
@@ -861,10 +942,11 @@ function SeriesChart({
             ],
           },
         },
+        ...(cmpSeries ? [cmpSeries] : []),
         ...(hasOverlay ? ovSeries : []),
       ],
     }
-  }, [rows, p10, p90, color, overlay, overlays, unit, defaultRecentDays])
+  }, [rows, p10, p90, color, overlay, overlays, compare, unit, defaultRecentDays])
 
   useEffect(() => {
     const onResize = () => instRef.current?.resize()
