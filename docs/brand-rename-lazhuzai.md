@@ -97,7 +97,25 @@
 | 页面实测 | 浏览器打开 `/branding`、`/onboarding` | 页面文本 `Tick Stock Panel` 出现 0 次、`TSP` 0 次；品牌页 4 卡均显示「蜡烛仔 AI」，中文未撑破卡片 |
 | 引导页第 5 步欢迎语 | 构建产物字符串核对（管理员已完成引导，未点「继续」以免改动引导状态） | `Onboarding-apqMPAvx.js` 中含「欢迎使用蜡烛仔 AI」 |
 
-## 六、部署与回滚
+## 六、补充复核：邮件与通知（2026-11-22 用户复查）
+
+用户复查「邮箱验证里的品牌名改了没有」时，逐条核对了全部发信路径：
+
+| 路径 | 位置 | 结论 |
+| --- | --- | --- |
+| 注册验证码邮件 | `accounts.py` 主题「【蜡烛仔 AI】邮箱验证码」 | 已改（首轮） |
+| 登录未验证重发 | 同上 `:300` | 已改（首轮） |
+| 重置密码邮件 | `accounts.py` 主题「【蜡烛仔 AI】重置密码验证码」 | 已改（首轮） |
+| 邮件正文 | `_code_email_body()` 两种模板 | 已改（首轮）；容器内实跑确认正文为「欢迎使用「蜡烛仔 AI」」/「你正在重置「蜡烛仔 AI」账号密码」 |
+| 前端验证提示 | `Auth.tsx` 的「验证码已发送至你的邮箱」等 | 原本不含品牌名，无需改动 |
+| **邮件兜底主题** | `services/email_adapter.py:68` `"TickFlow 通知"` | **本轮补改** → `"蜡烛仔 通知"`；仅在调用方未传 subject 时生效 |
+| **监控告警通知标题** | `services/quote_service.py:1954` `f"TickFlow · {source_label}"` | **本轮补改** → `f"蜡烛仔 · {source_label}"`，应用内通知/系统通知显示为「蜡烛仔 · 价格预警」等 |
+| 每日复盘邮件 | `daily_pipeline.py` 主题「每日复盘」 | 不含品牌，无需改 |
+| 测试推送 | `settings.py` 主题由前端传入 | 不含品牌，无需改 |
+
+**边界澄清**：`TickFlow` 在 README、`docs/configuration.md`、`data_providers/*`、`capabilities.py` 等处指**第三方数据源**（TickFlow SDK / 数据服务 / 档位），是本项目的上游供应商，不是本产品旧品牌，一律保留。
+
+## 七、部署与回滚
 
 - 前端：`docker cp frontend/dist/. tsp:/app/static/`（无需重启）
 - 后端：`docker cp backend/app/... tsp:/app/app/...` + `docker exec tsp sh -c "kill 1"`，约 24s 恢复

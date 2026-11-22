@@ -1951,7 +1951,7 @@ class QuoteService:
                 # 补上触发时的现价/涨跌幅 (日期提醒无行情, 自然为空)
                 body = _body_with_quote(body, ev)
 
-                title = f"TickFlow · {source_label}"
+                title = f"蜡烛仔 · {source_label}"
                 notify_adapter.notify(title, body)
         except Exception as e:  # noqa: BLE001
             logger.debug("系统通知发送异常 (不影响告警主流程): %s", e)
