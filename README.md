@@ -1,5 +1,5 @@
 > [!NOTE]
-> **本仓库是「TSP · A股智能量化工作台」的二次开发版本**
+> **本仓库是「蜡烛仔 AI · A股量化工作台」的二次开发版本**
 > 上游：<https://github.com/shy3130/tick-stock-panel>（MIT License）
 >
 > 在上游基础上做的主要改动：

@@ -227,7 +227,7 @@ if _IS_MACOS:
         bundle_identifier="com.tickflow.stockpanel",
         version=APP_VERSION,   # → CFBundleShortVersionString / CFBundleVersion
         info_plist={
-            "CFBundleName": "Tick Stock Panel",
+            "CFBundleName": "蜡烛仔 AI",
             "CFBundleDisplayName": "TSP",
             "CFBundleVersion": APP_VERSION,
             "NSHighResolutionCapable": True,

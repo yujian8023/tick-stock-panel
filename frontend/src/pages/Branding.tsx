@@ -25,47 +25,47 @@ interface Variant {
   glow?: string                       // 名字下方的发光线条 hex
 }
 
-// 同一个名字 "Tick Stock Panel" 在 4 种风格语言里的呈现
+// 同一个名字 "蜡烛仔 AI" 在 4 种风格语言里的呈现
 // 长字符串自动用更小字号 + 更窄字距,免得撑爆卡片;但风格语言(字体/字重/配色/图标)保持不变
 const VARIANTS: Variant[] = [
   {
     id: 'pulsar',
-    name: 'Tick Stock Panel',
+    name: '蜡烛仔 AI',
     tagline: 'A-SHARE · SIGNAL TERMINAL',
     hint: '脉冲星、雷达波纹 — 青绿强调色,字重黑体,中等字距',
     icon: RadioTower,
     iconAccent: 'text-[#3DD68C]',
-    nameClass: 'font-sans font-black text-[16px] leading-6 tracking-[0.10em]',
+    nameClass: 'font-sans font-black text-[16px] leading-6 tracking-[0.04em]',
     glow: '#3DD68C',
   },
   {
     id: 'vanta',
-    name: 'Tick Stock Panel',
+    name: '蜡烛仔 AI',
     tagline: 'MARKET · INTELLIGENCE',
     hint: 'Vantablack — 纯白单色,字重最重,字距最宽,monochrome 高级感',
     icon: Square,
     iconAccent: 'text-[#FAFAFA]',
-    nameClass: 'font-sans font-black text-[16px] leading-6 tracking-[0.18em]',
+    nameClass: 'font-sans font-black text-[16px] leading-6 tracking-[0.06em]',
     glow: '#FAFAFA',
   },
   {
     id: 'helix',
-    name: 'Tick Stock Panel',
+    name: '蜡烛仔 AI',
     tagline: 'QUANT · TERMINAL',
     hint: 'DNA 螺旋 — 紫色强调,等宽字体,赛博朋克经典意象',
     icon: GitFork,
     iconAccent: 'text-[#8B5CF6]',
-    nameClass: 'font-mono font-bold text-[16px] leading-6 tracking-[0.08em]',
+    nameClass: 'font-mono font-bold text-[16px] leading-6 tracking-[0.02em]',
     glow: '#8B5CF6',
   },
   {
     id: 'aurora',
-    name: 'Tick Stock Panel',
+    name: '蜡烛仔 AI',
     tagline: 'A-SHARE · DASHBOARD',
     hint: '极光 — 青色强调,细字优雅,适中字距,与涨跌语义色不冲突',
     icon: Sparkles,
     iconAccent: 'text-[#22D3EE]',
-    nameClass: 'font-sans font-light text-[16px] leading-6 tracking-[0.12em]',
+    nameClass: 'font-sans font-light text-[16px] leading-6 tracking-[0.05em]',
     glow: '#22D3EE',
   },
 ]
@@ -85,7 +85,7 @@ export function Branding() {
     <>
       <PageHeader
         title="视觉风格预览"
-        subtitle="名字保持 Tick Stock Panel,4 种赛博朋克 + 高级感的视觉处理 — 字重、字距、配色、图标各不同。挑你最喜欢的告诉我。"
+        subtitle="名字统一为「蜡烛仔 AI」，4 种赛博朋克 + 高级感的视觉处理 —— 字重、字距、配色、图标各不同。挑你最喜欢的告诉我。"
       />
 
       <div className="px-8 py-6">

@@ -1,6 +1,6 @@
 # TSP 多用户二开骨架（邮箱注册 + 三级权限）
 
-在 TSP（tick-stock-panel）**原项目代码上**二开，新增：
+在蜡烛仔 AI（上游 tick-stock-panel）**原项目代码上**二开，新增：
 
 
 

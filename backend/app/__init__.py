@@ -1,4 +1,4 @@
-"""Tick Stock Panel backend."""
+"""蜡烛仔 AI backend."""
 
 import json
 import sys

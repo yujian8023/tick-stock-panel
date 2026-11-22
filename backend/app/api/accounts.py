@@ -152,10 +152,10 @@ def _send_account_email(to_email: str, subject: str, body: str) -> bool:
 
 def _code_email_body(code: str, purpose: str) -> str:
     if purpose == user_store.RESET_PURPOSE:
-        head = "你正在重置「Tick Stock Panel」账号密码"
+        head = "你正在重置「蜡烛仔 AI」账号密码"
         tip = "若并非你本人操作，请忽略此邮件。"
     else:
-        head = "欢迎使用「Tick Stock Panel」"
+        head = "欢迎使用「蜡烛仔 AI」"
         tip = "验证邮箱后可使用「忘记密码」自助找回账号。"
     return (
         f"{head}\n\n"
@@ -190,7 +190,7 @@ def register(body: RegisterRequest, response: Response, request: Request) -> dic
     # 注册后不直接发放会话：必须先完成邮箱验证，避免绕过验证直接进入面板
     _rate_limit_code_send(f"verify:{user['id']}")
     result = _issue_code(
-        user["id"], user_store.VERIFY_PURPOSE, email, "【Tick Stock Panel】邮箱验证码"
+        user["id"], user_store.VERIFY_PURPOSE, email, "【蜡烛仔 AI】邮箱验证码"
     )
     return {
         "user": user_store.public_user(user),
@@ -297,7 +297,7 @@ def send_verify(request: Request, body: SendVerifyRequest | None = None) -> dict
     if user_store.is_email_verified(user):
         return {"ok": True, "already_verified": True}
     _rate_limit_code_send(f"verify:{user['id']}")
-    result = _issue_code(user["id"], user_store.VERIFY_PURPOSE, user["email"], "【Tick Stock Panel】邮箱验证码")
+    result = _issue_code(user["id"], user_store.VERIFY_PURPOSE, user["email"], "【蜡烛仔 AI】邮箱验证码")
     return {"ok": True, **result}
 
 
@@ -344,7 +344,7 @@ def forgot_password(body: ForgotPasswordRequest, request: Request) -> dict:
     dev_code: str | None = None
     if user is not None:
         _rate_limit_code_send(f"reset:{email}")
-        result = _issue_code(user["id"], user_store.RESET_PURPOSE, email, "【Tick Stock Panel】重置密码验证码")
+        result = _issue_code(user["id"], user_store.RESET_PURPOSE, email, "【蜡烛仔 AI】重置密码验证码")
         if not result["sent"]:
             dev_code = result.get("dev_code")
     return {"ok": True, "dev_code": dev_code}

@@ -110,7 +110,7 @@ Pillow 只装在本机 venv，不进仓库依赖。
 
 ### 尚未落地
 
-- `Onboarding.tsx` 仍写着「Tick Stock Panel / 欢迎使用 TSP」
+- ~~`Onboarding.tsx` 仍写着「Tick Stock Panel / 欢迎使用 TSP」~~ → 2026-11-22 已改为「蜡烛仔 AI / 欢迎使用蜡烛仔 AI」
 - `packaging/` 的 icon.ico / icns 未替换
 - 站点 UI 主色仍是紫 `#8B5CF6`（品牌红只用于品牌区，语义色红绿只给价格）
 
