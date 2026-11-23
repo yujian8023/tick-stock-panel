@@ -40,6 +40,10 @@ function stageLabel(name: string, stageId: number | null, metas: CycleStageMeta[
   const base = metas.find(m => m.id === stageId)?.name
   return base ? `${base}·过渡` : '过渡态'
 }
+/** 市值分组兜底: 维表缺流通股本(新股未收录)时后端归「未知」, 前端显示为「待补元数据」 */
+function capGroupLabel(name: string): string {
+  return name === '未知' ? '待补元数据' : name
+}
 
 export function Cycle() {
   const nav = useNavigate()
@@ -143,7 +147,7 @@ export function Cycle() {
               <div className="text-[10px] text-muted">市值分布</div>
               <div className="mt-1 flex gap-2 text-[11px] text-secondary">
                 {(summary.data.cap_groups ?? []).map(g => (
-                  <span key={g.name}>{g.name} {g.count}</span>
+                  <span key={g.name}>{capGroupLabel(g.name)} {g.count}</span>
                 ))}
               </div>
             </div>
