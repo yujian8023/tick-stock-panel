@@ -101,6 +101,16 @@ def summary() -> dict:
     }
 
 
+@router.get("/history")
+def history(days: int = Query(120, ge=5, le=400)) -> dict:
+    """每日各阶段股票数(历史快照聚合, 供阶段分布趋势图)。
+
+    数据源为 data/cycle_scan/date=*/ 下的每日快照; 缺少的日期自动跳过。
+    注意: 历史快照由 backfill_snapshots 用当前算法回算, 与当日旧版本可能有算法迭代差异。
+    """
+    return cycle_stage.history_counts(days)
+
+
 @router.get("/scan")
 def scan(
     q: str | None = Query(None, description="按代码或名称模糊搜索"),

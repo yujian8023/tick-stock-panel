@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import glob
 import logging
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import polars as pl
@@ -342,3 +343,75 @@ def stock_series(symbol: str, days: int = 180, tail_files: int = 400) -> pl.Data
     df = attach_meta(add_features(df))
     df = detect_breakout(score_stages(df))
     return df.sort("date").tail(days)
+
+
+def backfill_snapshots(
+    days: int = 120,
+    tail_files: int | None = None,
+    out_root: Path = SNAPSHOT_ROOT,
+) -> list[str]:
+    """回补最近 days 个交易日的每日快照(与 scan_market 同口径)。
+
+    - 历史快照用当前算法回算: 与当日落盘的旧版本可能有算法迭代差异, 但所有日期口径一致,
+      适合做「每日各阶段股票数」趋势; 已存在的日期会被覆盖。
+    - 250 日位置需要 250 日窗口, 因此读入分区数至少 days + 260, 否则最早几天 pos250 会失真。
+    """
+    tail = tail_files or (days + 260)
+    if tail < days + 250:
+        tail = days + 260
+    df = load_panel(None, tail_files=tail)
+    df = attach_meta(add_features(df))
+    df = detect_breakout(score_stages(df))
+    all_dates = sorted(df["date"].unique().to_list())
+    # 当天未收盘(北京时间 15:05 前)时, 最新一根是盘中数据, 不作为收盘快照回补
+    now_cn = datetime.now(timezone(timedelta(hours=8)))
+    if all_dates and all_dates[-1] == now_cn.date() and (
+        now_cn.hour < 15 or (now_cn.hour == 15 and now_cn.minute < 5)
+    ):
+        all_dates = all_dates[:-1]
+    dates = all_dates[-days:]
+    parts = (
+        df.select(SNAP_COLS)
+        .filter(pl.col("date").is_in(dates))
+        .partition_by("date", as_dict=True)
+    )
+    written: list[str] = []
+    for key, sub in parts.items():
+        # polars partition_by(as_dict=True) 的键是元组, 如 (date,)
+        d = key[0] if isinstance(key, tuple) else key
+        if sub is None or sub.is_empty():
+            continue
+        out = out_root / f"date={d}" / "part.parquet"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        sub.write_parquet(out)
+        written.append(str(d))
+    written.sort()
+    logger.info("周期历史快照回补 %d 天 (%s → %s)", len(written), written[0] if written else '-', written[-1] if written else '-')
+    return written
+
+
+def history_counts(days: int = 120, out_root: Path = SNAPSHOT_ROOT) -> dict:
+    """每日各阶段股票数(聚合历史快照, 供趋势图)。
+
+    返回 {"days": n, "series": [{"date": "YYYY-MM-DD", "total": 5572,
+                                 "stages": {"1": 300, ...}}]}，按日期升序。
+    """
+    dirs = sorted(glob.glob(str(out_root / "date=*")))[-days:]
+    series: list[dict] = []
+    for d in dirs:
+        path = Path(d) / "part.parquet"
+        if not path.exists():
+            continue
+        df = pl.read_parquet(path, columns=["stage"])
+        cnt = df.group_by("stage").len()
+        stages: dict[str, int] = {}
+        for r in cnt.iter_rows(named=True):
+            if r["stage"] is None:
+                continue
+            stages[str(int(r["stage"]))] = int(r["len"])
+        series.append({
+            "date": Path(d).name.split("=", 1)[-1],
+            "total": df.height,
+            "stages": stages,
+        })
+    return {"days": len(series), "series": series}

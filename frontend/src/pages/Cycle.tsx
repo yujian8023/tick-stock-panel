@@ -15,6 +15,7 @@ import { api, type CycleRow, type CycleStageMeta } from '@/lib/api'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/EmptyState'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
+import { CycleHistoryChart } from '@/components/CycleHistoryChart'
 import { toNavItems } from '@/lib/listNav'
 import { cn } from '@/lib/cn'
 
@@ -53,12 +54,22 @@ export function Cycle() {
   /** 日K/分时预览弹窗 (点名称/代码打开) */
   const [preview, setPreview] = useState<{ symbol: string; name: string } | null>(null)
   const [q, setQ] = useState('')
+  /** 历史分布图回看天数 */
+  const [historyDays, setHistoryDays] = useState(120)
 
   const summary = useQuery({
     queryKey: ['cycle-summary'],
     queryFn: () => api.cycleSummary(),
     staleTime: 60_000,
     retry: false,
+  })
+
+  const history = useQuery({
+    queryKey: ['cycle-history', historyDays],
+    queryFn: () => api.cycleHistory(historyDays),
+    staleTime: 5 * 60_000,
+    retry: false,
+    enabled: historyDays > 0,
   })
 
   const scan = useQuery({
@@ -144,6 +155,47 @@ export function Cycle() {
                   : summary.data.total - stages.reduce((a, s) => a + (s.count ?? 0), 0)}
               </div>
               <div className="text-[10px] text-muted">历史不足 120 日</div>
+            </div>
+          </div>
+
+          {/* 历史快照统计: 每日各阶段股票数（堆叠面积） */}
+          <div className="px-5 pb-3">
+            <div className="rounded-card border border-border bg-surface p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-medium text-foreground">历史快照统计</div>
+                  <div className="text-[10px] text-muted">
+                    近 {history.data?.days ?? 0} 个交易日 · 每日各阶段股票数（与表格同口径，历史由当前算法回算）
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  {[30, 60, 120].map(d => (
+                    <button
+                      key={d}
+                      onClick={() => setHistoryDays(d)}
+                      className={cn(
+                        'rounded border px-2 py-0.5 text-[10px] transition-colors',
+                        historyDays === d
+                          ? 'border-accent/60 bg-accent/10 text-foreground'
+                          : 'border-border bg-base text-secondary hover:text-foreground',
+                      )}
+                    >
+                      {d}日
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {history.isLoading ? (
+                <div className="grid h-[260px] place-items-center text-xs text-muted">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                </div>
+              ) : history.data?.series?.length ? (
+                <CycleHistoryChart data={history.data.series} stages={stages} />
+              ) : (
+                <div className="grid h-[120px] place-items-center text-xs text-muted">
+                  暂无历史快照（盘后管道会逐日累积）
+                </div>
+              )}
             </div>
           </div>
 

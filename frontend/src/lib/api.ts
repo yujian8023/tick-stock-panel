@@ -2480,10 +2480,23 @@ export interface CycleStock {
   stage_meta: CycleStageMeta[]
 }
 
+/** 历史快照聚合: 某日各阶段股票数 */
+export interface CycleHistoryPoint {
+  date: string
+  total: number
+  /** key = 阶段 id (1-6), value = 当日该阶段股票数 */
+  stages: Record<string, number>
+}
+
+export interface CycleHistory {
+  /** 实际有快照的交易日数 */
+  days: number
+  series: CycleHistoryPoint[]
+}
+
 // ===== API surface =====
 export const api = {
   health: () => request<{ status: string; version: string; mode: string }>('/health'),
-
   // ===== 个股周期阶段 =====
   cycleStages: () =>
     request<{ stages: CycleStageMeta[]; backtest: Record<string, unknown> }>('/api/cycle/stages'),
@@ -2514,6 +2527,9 @@ export const api = {
     request<{ ok: boolean; message: string }>('/api/cycle/scan/run', { method: 'POST', timeoutMs: COMPUTE_REQUEST_TIMEOUT_MS }),
   cycleScanStatus: () =>
     request<{ running: boolean; last: Record<string, unknown> | null; error: string | null }>('/api/cycle/scan/status'),
+  /** 每日各阶段股票数(历史快照聚合) */
+  cycleHistory: (days = 120) =>
+    request<CycleHistory>(`/api/cycle/history?days=${days}`),
 
   // ===== 消息面 (快讯/个股新闻/公告) =====
   newsFlash: (params?: { limit?: number; sources?: string }) => {
