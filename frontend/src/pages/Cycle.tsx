@@ -14,6 +14,8 @@ import {
 import { api, type CycleRow, type CycleStageMeta } from '@/lib/api'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/EmptyState'
+import { StockPreviewDialog } from '@/components/StockPreviewDialog'
+import { toNavItems } from '@/lib/listNav'
 import { cn } from '@/lib/cn'
 
 const CAP_GROUPS = ['大盘', '中盘', '小盘'] as const
@@ -48,6 +50,8 @@ export function Cycle() {
   const [capGroup, setCapGroup] = useState<string>('')
   const [signalOnly, setSignalOnly] = useState(false)
   const [detail, setDetail] = useState<string | null>(null)
+  /** 日K/分时预览弹窗 (点名称/代码打开) */
+  const [preview, setPreview] = useState<{ symbol: string; name: string } | null>(null)
   const [q, setQ] = useState('')
 
   const summary = useQuery({
@@ -77,6 +81,8 @@ export function Cycle() {
 
   const stages = summary.data?.stages ?? []
   const rows = scan.data?.rows ?? []
+  /** 弹窗内左右键切股: 限定在当前筛选命中的标的内 */
+  const previewNav = toNavItems(rows)
   const breakdown = summary.data?.breakout
 
   const stageColor = (id: number | null) =>
@@ -208,8 +214,14 @@ export function Cycle() {
               placeholder="搜名称 / 代码"
               className="ml-2 w-32 rounded border border-border bg-surface px-2 py-0.5 text-[11px] text-foreground placeholder:text-muted focus:border-accent focus:outline-none"
             />
-            <span className="ml-auto text-muted">
-              命中 {scan.data?.total ?? 0} / 显示 {scan.data?.returned ?? 0}
+            <span className="ml-auto flex items-center gap-2 text-muted">
+              <span className="text-[10px]">
+                <span className="text-secondary">点名称/代码</span>→日K·分时
+                <span className="mx-1 opacity-40">|</span>
+                <span className="text-secondary">点收盘/阶段</span>→120日演进
+              </span>
+              <span className="opacity-40">·</span>
+              <span>命中 {scan.data?.total ?? 0} / 显示 {scan.data?.returned ?? 0}</span>
             </span>
           </div>
 
@@ -242,7 +254,8 @@ export function Cycle() {
                       r={r}
                       metas={stages}
                       color={stageColor(r.stage)}
-                      onClick={() => setDetail(r.symbol)}
+                      onPreview={() => setPreview({ symbol: r.symbol, name: r.name || r.symbol })}
+                      onDetail={() => setDetail(r.symbol)}
                       onAnalyze={() => gotoAnalysis(r.symbol)}
                     />
                   ))}
@@ -359,27 +372,58 @@ export function Cycle() {
           </div>
         </div>
       )}
+
+      {/* 日K / 分时预览弹窗 —— 点名称或代码打开, 支持在当前命中列表内左右切股 */}
+      <StockPreviewDialog
+        symbol={preview?.symbol ?? null}
+        name={preview?.name}
+        navList={previewNav}
+        onClose={() => setPreview(null)}
+        onNavigate={(sym, n) => setPreview({ symbol: sym, name: n || sym })}
+      />
     </div>
   )
 }
 
-function CycleTableRow({ r, metas, color, onClick, onAnalyze }: {
-  r: CycleRow; metas: CycleStageMeta[]; color: string; onClick: () => void; onAnalyze: () => void
+function CycleTableRow({ r, metas, color, onPreview, onDetail, onAnalyze }: {
+  r: CycleRow; metas: CycleStageMeta[]; color: string
+  /** 点名称/代码: 打开日K/分时预览 */
+  onPreview: () => void
+  /** 点收盘或阶段: 打开近 120 个交易日阶段演进 */
+  onDetail: () => void
+  onAnalyze: () => void
 }) {
   return (
     <tr
-      onClick={onClick}
-      className="cursor-pointer border-b border-border/50 hover:bg-surface/60"
+      className="border-b border-border/50 transition hover:bg-surface/60"
     >
-      <td className="py-1.5 pr-2">
-        <span className="text-foreground">{r.name || '—'}</span>{' '}
+      {/* 名称 / 代码: 热区, 打开日K·分时预览 */}
+      <td
+        onClick={onPreview}
+        title="打开日K / 分时"
+        className="group cursor-pointer py-1.5 pr-2 transition hover:bg-accent/10"
+      >
+        <span className="text-foreground underline-offset-2 group-hover:text-accent group-hover:underline">
+          {r.name || '—'}
+        </span>{' '}
         <span className="text-[10px] text-muted">{r.symbol}</span>
         {r.breakout_signal && (
           <span className="ml-1.5 rounded bg-accent/15 px-1 py-0.5 text-[9px] text-accent">启动</span>
         )}
       </td>
-      <td className="py-1.5 pr-2 text-right text-foreground">{num(r.close)}</td>
-      <td className="py-1.5 pr-2">
+      {/* 收盘 / 阶段: 单独热区, 打开阶段演进弹窗 (不冒泡到整行的日K) */}
+      <td
+        onClick={e => { e.stopPropagation(); onDetail() }}
+        title="查看近 120 个交易日阶段演进"
+        className="cursor-pointer py-1.5 pr-2 text-right text-foreground transition hover:bg-accent/10"
+      >
+        {num(r.close)}
+      </td>
+      <td
+        onClick={e => { e.stopPropagation(); onDetail() }}
+        title="查看近 120 个交易日阶段演进"
+        className="cursor-pointer py-1.5 pr-2 transition hover:bg-accent/10"
+      >
         <span className="inline-flex items-center gap-1" style={{ color }}>
           <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} />
           {stageLabel(r.stage_name, r.stage, metas)}
