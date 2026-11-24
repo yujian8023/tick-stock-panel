@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
 import polars as pl
@@ -202,10 +203,22 @@ def _metric_payload(vals_all: list[float], meta: dict, dates: list | None = None
     }
 
 
+def _updated_at(data_dir: str | Path) -> str | None:
+    """指标宽表的写入时刻(本地时间), 供页面标注「这份读数什么时候算出来的」。"""
+    p = file_path(data_dir)
+    if not p.exists():
+        return None
+    return datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+
+
 def build_overview(data_dir: str | Path) -> dict:
     df = load_metrics(data_dir)
+    updated_at = _updated_at(data_dir)
     if df.is_empty():
-        return {"as_of": None, "categories": [], "readout": None, "coverage": None}
+        return {
+            "as_of": None, "updated_at": updated_at,
+            "categories": [], "readout": None, "coverage": None,
+        }
 
     rows = df.to_dicts()
     as_of = str(rows[-1]["date"])
@@ -250,6 +263,7 @@ def build_overview(data_dir: str | Path) -> dict:
 
     return {
         "as_of": as_of,
+        "updated_at": updated_at,
         "categories": cats,
         "readout": readout,
         "coverage": {"rows": df.height, "start": str(rows[0]["date"]), "end": as_of},

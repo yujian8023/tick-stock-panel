@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as echarts from 'echarts'
 import {
-  Loader2, RefreshCw, X, Gauge, Repeat, Waves, Wallet, Layers, Activity, Info,
+  Loader2, RefreshCw, X, Gauge, Repeat, Waves, Wallet, Layers, Activity, Info, Clock,
 } from 'lucide-react'
 import { SignalNote } from './SignalNote'
 import { TopBotHitStrip } from './TopBotHitStrip'
@@ -184,12 +184,13 @@ function SectionTitle({
 }
 
 // ── 逃顶抄底共振读数 ──
-function ReadoutStrip({ heat, cold, signal, level, count }: {
+function ReadoutStrip({ heat, cold, signal, level, count, updatedAt }: {
   heat: number
   cold: number
   signal: string
   level: MetricSignalLevel
   count: number
+  updatedAt?: string | null
 }) {
   const color = LEVEL_COLOR[level]
   return (
@@ -230,6 +231,13 @@ function ReadoutStrip({ heat, cold, signal, level, count }: {
           <Info className="h-3 w-3 shrink-0" />
           <span>各指标近 5 年分位按冷热方向归一后的均值</span>
         </div>
+
+        {updatedAt && (
+          <div className="ml-auto flex items-center gap-1 text-[10px] tabular-nums text-muted">
+            <Clock className="h-3 w-3 shrink-0" />
+            <span>更新 {updatedAt}</span>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -308,10 +316,16 @@ export function MarketIndicators() {
           signal={readout.signal}
           level={readout.level}
           count={readout.count}
+          updatedAt={overview.data?.updated_at}
         />
       )}
 
-      {cats.length > 0 && <TopBotHitStrip metrics={cats.flatMap((c) => c.metrics)} />}
+      {cats.length > 0 && (
+        <TopBotHitStrip
+          metrics={cats.flatMap((c) => c.metrics)}
+          updatedAt={overview.data?.updated_at}
+        />
+      )}
 
       {cats.map((c) => {
         const Icon = CAT_ICON[c.key] ?? Activity

@@ -698,6 +698,8 @@ export interface MarketMetricsReadout {
 
 export interface MarketMetricsOverview {
   as_of: string | null
+  /** 指标宽表写入时刻 "YYYY-MM-DD HH:MM"（本地时间），用于标注读数更新时间 */
+  updated_at?: string | null
   categories: MarketMetricCategory[]
   readout: MarketMetricsReadout | null
   coverage: { rows: number; start: string; end: string } | null

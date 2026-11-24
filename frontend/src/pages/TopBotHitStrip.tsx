@@ -1,4 +1,4 @@
-import { Info } from 'lucide-react'
+import { Clock, Info } from 'lucide-react'
 import type { MarketMetricItem } from '@/lib/api'
 import { SIGNAL_TRIGGERS, type SignalTrigger } from './marketSignalTriggers'
 
@@ -53,7 +53,13 @@ function HitHalf({
 }
 
 /** 熊底 / 牛顶 击中情况：分母只算「判定达到门槛」的指标，读数进该侧最优档算一次击中 */
-export function TopBotHitStrip({ metrics }: { metrics: MarketMetricItem[] }) {
+export function TopBotHitStrip({
+  metrics,
+  updatedAt,
+}: {
+  metrics: MarketMetricItem[]
+  updatedAt?: string | null
+}) {
   const byKey = new Map(metrics.map((m) => [m.key, m]))
   const sidesOf = (side: 'top' | 'bot') =>
     Object.keys(SIGNAL_TRIGGERS).filter((k) => SIGNAL_TRIGGERS[k][side])
@@ -102,6 +108,13 @@ export function TopBotHitStrip({ metrics }: { metrics: MarketMetricItem[] }) {
             当前分位落在任一达标档内算一次击中
           </span>
         </div>
+
+        {updatedAt && (
+          <div className="ml-auto flex items-center gap-1 text-[10px] tabular-nums text-muted">
+            <Clock className="h-3 w-3 shrink-0" />
+            <span>更新 {updatedAt}</span>
+          </div>
+        )}
       </div>
     </div>
   )
