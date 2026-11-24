@@ -121,5 +121,7 @@ docker exec -w /app tsp /app/.venv/bin/python /tmp/lw.py
 
 ### 遗留
 
-- `backend/app/strategy/builtin/cycle_launch.py` 是独立策略模块（走 `cycle_core.py`、自带
-  2018-2026 口径），未随本次改动同步。是否统一口径需单独评估，不在本次范围。
+- `backend/app/strategy/builtin/cycle_launch.py` 是独立策略模块：阶段判定已与页面共用
+  `cycle_core` 单源，门限与文案已于 2026-11-24 对齐（≥300 亿、删除不可追溯收益数字），
+  但其信号定义（启动期首破 250 日高）与页面突破信号不同，按设计不合并。详见
+  `docs/cycle-parity-check.md`。

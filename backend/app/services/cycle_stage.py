@@ -206,8 +206,12 @@ def score_stages(df: pl.DataFrame) -> pl.DataFrame:
         pl.col(c).rolling_mean(3).over("symbol").fill_null(pl.col(c)).alias(c) for c in score_cols
     ])
     df = df.with_columns(
-        pl.concat_list([pl.col(c) for c in score_cols]).alias("_scores"),
+        # 先统一到展示精度(0.1 分), 再比大小: 否则 1e-13 级浮点差异会让并列票
+        # 在两侧各取一头, 出现"页面显示 s1=s6=80 却判成 6"的口径分叉
+        pl.concat_list([pl.col(c).round(1) for c in score_cols]).alias("_scores"),
     ).with_columns(
+        # 并列同分取阶段号更小者: polars arg_max 返回首个最大值索引, 与
+        # cycle_core.TIE_BREAK(min_stage_id) 同规则, 改动需同步跑 scripts/cycle_parity_check.py
         (pl.col("_scores").list.arg_max() + 1).cast(pl.Int8).alias("stage"),
         pl.col("_scores").list.max().round(1).alias("stage_score"),
         (pl.col("_scores").list.max()

@@ -253,10 +253,24 @@ def smooth_scores(scores: dict[int, np.ndarray]) -> dict[int, np.ndarray]:
     return out
 
 
+TIE_BREAK = "min_stage_id"
+"""并列同分时的取舍规则(单源): 取阶段号更小的那个。
+
+即同分时优先更早阶段(酝酿/启动)。页面侧(cycle_stage.py)用 polars `list.arg_max()`,
+实测其并列行为是「返回首个最大值的索引」, 与本函数的 stable argsort 同向;
+由 scripts/cycle_parity_check.py 抽样对账守护, 不得单边修改。
+"""
+
+
 def pick_stage(scores: dict[int, np.ndarray]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """取最高分阶段 → (stage_id, 最高分, 与次高分差距)。无数据位置返回 0。"""
+    """取最高分阶段 → (stage_id, 最高分, 与次高分差距)。无数据位置返回 0。
+
+    并列同分按 TIE_BREAK 规则取阶段号更小者(见模块常量), 与页面侧口径一致。
+    """
     keys = sorted(scores)
-    stack = np.stack([scores[k] for k in keys], axis=0)  # (6, T, S)
+    # 与页面侧一致: 先统一到 0.1 分展示精度, 再比大小, 消除 1e-13 级浮点分叉
+    stack = np.round(np.stack([scores[k] for k in keys], axis=0), 1)  # (6, T, S)
+    # stable argsort: 同分时保持原顺序 → 取首个最大值, 即阶段号最小(见 TIE_BREAK)
     order = np.argsort(-stack, axis=0, kind="stable")
     top = order[0]
     best = np.take_along_axis(stack, top[None], axis=0)[0]
