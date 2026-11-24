@@ -56,6 +56,8 @@ export function Cycle() {
   const [stage, setStage] = useState<number | null>(null)
   const [capGroup, setCapGroup] = useState<string>('')
   const [signalOnly, setSignalOnly] = useState(false)
+  /** 只看「强」信号（大盘突破，20 日超额 +2.01，约为中盘 5 倍） */
+  const [strongOnly, setStrongOnly] = useState(false)
   const [detail, setDetail] = useState<string | null>(null)
   /** 日K/分时预览弹窗 (点名称/代码打开) */
   const [preview, setPreview] = useState<{ symbol: string; name: string } | null>(null)
@@ -79,10 +81,11 @@ export function Cycle() {
   })
 
   const scan = useQuery({
-    queryKey: ['cycle-scan', q, stage, capGroup, signalOnly],
+    queryKey: ['cycle-scan', q, stage, capGroup, signalOnly, strongOnly],
     queryFn: () => api.cycleScan({
       q: q.trim() || null,
-      stage, cap_group: capGroup || null, signal_only: signalOnly, limit: 500,
+      stage, cap_group: capGroup || null, signal_only: signalOnly || strongOnly,
+      grade: strongOnly ? '强' : null, limit: 500,
     }),
     staleTime: 30_000,
     retry: false,
@@ -101,6 +104,10 @@ export function Cycle() {
   /** 弹窗内左右键切股: 限定在当前筛选命中的标的内 */
   const previewNav = toNavItems(rows)
   const breakdown = summary.data?.breakout
+  /** 信号分级: 强=大盘(超额 +2.01), 一般=中盘(+0.42); 旧快照无该列时按总数展示 */
+  const gradeRows = breakdown?.by_grade ?? []
+  const strongN = gradeRows.find(g => g.name === '强')?.count ?? 0
+  const normalN = gradeRows.find(g => g.name === '一般')?.count ?? 0
 
   const stageColor = (id: number | null) =>
     stages.find(s => s.id === id)?.color ?? '#94a3b8'
@@ -139,11 +146,18 @@ export function Cycle() {
             </div>
             <div className="rounded-card border border-border bg-surface p-3">
               <div className="text-[10px] text-muted">突破信号（≥50 亿）</div>
-              <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-lg font-semibold text-foreground">{breakdown?.signal ?? 0}</span>
-                <span className="text-[10px] text-muted">/ 全市场事件 {breakdown?.total ?? 0}</span>
-              </div>
-              <div className="text-[10px] text-muted">主升/狂热 + 量比 2~3 倍 · 启动期与小盘不计入</div>
+              {gradeRows.length ? (
+                <div className="mt-1 flex items-baseline gap-1">
+                  <span className="text-lg font-semibold text-accent">{strongN}</span>
+                  <span className="text-[10px] text-muted">强</span>
+                  <span className="mx-0.5 text-muted">/</span>
+                  <span className="text-sm font-medium text-secondary">{normalN}</span>
+                  <span className="text-[10px] text-muted">一般</span>
+                </div>
+              ) : (
+                <div className="mt-1 text-lg font-semibold text-foreground">{breakdown?.signal ?? 0}</div>
+              )}
+              <div className="text-[10px] text-muted">强=大盘(20日超额+2.01) · 全市场事件 {breakdown?.total ?? 0}</div>
             </div>
             <div className="rounded-card border border-border bg-surface p-3">
               <div className="text-[10px] text-muted">市值分布</div>
@@ -256,7 +270,24 @@ export function Cycle() {
             ))}
             <span className="mx-1 h-3 w-px bg-border" />
             <button
-              onClick={() => setSignalOnly(v => !v)}
+              onClick={() => {
+                setStrongOnly(v => !v)
+                setSignalOnly(false)
+              }}
+              className={cn(
+                'flex items-center gap-1 rounded border px-2 py-0.5',
+                strongOnly
+                  ? 'border-accent bg-accent/15 text-foreground'
+                  : 'border-border bg-surface text-secondary hover:text-foreground',
+              )}
+            >
+              <Radio className="h-3 w-3" />仅强信号
+            </button>
+            <button
+              onClick={() => {
+                setSignalOnly(v => !v)
+                setStrongOnly(false)
+              }}
               className={cn(
                 'flex items-center gap-1 rounded border px-2 py-0.5',
                 signalOnly
@@ -363,7 +394,7 @@ export function Cycle() {
                   <Metric label="20日涨幅" value={pct(stock.data.current.ret20)} />
                   <Metric label="市值" value={`${cap(stock.data.current.cap_yi)} 亿`} />
                   <Metric label="MA20 / MA60" value={`${num(stock.data.current.ma20)} / ${num(stock.data.current.ma60)}`} />
-                  <Metric label="突破信号" value={stock.data.current.breakout_signal ? '是' : '否'} />
+                  <Metric label="突破信号" value={stock.data.current.breakout_signal ? (stock.data.current.signal_grade || '是') : '否'} />
                 </div>
 
                 {/* 阶段色带 */}
@@ -466,7 +497,11 @@ function CycleTableRow({ r, metas, color, onPreview, onDetail, onAnalyze }: {
         </span>{' '}
         <span className="text-[10px] text-muted">{r.symbol}</span>
         {r.breakout_signal && (
-          <span className="ml-1.5 rounded bg-accent/15 px-1 py-0.5 text-[9px] text-accent">突破</span>
+          r.signal_grade === '强' ? (
+            <span className="ml-1.5 rounded bg-accent px-1 py-0.5 text-[9px] font-medium text-white">强突破</span>
+          ) : (
+            <span className="ml-1.5 rounded border border-accent/40 px-1 py-0.5 text-[9px] text-accent">突破</span>
+          )
         )}
       </td>
       {/* 收盘 / 阶段: 单独热区, 打开阶段演进弹窗 (不冒泡到整行的日K) */}

@@ -86,6 +86,13 @@ def summary() -> dict:
         })
     br = df.filter(pl.col("breakout") == True)  # noqa: E712
     sig = br.filter(pl.col("breakout_signal") == True)  # noqa: E712
+    # signal_grade 是 P1-A 新增列; 未回补的旧快照没有该列, 降级为空数组而不是报错
+    # 有该列时固定返回 强/一般 两档(含 0), 前端据此区分「分级生效但无信号」与「旧快照」
+    if "signal_grade" in df.columns:
+        _cnt = dict(sig.group_by("signal_grade").len().rows())
+        grades = [{"name": g, "count": int(_cnt.get(g, 0))} for g in ("强", "一般")]
+    else:
+        grades = []
     cap_groups = [
         {"name": g, "count": int(c)}
         for g, c in df.group_by("cap_group").len().sort("cap_group").rows()
@@ -97,6 +104,7 @@ def summary() -> dict:
         "breakout": {
             "total": br.height,
             "signal": sig.height,
+            "by_grade": grades,
             "by_cap": [
                 {"name": g, "count": int(c)}
                 for g, c in br.group_by("cap_group").len().sort("cap_group").rows()
@@ -123,10 +131,14 @@ def scan(
     cap_group: str | None = Query(None),
     conf: str | None = Query(None),
     signal_only: bool = Query(False),
+    grade: str | None = Query(None, description="信号分级: 强(大盘) / 一般(中盘)"),
     limit: int = Query(200, ge=1, le=2000),
     order_by: str = Query("cap_yi"),
 ) -> dict:
-    """最新快照筛选。signal_only=true 只返回突破信号(已含市值≥50亿、排除启动期、量比<3 过滤)。"""
+    """最新快照筛选。signal_only=true 只返回突破信号(已含市值≥50亿、排除启动期、量比<3 过滤)。
+
+    grade 进一步按 signal_grade 分级筛选; 旧快照无该列时忽略该参数而不是报错。
+    """
     df, d = cycle_stage.latest_snapshot()
     if df.is_empty():
         raise HTTPException(404, "周期快照不存在，请先运行全市场扫描")
@@ -144,6 +156,9 @@ def scan(
     if conf:
         df = df.filter(pl.col("stage_conf") == conf)
     if signal_only:
+        df = df.filter(pl.col("breakout_signal") == True)  # noqa: E712
+    if grade and "signal_grade" in df.columns:
+        df = df.filter(pl.col("signal_grade") == grade)
         df = df.filter(pl.col("breakout_signal") == True)  # noqa: E712
     sort_col = order_by if order_by in df.columns else "cap_yi"
     df = df.sort(sort_col, descending=True, nulls_last=True)

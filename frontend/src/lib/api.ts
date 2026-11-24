@@ -2452,6 +2452,7 @@ export interface CycleRow {
   cap_group: string | null
   breakout: boolean | null
   breakout_signal: boolean | null
+  signal_grade: string | null
 }
 
 export interface CycleScan {
@@ -2465,7 +2466,12 @@ export interface CycleSummary {
   date: string
   total: number
   stages: CycleStageMeta[]
-  breakout: { total: number; signal: number; by_cap: { name: string; count: number }[] } | null
+  breakout: {
+    total: number
+    signal: number
+    by_grade: { name: string; count: number }[]
+    by_cap: { name: string; count: number }[]
+  } | null
   cap_groups: { name: string; count: number }[]
 }
 
@@ -2507,6 +2513,7 @@ export const api = {
     cap_group?: string | null
     conf?: string | null
     signal_only?: boolean
+    grade?: string | null
     limit?: number
     order_by?: string
   } = {}) => {
@@ -2516,6 +2523,7 @@ export const api = {
     if (params.cap_group) q.set('cap_group', params.cap_group)
     if (params.conf) q.set('conf', params.conf)
     if (params.signal_only) q.set('signal_only', 'true')
+    if (params.grade) q.set('grade', params.grade)
     if (params.limit) q.set('limit', String(params.limit))
     if (params.order_by) q.set('order_by', params.order_by)
     const qs = q.toString()

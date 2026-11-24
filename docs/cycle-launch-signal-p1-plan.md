@@ -97,6 +97,39 @@
 - 页面截图确认两种标签与筛选可用；
 - 文档记录口径，commit 留痕。
 
+### 实施记录（P1-A 已上线，2026-11-24）
+
+**代码改动**
+
+| 文件 | 改动 |
+|---|---|
+| `backend/app/services/cycle_stage.py` | `detect_breakout` 抽出 `sig` 表达式，新增 `signal_grade`：`sig & cap_yi>=300 → 强`，`sig → 一般`，否则 null；`SNAP_COLS` 追加该列 |
+| `backend/app/api/cycle.py` | `/summary` 的 `breakout` 增加 `by_grade`，有该列时固定返回「强/一般」两档（含 0 计数），旧快照降级为空数组；`/scan` 增加 `grade` 参数，过滤时先判列存在，再 `signal_grade==grade` 且 `breakout_signal==True` |
+| `frontend/src/lib/api.ts` | `CycleRow.signal_grade`、`CycleSummary.breakout.by_grade`、`cycleScan` 的 `grade` 入参 |
+| `frontend/src/pages/Cycle.tsx` | 概览卡拆「N 强 / M 一般」；新增「仅强信号」按钮（与「仅突破信号」互斥）；列表 tag 强=accent 实底「强突破」、一般=描边「突破」；单票 Metric 显示等级 |
+
+信号定义本身未改：阈值、剔除启动期、量比 <3 全部不动，只做分级，因此信号总数不变。
+
+**回补与数据核对**
+
+- `backfill_snapshots(120)` 回补 2026-05-29 → 2026-11-23（盘中不生成当日收盘快照，符合 `backfill` 内 15:05 之前的保护逻辑），耗时 8.6s。
+- 随后 `scan_market(tail_files=500)` 重算当日（2026-11-24，5576 只），使最新快照带上 `signal_grade`，页面不至于读到缺列的旧文件。
+- 121 个新口径快照合计 `breakout_signal=172`，其中 `signal_grade` 非空 172（100%）、**强 25 / 一般 147**。
+- 逐日交叉校验：`cap_yi>=300` 却非「强」、或 `<300` 却非「一般」的记录为 **0**。
+- 强信号占比 **25/172 = 14.5%**，落在预期的 10%~15%。
+- 当日（2026-11-24）`breakout=0`，因此页面上是「0 强 / 0 一般 · 全市场事件 0」，属数据事实而非筛选失效。
+
+**验证**
+
+- 接口层：内存替换 `latest_snapshot` 为 2026-10-30 快照（不写盘），`grade=强` 返回 2 行（中远海控 2231 亿、上港集团 1350 亿）、`grade=一般` 0 行、`signal_only` 2 行，`summary.by_grade` 强 2 / 一般 0，与落盘数据一致。
+- 页面层（`http://localhost:3018/cycle`）：概览卡显示「0 强 / 0 一般」，说明文案为「强=大盘(20日超额+2.01) · 全市场事件 0」；点击「仅强信号」后列表变为「命中 0 / 显示 0」并进入空态，请求链路无报错。
+- 当日无信号，故列表 tag 的强/一般两种样式未能由真实数据触发，只做了代码分支与类型检查；下一个出现「强」信号的交易日可自然验证。
+
+**已知限制**
+
+- `signal_grade` 依赖快照重算；任何未回补的历史快照没有该列，此时 `/summary.by_grade=[]`、`/scan?grade=` 会被忽略（不报错），前端回退到只显示信号总数。
+- 分级阈值 `cap_yi>=300` 与 `/stages` 的「大盘」口径来自同一市值字段，但两者是独立常量，后续若调整大盘定义需同步。
+
 ## 五、P1-B：低位启动（暂缓，附验收清单）
 
 ### 前置条件

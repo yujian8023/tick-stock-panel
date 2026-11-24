@@ -265,20 +265,27 @@ def detect_breakout(df: pl.DataFrame) -> pl.DataFrame:
       - 收紧后 stage3/4 + 量比 2-3 + 大盘: 20 日 +3.57% / 超额 +3.25 / 胜率 51.5%。
       - 小盘无效(20日超额负), 仅在中大盘推送。
     原始事实事件保留 `breakout`(不加阶段/量比限制)供页面观察; `breakout_signal` 是过滤后
-    可推送的信号。
+    可推送的信号; `signal_grade` 再按市值分级(大盘「强」/中盘「一般」), 依据同为 2026-11-24
+    诊断: 大盘 20 日超额 +2.01、中盘 +0.42, 两者混推会让用户无法区分信号质量。
+    详见 docs/cycle-launch-signal-p1-plan.md 的 P1-A。
     """
     raw = ((pl.col("pos250") >= 0.95)
            & (pl.col("pos250").shift(1).over("symbol") < 0.95)
            & (pl.col("vol_ratio20") >= 2.0)
            & ((pl.col("close") - pl.col("low"))
               / (pl.col("high") - pl.col("low") + 1e-9) >= 0.66))
+    sig = (raw
+           & (pl.col("cap_yi") >= 50)
+           & (pl.col("stage").fill_null(0) != 2)
+           & (pl.col("vol_ratio20") < 3.0))
     return df.with_columns(
         raw.alias("breakout"),
     ).with_columns(
-        (raw
-         & (pl.col("cap_yi") >= 50)
-         & (pl.col("stage").fill_null(0) != 2)
-         & (pl.col("vol_ratio20") < 3.0)).alias("breakout_signal"),
+        sig.alias("breakout_signal"),
+    ).with_columns(
+        pl.when(sig & (pl.col("cap_yi") >= 300)).then(pl.lit("强"))
+        .when(sig).then(pl.lit("一般"))
+        .otherwise(None).alias("signal_grade"),
     )
 
 
@@ -313,7 +320,7 @@ SNAP_COLS = [
     "stage", "stage_name", "stage_conf", "stage_score", "stage_gap", "days_in_stage",
     "pos250", "vol_ratio20", "turnover_rank60", "atr_pct", "ret5", "ret20",
     "ma20", "ma60", "ma120", "cap_yi", "cap_group",
-    "breakout", "breakout_signal",
+    "breakout", "breakout_signal", "signal_grade",
 ]
 
 
