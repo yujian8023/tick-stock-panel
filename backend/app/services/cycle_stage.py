@@ -266,8 +266,8 @@ def detect_breakout(df: pl.DataFrame) -> pl.DataFrame:
       - 小盘无效(20日超额负), 仅在中大盘推送。
     原始事实事件保留 `breakout`(不加阶段/量比限制)供页面观察; `breakout_signal` 是过滤后
     可推送的信号; `signal_grade` 再按市值分级(大盘「强」/中盘「一般」), 依据同为 2026-11-24
-    诊断: 大盘 20 日超额 +2.01、中盘 +0.42, 两者混推会让用户无法区分信号质量。
-    详见 docs/cycle-launch-signal-p1-plan.md 的 P1-A。
+    诊断: 大盘 20 日超额 +2.01、中盘 +0.42。560 日窗口的分层数字已在 2015-2026 长窗口复核中
+    修正为同层超额 大盘 +0.85 / 中盘 -0.18, 详见 docs/cycle-long-window-review.md 的 P1-A。
     """
     raw = ((pl.col("pos250") >= 0.95)
            & (pl.col("pos250").shift(1).over("symbol") < 0.95)

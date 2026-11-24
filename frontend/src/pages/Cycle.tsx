@@ -116,7 +116,7 @@ export function Cycle() {
     <div className="flex h-full min-h-0 flex-col bg-base">
       <PageHeader
         title="周期定位"
-        subtitle="六阶段判定 · 突破信号: 主升/狂热 + 温和放量 + 中大盘, 20 日超额 +1.2%~+3.3%; 启动期触发最差已剔除"
+        subtitle="六阶段判定 · 突破信号: 主升/狂热 + 温和放量 + 中大盘; 2015-2026 同层 20 日超额 大盘 +0.85 / 中盘 -0.18; 启动期已剔除"
         right={
           summary.data?.date ? (
             <span className="rounded-md border border-border bg-surface px-2 py-1 text-[10px] text-muted">
@@ -157,7 +157,7 @@ export function Cycle() {
               ) : (
                 <div className="mt-1 text-lg font-semibold text-foreground">{breakdown?.signal ?? 0}</div>
               )}
-              <div className="text-[10px] text-muted">强=大盘(20日超额+2.01) · 全市场事件 {breakdown?.total ?? 0}</div>
+              <div className="text-[10px] text-muted">强=大盘(同层20日超额+0.85) · 全市场事件 {breakdown?.total ?? 0}</div>
             </div>
             <div className="rounded-card border border-border bg-surface p-3">
               <div className="text-[10px] text-muted">市值分布</div>
