@@ -2,8 +2,10 @@
  * 周期定位页 — 六阶段（酝酿/启动/主升/狂热/退潮/磨底）全市场快照。
  *
  * 数据来源: 后端 cycle_stage 引擎盘后扫描落盘 (data/cycle_scan/date=YYYY-MM-DD/part.parquet)。
- * 回测口径: 事件式启动(首上250日高位+量比≥2+收上1/3)近2年20日横截面超额,
- *          小盘 -0.08%/胜率41%, 中盘 +5.97%, 大盘 +7.36%/胜率59% → 信号只推 ≥50 亿。
+ * 回测口径: 突破信号(首上250日高位+量比2~3倍+收上1/3), 560 日 2736 事件、20 日横截面超额
+ *          中盘 +0.42% / 大盘 +2.01%; 主升/狂热+量比2-3+大盘 n=276 达 +3.57%/超额+3.25/胜率51.5%。
+ *          stage=2(启动期)触发 20 日超额 -2.08% 已剔除; 小盘无效, 信号只推 ≥50 亿。
+ *          详见 docs/cycle-breakout-optimization-plan.md。
  */
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -107,7 +109,7 @@ export function Cycle() {
     <div className="flex h-full min-h-0 flex-col bg-base">
       <PageHeader
         title="周期定位"
-        subtitle="六阶段判定 · 回测: 中大盘事件式启动 20 日超额 +6%~+7%, 小盘无效不推信号"
+        subtitle="六阶段判定 · 突破信号: 主升/狂热 + 温和放量 + 中大盘, 20 日超额 +1.2%~+3.3%; 启动期触发最差已剔除"
         right={
           summary.data?.date ? (
             <span className="rounded-md border border-border bg-surface px-2 py-1 text-[10px] text-muted">
@@ -136,12 +138,12 @@ export function Cycle() {
               <div className="mt-1 text-lg font-semibold text-foreground">{summary.data.total}</div>
             </div>
             <div className="rounded-card border border-border bg-surface p-3">
-              <div className="text-[10px] text-muted">启动信号（≥50 亿）</div>
+              <div className="text-[10px] text-muted">突破信号（≥50 亿）</div>
               <div className="mt-1 flex items-baseline gap-1">
                 <span className="text-lg font-semibold text-foreground">{breakdown?.signal ?? 0}</span>
                 <span className="text-[10px] text-muted">/ 全市场事件 {breakdown?.total ?? 0}</span>
               </div>
-              <div className="text-[10px] text-muted">小盘事件回测无效，不计入信号</div>
+              <div className="text-[10px] text-muted">主升/狂热 + 量比 2~3 倍 · 启动期与小盘不计入</div>
             </div>
             <div className="rounded-card border border-border bg-surface p-3">
               <div className="text-[10px] text-muted">市值分布</div>
@@ -262,7 +264,7 @@ export function Cycle() {
                   : 'border-border bg-surface text-secondary hover:text-foreground',
               )}
             >
-              <Radio className="h-3 w-3" />仅启动信号
+              <Radio className="h-3 w-3" />仅突破信号
             </button>
             <input
               value={q}
@@ -361,7 +363,7 @@ export function Cycle() {
                   <Metric label="20日涨幅" value={pct(stock.data.current.ret20)} />
                   <Metric label="市值" value={`${cap(stock.data.current.cap_yi)} 亿`} />
                   <Metric label="MA20 / MA60" value={`${num(stock.data.current.ma20)} / ${num(stock.data.current.ma60)}`} />
-                  <Metric label="启动信号" value={stock.data.current.breakout_signal ? '是' : '否'} />
+                  <Metric label="突破信号" value={stock.data.current.breakout_signal ? '是' : '否'} />
                 </div>
 
                 {/* 阶段色带 */}
@@ -464,7 +466,7 @@ function CycleTableRow({ r, metas, color, onPreview, onDetail, onAnalyze }: {
         </span>{' '}
         <span className="text-[10px] text-muted">{r.symbol}</span>
         {r.breakout_signal && (
-          <span className="ml-1.5 rounded bg-accent/15 px-1 py-0.5 text-[9px] text-accent">启动</span>
+          <span className="ml-1.5 rounded bg-accent/15 px-1 py-0.5 text-[9px] text-accent">突破</span>
         )}
       </td>
       {/* 收盘 / 阶段: 单独热区, 打开阶段演进弹窗 (不冒泡到整行的日K) */}

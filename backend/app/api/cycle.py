@@ -57,9 +57,14 @@ def stages() -> dict:
     return {
         "stages": STAGE_META,
         "backtest": {
-            "window": "近 2 年全市场",
-            "note": "事件式启动(首上250日高位+量比≥2+收上1/3)未来20日横截面超额",
-            "breakout_excess": {"小盘": -0.08, "中盘": 5.97, "大盘": 7.36},
+            "window": "560 交易日(2024-08~2026-11), 2736 个突破事件",
+            "note": (
+                "突破信号=首上250日高位+量比2~3倍+收上1/3, 且排除启动期(stage2)与<50亿; "
+                "20 日横截面超额: 中盘 +0.42 / 大盘 +2.01; "
+                "其中主升/狂热+量比2-3+大盘 组合 n=276, 20 日 +3.57%/超额 +3.25/胜率 51.5%; "
+                "启动期触发 20 日超额 -2.08%, 已剔除"
+            ),
+            "breakout_excess": {"小盘": -0.08, "中盘": 0.42, "大盘": 2.01},
             "min_cap_for_signal": 50,
         },
     }
@@ -121,7 +126,7 @@ def scan(
     limit: int = Query(200, ge=1, le=2000),
     order_by: str = Query("cap_yi"),
 ) -> dict:
-    """最新快照筛选。signal_only=true 只返回启动信号(已含市值≥50亿门槛)。"""
+    """最新快照筛选。signal_only=true 只返回突破信号(已含市值≥50亿、排除启动期、量比<3 过滤)。"""
     df, d = cycle_stage.latest_snapshot()
     if df.is_empty():
         raise HTTPException(404, "周期快照不存在，请先运行全市场扫描")

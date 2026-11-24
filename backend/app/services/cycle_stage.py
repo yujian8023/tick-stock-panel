@@ -255,19 +255,30 @@ def attach_meta(df: pl.DataFrame, data_dir: Path = Path("/app/data")) -> pl.Data
 
 
 def detect_breakout(df: pl.DataFrame) -> pl.DataFrame:
-    """事件式启动: 首次站上 250 日高位 + 量比≥2 + 收盘落在当日振幅上 1/3。
+    """事件式突破: 首次站上 250 日高位 + 温和放量(2~3 倍) + 收盘落在当日振幅上 1/3。
 
-    回测(近 2 年): 小盘无效(20日超额 -0.08%/胜率41%), 中盘 +5.97%, 大盘 +7.36%/胜率59%。
-    故对外只在中大盘推送该信号, 小盘仅记录不提示。
+    口径以 docs/cycle-breakout-optimization-plan.md 为准。560 日面板 2736 个事件诊断:
+      - 59.5% 触发于主升期, 仅 9% 在启动期; stage=2(启动期)触发时 20 日超额 -2.08%
+        且中位 -4.04%, 是最差子集, 故剔除 stage=2。本信号是主升/狂热的高位突破,
+        不是低位启动, 命名与语义须区分。
+      - 量比 3-5 倍是唯一负超额分档(-0.30), 过度放量属衰竭, 故上限 3 倍。
+      - 收紧后 stage3/4 + 量比 2-3 + 大盘: 20 日 +3.57% / 超额 +3.25 / 胜率 51.5%。
+      - 小盘无效(20日超额负), 仅在中大盘推送。
+    原始事实事件保留 `breakout`(不加阶段/量比限制)供页面观察; `breakout_signal` 是过滤后
+    可推送的信号。
     """
+    raw = ((pl.col("pos250") >= 0.95)
+           & (pl.col("pos250").shift(1).over("symbol") < 0.95)
+           & (pl.col("vol_ratio20") >= 2.0)
+           & ((pl.col("close") - pl.col("low"))
+              / (pl.col("high") - pl.col("low") + 1e-9) >= 0.66))
     return df.with_columns(
-        ((pl.col("pos250") >= 0.95)
-         & (pl.col("pos250").shift(1).over("symbol") < 0.95)
-         & (pl.col("vol_ratio20") >= 2.0)
-         & ((pl.col("close") - pl.col("low"))
-            / (pl.col("high") - pl.col("low") + 1e-9) >= 0.66)).alias("breakout"),
+        raw.alias("breakout"),
     ).with_columns(
-        (pl.col("breakout") & (pl.col("cap_yi") >= 50)).alias("breakout_signal"),
+        (raw
+         & (pl.col("cap_yi") >= 50)
+         & (pl.col("stage").fill_null(0) != 2)
+         & (pl.col("vol_ratio20") < 3.0)).alias("breakout_signal"),
     )
 
 

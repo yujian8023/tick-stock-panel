@@ -1,8 +1,8 @@
-# 启动信号优化方案（未实施）
+# 启动信号优化方案（P0 已实施）
 
 日期：2026-11-24
 诊断脚本：`scripts/cycle_breakout_diagnosis.py`
-状态：**方案草案，代码尚未修改**。等确认后再动 `detect_breakout`。
+状态：**P0 已上线（2026-11-24）**，P1/P2 未动。实施细节见文末「实施记录」。
 
 ## 一、诊断：三层错位
 
@@ -130,3 +130,50 @@ docker exec -w /app tsp /app/.venv/bin/python /tmp/d.py
 
 数据口径：`load_panel(None, tail_files=560)`，560 日面板、2736 个 `breakout_signal` 事件；
 基准为同日全市场等权 20 日收益，超额 = 事件收益 - 当日基准。
+
+## 实施记录（P0，2026-11-24）
+
+### 代码
+
+- `backend/app/services/cycle_stage.py::detect_breakout`
+  - `breakout` 保留原始事实定义（首上 250 日高位 + 量比≥2 + 收盘落在振幅上 1/3），
+    页面仍可展示「放量突破、需观察」，不受阶段与量能过滤影响。
+  - `breakout_signal` 在原有 `cap_yi >= 50` 基础上增加 `stage != 2`、`vol_ratio20 < 3.0`。
+  - 函数 docstring 改为本次诊断口径，注明「本信号是主升/狂热的高位突破，不是低位启动」。
+- `backend/app/api/cycle.py`
+  - `/stages` 的 `backtest.note` 更新为新口径与关键数字；
+    `breakout_excess` 更新为中盘 +0.42 / 大盘 +2.01（小盘保留历史值 -0.08，signal 层不推小盘）。
+  - 快照筛选接口 docstring 同步（已含排除启动期与量比 <3 过滤）。
+- `frontend/src/pages/Cycle.tsx`
+  - 概览卡「启动信号（≥50 亿）」→「突破信号（≥50 亿）」，说明改为「主升/狂热 + 量比 2~3 倍 · 启动期与小盘不计入」。
+  - 筛选按钮「仅启动信号」→「仅突破信号」。
+  - 单票弹窗 Metric 与列表 tag「启动」→「突破」。
+  - 页头副标题与文件头注释改为新口径。
+
+### 数据回补
+
+回补最近 120 个交易日快照（2026-05-29 ~ 2026-11-23），使历史统计与当日同口径：
+
+| 口径 | 120 天 breakout 累计 | 120 天 breakout_signal 累计 |
+|---|---|---|
+| 旧 | 526 | 330 |
+| 新 | 525 | **180（-45%）** |
+
+`breakout` 累计几乎不变（原始事实定义未改），`signal` 减少的 150 个事件来自
+「启动期（stage=2）」与「量比 ≥3 倍」两类被剔除样本。
+
+### 验证
+
+- 容器内 `summary()`：`date=2026-11-23 / total=5570 / breakout.total=1 / breakout.signal=0`。
+  当日全市场仅 1 个原始突破且为小盘，故 signal 为 0，属正常而非故障。
+- 前端已构建部署（`frontend/dist` → `/app/static`），页面截图确认副标题、概览卡、筛选按钮、
+  列表均显示「突破信号」，无「启动信号」残留。
+- 构建产物校验：`assets/Cycle-*.js` 含「突破信号」、不含「启动信号」。
+
+### 未做（留给 P1/P2）
+
+- 未新建「低位启动」事件（P1）。
+- 未改持有期、回踩入场、止损参数（P2）。
+- `backend/app/strategy/builtin/cycle_launch.py` 是独立策略模块（基于 `services/cycle_core.py`，
+  自带 2018-2026 口径），本轮未改；其命名与口径是否同步需单独评估。
+
