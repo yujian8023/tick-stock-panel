@@ -56,8 +56,8 @@ export function Cycle() {
   const [stage, setStage] = useState<number | null>(null)
   const [capGroup, setCapGroup] = useState<string>('')
   const [signalOnly, setSignalOnly] = useState(false)
-  /** 只看「强」信号（大盘突破，20 日超额 +2.01，约为中盘 5 倍） */
-  const [strongOnly, setStrongOnly] = useState(false)
+  /** 只看「一般」（中盘观察档，不推送；同层 20 日超额 -0.18） */
+  const [watchOnly, setWatchOnly] = useState(false)
   const [detail, setDetail] = useState<string | null>(null)
   /** 日K/分时预览弹窗 (点名称/代码打开) */
   const [preview, setPreview] = useState<{ symbol: string; name: string } | null>(null)
@@ -81,11 +81,11 @@ export function Cycle() {
   })
 
   const scan = useQuery({
-    queryKey: ['cycle-scan', q, stage, capGroup, signalOnly, strongOnly],
+    queryKey: ['cycle-scan', q, stage, capGroup, signalOnly, watchOnly],
     queryFn: () => api.cycleScan({
       q: q.trim() || null,
-      stage, cap_group: capGroup || null, signal_only: signalOnly || strongOnly,
-      grade: strongOnly ? '强' : null, limit: 500,
+      stage, cap_group: capGroup || null, signal_only: signalOnly,
+      grade: watchOnly ? '一般' : null, limit: 500,
     }),
     staleTime: 30_000,
     retry: false,
@@ -104,7 +104,7 @@ export function Cycle() {
   /** 弹窗内左右键切股: 限定在当前筛选命中的标的内 */
   const previewNav = toNavItems(rows)
   const breakdown = summary.data?.breakout
-  /** 信号分级: 强=大盘(超额 +2.01), 一般=中盘(+0.42); 旧快照无该列时按总数展示 */
+  /** 分级: 强=大盘(推送, 同层 +0.85), 一般=中盘(仅观察, -0.18); 旧快照无该列时按总数展示 */
   const gradeRows = breakdown?.by_grade ?? []
   const strongN = gradeRows.find(g => g.name === '强')?.count ?? 0
   const normalN = gradeRows.find(g => g.name === '一般')?.count ?? 0
@@ -116,7 +116,7 @@ export function Cycle() {
     <div className="flex h-full min-h-0 flex-col bg-base">
       <PageHeader
         title="周期定位"
-        subtitle="六阶段判定 · 突破信号: 主升/狂热 + 温和放量 + 中大盘; 2015-2026 同层 20 日超额 大盘 +0.85 / 中盘 -0.18; 启动期已剔除"
+        subtitle="六阶段判定 · 突破信号: 主升/狂热 + 温和放量; 2015-2026 同层 20 日超额 大盘 +0.85(推送) / 中盘 -0.18(仅观察); 启动期已剔除"
         right={
           summary.data?.date ? (
             <span className="rounded-md border border-border bg-surface px-2 py-1 text-[10px] text-muted">
@@ -145,19 +145,19 @@ export function Cycle() {
               <div className="mt-1 text-lg font-semibold text-foreground">{summary.data.total}</div>
             </div>
             <div className="rounded-card border border-border bg-surface p-3">
-              <div className="text-[10px] text-muted">突破信号（≥50 亿）</div>
+              <div className="text-[10px] text-muted">突破信号（≥300 亿推送）</div>
               {gradeRows.length ? (
                 <div className="mt-1 flex items-baseline gap-1">
                   <span className="text-lg font-semibold text-accent">{strongN}</span>
-                  <span className="text-[10px] text-muted">强</span>
+                  <span className="text-[10px] text-muted">推送</span>
                   <span className="mx-0.5 text-muted">/</span>
                   <span className="text-sm font-medium text-secondary">{normalN}</span>
-                  <span className="text-[10px] text-muted">一般</span>
+                  <span className="text-[10px] text-muted">观察</span>
                 </div>
               ) : (
                 <div className="mt-1 text-lg font-semibold text-foreground">{breakdown?.signal ?? 0}</div>
               )}
-              <div className="text-[10px] text-muted">强=大盘(同层20日超额+0.85) · 全市场事件 {breakdown?.total ?? 0}</div>
+              <div className="text-[10px] text-muted">推送=大盘(同层+0.85) · 观察=中盘(-0.18) · 事件 {breakdown?.total ?? 0}</div>
             </div>
             <div className="rounded-card border border-border bg-surface p-3">
               <div className="text-[10px] text-muted">市值分布</div>
@@ -271,22 +271,22 @@ export function Cycle() {
             <span className="mx-1 h-3 w-px bg-border" />
             <button
               onClick={() => {
-                setStrongOnly(v => !v)
+                setWatchOnly(v => !v)
                 setSignalOnly(false)
               }}
               className={cn(
                 'flex items-center gap-1 rounded border px-2 py-0.5',
-                strongOnly
-                  ? 'border-accent bg-accent/15 text-foreground'
+                watchOnly
+                  ? 'border-accent/60 bg-accent/10 text-foreground'
                   : 'border-border bg-surface text-secondary hover:text-foreground',
               )}
             >
-              <Radio className="h-3 w-3" />仅强信号
+              <Radio className="h-3 w-3" />仅观察(一般)
             </button>
             <button
               onClick={() => {
                 setSignalOnly(v => !v)
-                setStrongOnly(false)
+                setWatchOnly(false)
               }}
               className={cn(
                 'flex items-center gap-1 rounded border px-2 py-0.5',
@@ -295,7 +295,7 @@ export function Cycle() {
                   : 'border-border bg-surface text-secondary hover:text-foreground',
               )}
             >
-              <Radio className="h-3 w-3" />仅突破信号
+              <Radio className="h-3 w-3" />仅推送(强)
             </button>
             <input
               value={q}
@@ -394,7 +394,11 @@ export function Cycle() {
                   <Metric label="20日涨幅" value={pct(stock.data.current.ret20)} />
                   <Metric label="市值" value={`${cap(stock.data.current.cap_yi)} 亿`} />
                   <Metric label="MA20 / MA60" value={`${num(stock.data.current.ma20)} / ${num(stock.data.current.ma60)}`} />
-                  <Metric label="突破信号" value={stock.data.current.breakout_signal ? (stock.data.current.signal_grade || '是') : '否'} />
+                  <Metric
+                    label="突破信号"
+                    value={stock.data.current.breakout_signal ? '强·推送'
+                      : stock.data.current.signal_grade === '一般' ? '一般·观察' : '否'}
+                  />
                 </div>
 
                 {/* 阶段色带 */}
@@ -496,11 +500,11 @@ function CycleTableRow({ r, metas, color, onPreview, onDetail, onAnalyze }: {
           {r.name || '—'}
         </span>{' '}
         <span className="text-[10px] text-muted">{r.symbol}</span>
-        {r.breakout_signal && (
+        {r.signal_grade && (
           r.signal_grade === '强' ? (
-            <span className="ml-1.5 rounded bg-accent px-1 py-0.5 text-[9px] font-medium text-white">强突破</span>
+            <span className="ml-1.5 rounded bg-accent px-1 py-0.5 text-[9px] font-medium text-white">强·推送</span>
           ) : (
-            <span className="ml-1.5 rounded border border-accent/40 px-1 py-0.5 text-[9px] text-accent">突破</span>
+            <span className="ml-1.5 rounded border border-border px-1 py-0.5 text-[9px] text-muted">一般·观察</span>
           )
         )}
       </td>

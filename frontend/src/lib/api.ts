@@ -2469,6 +2469,7 @@ export interface CycleSummary {
   breakout: {
     total: number
     signal: number
+    candidate: number
     by_grade: { name: string; count: number }[]
     by_cap: { name: string; count: number }[]
   } | null

@@ -90,12 +90,36 @@ docker cp scripts/cycle_launch_long_window_test.py tsp:/tmp/lw.py
 docker exec -w /app tsp /app/.venv/bin/python /tmp/lw.py
 ```
 
-## 待决策
+## 决策与实施：降级不推送（2026-11-24 已落地）
 
-「一般」（中盘）层是否继续推送：
+用户拍板采用「降级不推送」：`breakout_signal` 只在 ≥300 亿成立，「一般」（中盘）保留
+`signal_grade` 作为观察档，不再进入推送。
 
-- 保留：页面继续显示「一般」标签，仅作观察，不加权重；
-- 降级：`breakout_signal` 只在 ≥300 亿时推送，`一般` 只进快照不推送；
-- 移除：把 `min_cap_for_signal` 提到 300，`一般` 档整体下线。
+### 代码改动
 
-三种方案都需要改 P0 的口径与页面文案，属于产品决策，未擅自改动。
+| 文件 | 改动 |
+|---|---|
+| `backend/app/services/cycle_stage.py` | `detect_breakout` 拆出 `gate`（50 亿候选池：原始突破 + 排除启动期 + 量比<3）；`breakout_signal = gate & cap_yi>=300`；`signal_grade` 三态：强=推送 / 一般=观察 / null |
+| `backend/app/api/cycle.py` | `/summary` 的 `breakout` 增加 `candidate`（观察池=强+一般），`by_grade` 改为基于 `signal_grade` 非空行统计；`/scan` 的 `grade` 只按 `signal_grade` 过滤（不再叠加 `breakout_signal`，否则「一般」永远查不到）；`/stages` note 补充中盘降级说明 |
+| `frontend/src/lib/api.ts` | `CycleSummary.breakout.candidate` |
+| `frontend/src/pages/Cycle.tsx` | 概览卡改「N 推送 / M 观察」；筛选改「仅推送(强)」「仅观察(一般)」；列表 tag「强·推送」（accent 实底）/「一般·观察」（描边灰）；单票 Metric 三态 |
+
+### 数据回补
+
+- `backfill_snapshots(120)` 2026-05-29 → 2026-11-23，随后 `scan_market` 重算当日 2026-11-24；
+- 121 天快照：**推送 25 / 观察 147**，与降级前的「强 25 / 一般 147」严格一致（只是推送口径收窄）；
+- 一致性校验：`breakout_signal=true` 但 `signal_grade!=强` 的行 **0**；`signal_grade=一般` 但
+  `breakout_signal=true` 的行 **0**；
+- 当日 2026-11-24：原始事件 2 个（均为小盘，不计入），推送 0、观察 0。
+
+### 验证
+
+- 接口（内存替换为 2026-10-30 快照）：`signal_only` 返回 2（中远海控、上港集团），
+  `grade=一般` 返回 0，`summary.candidate=2`；
+- 页面：卡片「0 推送 / 0 观察」，副标题「大盘 +0.85(推送) / 中盘 -0.18(仅观察)」，
+  筛选按钮为「仅观察(一般)」「仅推送(强)」，与后端字段一致。
+
+### 遗留
+
+- `backend/app/strategy/builtin/cycle_launch.py` 是独立策略模块（走 `cycle_core.py`、自带
+  2018-2026 口径），未随本次改动同步。是否统一口径需单独评估，不在本次范围。

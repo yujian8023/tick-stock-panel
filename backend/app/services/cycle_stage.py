@@ -265,26 +265,30 @@ def detect_breakout(df: pl.DataFrame) -> pl.DataFrame:
       - 收紧后 stage3/4 + 量比 2-3 + 大盘: 20 日 +3.57% / 超额 +3.25 / 胜率 51.5%。
       - 小盘无效(20日超额负), 仅在中大盘推送。
     原始事实事件保留 `breakout`(不加阶段/量比限制)供页面观察; `breakout_signal` 是过滤后
-    可推送的信号; `signal_grade` 再按市值分级(大盘「强」/中盘「一般」), 依据同为 2026-11-24
-    诊断: 大盘 20 日超额 +2.01、中盘 +0.42。560 日窗口的分层数字已在 2015-2026 长窗口复核中
-    修正为同层超额 大盘 +0.85 / 中盘 -0.18, 详见 docs/cycle-long-window-review.md 的 P1-A。
+    可推送的信号(仅≥300 亿大盘); `signal_grade` 分三态: 强(大盘, 推送) / 一般(中盘, 仅观察)
+    / null。560 日窗口曾把 50-300 亿一并推送, 2015-2026 长窗口复核后中盘同层超额 -0.18、
+    中位 -1.77%, 已降级为只观察不推送, 详见 docs/cycle-long-window-review.md 的 P1-A。
     """
     raw = ((pl.col("pos250") >= 0.95)
            & (pl.col("pos250").shift(1).over("symbol") < 0.95)
            & (pl.col("vol_ratio20") >= 2.0)
            & ((pl.col("close") - pl.col("low"))
               / (pl.col("high") - pl.col("low") + 1e-9) >= 0.66))
-    sig = (raw
-           & (pl.col("cap_yi") >= 50)
-           & (pl.col("stage").fill_null(0) != 2)
-           & (pl.col("vol_ratio20") < 3.0))
+    # gate: 信号候选池(50 亿以上 + 排除启动期 + 量比<3), 含中盘, 供观察
+    gate = (raw
+            & (pl.col("cap_yi") >= 50)
+            & (pl.col("stage").fill_null(0) != 2)
+            & (pl.col("vol_ratio20") < 3.0))
+    # 只有大盘(≥300 亿)才推送: 2015-2026 长窗口复核中盘同层 20 日超额 -0.18、
+    # 中位 -1.77%、8/12 年为负, 属噪声, 降级为「仅观察不推送」
+    sig = gate & (pl.col("cap_yi") >= 300)
     return df.with_columns(
         raw.alias("breakout"),
     ).with_columns(
         sig.alias("breakout_signal"),
     ).with_columns(
-        pl.when(sig & (pl.col("cap_yi") >= 300)).then(pl.lit("强"))
-        .when(sig).then(pl.lit("一般"))
+        pl.when(sig).then(pl.lit("强"))
+        .when(gate).then(pl.lit("一般"))
         .otherwise(None).alias("signal_grade"),
     )
 

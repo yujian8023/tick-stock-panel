@@ -62,7 +62,9 @@ def stages() -> dict:
                 "突破信号=首上250日高位+量比2~3倍+收上1/3, 且排除启动期(stage2)与<50亿; "
                 "长窗口(2015-2026, 8669 个信号)同市值层内超额: 大盘 +0.85 / 中盘 -0.18; "
                 "同一批信号改用全市场等权基准时大盘仅 -0.08, 差额来自小盘长期溢价, 故以同层基准为准; "
-                "560 日窗口的大盘 +2.01 属窗口偏误; 启动期触发 20 日超额 -2.08%, 已剔除"
+                "560 日窗口的大盘 +2.01 属窗口偏误; "
+                "中盘(50-300 亿)因同层超额为负, 已降级为「仅观察不推送」; "
+                "启动期触发 20 日超额 -2.08%, 已剔除"
             ),
             "breakout_excess": {"中盘": -0.18, "大盘": 0.85},
             "breakout_excess_basis": "同市值层内等权基准, 2015-2026",
@@ -86,14 +88,17 @@ def summary() -> dict:
             "high_conf": sub.filter(pl.col("stage_conf") == "高").height,
         })
     br = df.filter(pl.col("breakout") == True)  # noqa: E712
+    # breakout_signal 只含「强」(≥300 亿, 推送); signal_grade 另含「一般」(中盘, 仅观察)
     sig = br.filter(pl.col("breakout_signal") == True)  # noqa: E712
     # signal_grade 是 P1-A 新增列; 未回补的旧快照没有该列, 降级为空数组而不是报错
     # 有该列时固定返回 强/一般 两档(含 0), 前端据此区分「分级生效但无信号」与「旧快照」
     if "signal_grade" in df.columns:
-        _cnt = dict(sig.group_by("signal_grade").len().rows())
+        graded = br.filter(pl.col("signal_grade").is_not_null())
+        _cnt = dict(graded.group_by("signal_grade").len().rows())
         grades = [{"name": g, "count": int(_cnt.get(g, 0))} for g in ("强", "一般")]
+        candidates = graded.height
     else:
-        grades = []
+        grades, candidates = [], sig.height
     cap_groups = [
         {"name": g, "count": int(c)}
         for g, c in df.group_by("cap_group").len().sort("cap_group").rows()
@@ -104,7 +109,8 @@ def summary() -> dict:
         "stages": stages,
         "breakout": {
             "total": br.height,
-            "signal": sig.height,
+            "signal": sig.height,      # 推送信号 = 强
+            "candidate": candidates,   # 观察池 = 强 + 一般
             "by_grade": grades,
             "by_cap": [
                 {"name": g, "count": int(c)}
@@ -136,9 +142,10 @@ def scan(
     limit: int = Query(200, ge=1, le=2000),
     order_by: str = Query("cap_yi"),
 ) -> dict:
-    """最新快照筛选。signal_only=true 只返回突破信号(已含市值≥50亿、排除启动期、量比<3 过滤)。
+    """最新快照筛选。
 
-    grade 进一步按 signal_grade 分级筛选; 旧快照无该列时忽略该参数而不是报错。
+    signal_only=true 只返回推送信号(强: ≥300 亿, 已排除启动期与量比≥3)。
+    grade 按 signal_grade 筛选: 强=推送 / 一般=中盘观察; 旧快照无该列时忽略而不报错。
     """
     df, d = cycle_stage.latest_snapshot()
     if df.is_empty():
@@ -159,8 +166,8 @@ def scan(
     if signal_only:
         df = df.filter(pl.col("breakout_signal") == True)  # noqa: E712
     if grade and "signal_grade" in df.columns:
+        # grade=一般 即「仅观察」: 该档 breakout_signal 为 false, 不能叠加推送条件
         df = df.filter(pl.col("signal_grade") == grade)
-        df = df.filter(pl.col("breakout_signal") == True)  # noqa: E712
     sort_col = order_by if order_by in df.columns else "cap_yi"
     df = df.sort(sort_col, descending=True, nulls_last=True)
     rows = _json_safe(df.head(limit).to_dicts())
