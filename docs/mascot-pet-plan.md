@@ -1,6 +1,6 @@
 # 蜡烛仔桌宠落地计划（v2 执行版）
 
-> 状态：P0 / P1 已落地（2026-11-25）· P2 待开工 · 决策基线已按 `brand-2026/mascot/方案-站点落地.html` 第 07 节默认锁定
+> 状态：P0 / P1 / P2 已落地（2026-11-25）· P3 待开工 · 决策基线已按 `brand-2026/mascot/方案-站点落地.html` 第 07 节默认锁定
 > 版本：2026-11-25 · 依据 `custom/assistant/`、`preferences.json`、`AssistantFloatingButton` 现有实现
 
 ## 0. 决策基线（07 默认，已锁定）
@@ -116,13 +116,16 @@ type Mode = 'hidden' | 'compact' | 'expanded' | 'edge'
 
 实测修正（很重要）：手臂在躯干**之后**绘制，属于背景层，任何“向身体内侧”的旋转都会让手被躯干吃掉。所以叉腰改成左右臂反向的**向外**摆动（左 `+1°→+4°`、右 `-1°→-4°`），跑动的手改**上下颠**而不是旋转。冻结相位取样核对 6 姿态 × 多相位，无断手、无穿模。
 
-### P2 · 三态 + 拖拽 + 持久化（1.5 天）
+### P2 · 三态 + 拖拽 + 持久化（1.5 天）— 已落地
 
-- 拖拽直接移植 `AssistantFloatingButton` 的实现（6px 阈值、拖拽期改 DOM style、松手落盘、resize clamp）
-- 落盘键：`mascot.pos.v1`（localStorage，秒开）；同时 300ms 防抖写 preferences（跨设备）
-- 贴边逻辑：松手后距边缘 <24px 且静止 2 秒 → `edge` 态；呆毛热区只在 `pointerenter` 时显形
-- 收起：`expanded → compact`（44px 圆标，用扁平标记，不用角色）
-- 验收：三态互转不丢位置；刷新后位置一致；缩放窗口不跑出视口
+- `pet-geometry.ts`：形态尺寸、`clampCenter`、贴边判定、贴边定位、缓存解析全部抽成纯函数 + 单测
+- `MascotPet.tsx`：`expanded(112×118)` / `compact(44×44)` / `edge(26×32)` 三态；拖拽阈值 8px；拖拽期直接改 DOM style（不重渲染 SVG）；松手才 setState；resize 自动拉回视口
+- 贴边：松手时距左右边界 <40px → 2 秒后收成 26×32 窄条（实测只露出呆毛与头顶一丝），`pointerenter` 立刻展开并自动往里推 64px
+- 持久化：`localStorage['mascot.pos.v1']` 300ms 防抖落盘，坐标存**中心点**，三态共用同一中心不跳位
+- 单测 10 条（`npm run test:mascot`）：钳制、损坏缓存回退、贴边阈值、三态切换、拖拽 260px 后位置与落盘
+- 门控：仍由 `?mascot=1` 触发，P3 换掉悬浮球后才常驻
+
+与计划的偏差：**跨设备同步推迟到 P3/P4**。`preferences` 里还没有 `mascot` 段，先写 localStorage，避免请求一个 404 端点；等 P4 建好 `PUT /api/settings/preferences/mascot` 再一次性接通。收起按钮暂用悬停浮出的小圆钮，P3 由 dock 取代。
 
 ### P3 · 助手融合（1 天）
 
