@@ -1,0 +1,110 @@
+/* 蜡烛仔动画层 —— 只放 keyframes 与姿态原点, 唯一动画来源。
+   内部类名由 mascot-svg.ts 生成, 因此必须用 :global 命中。 */
+
+.root {
+  display: block;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.root :global(svg) {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+/* 待机: 整体轻浮 + 地面影子呼吸 */
+.animated :global(.mascot-body-group) {
+  animation: mascot-float 3.6s ease-in-out infinite;
+}
+
+.animated :global(.mascot-antenna) {
+  transform-origin: 200px 102px;
+  animation: antenna-sway 4.2s ease-in-out infinite;
+}
+
+.animated :global(.mascot-shadow) {
+  animation: shadow-pulse 3.6s ease-in-out infinite;
+}
+
+/* 招手: 手臂摆动 + 手部跟随 + 挥手弧线闪烁 */
+.animated :global(.wave-arm-r) {
+  transform-origin: 290px 242px;
+  animation: wave-arm 1.15s ease-in-out infinite;
+}
+
+.animated :global(.wave-wrist-r) {
+  transform-origin: 331px 176px;
+  animation: wave-wrist 1.15s ease-in-out infinite;
+}
+
+.animated :global(.wave-arcs) {
+  animation: wave-arcs 1.15s ease-in-out infinite;
+}
+
+/* 加载: 信号弧呼吸 + 三点跳动 */
+.animated :global(.load-signal) {
+  animation: signal-pulse 1.6s ease-in-out infinite;
+}
+
+.animated :global(.load-dot-1) { animation: dot-bounce 1.1s ease-in-out infinite; }
+.animated :global(.load-dot-2) { animation: dot-bounce 1.1s ease-in-out infinite 0.16s; }
+.animated :global(.load-dot-3) { animation: dot-bounce 1.1s ease-in-out infinite 0.32s; }
+
+/* 放大镜: 扫视 */
+.animated :global(.mag-scan-group) {
+  transform-origin: 320px 240px;
+  animation: mag-scan 3.2s ease-in-out infinite;
+}
+
+@keyframes mascot-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes antenna-sway {
+  0%, 100% { transform: rotate(-2.5deg); }
+  50% { transform: rotate(3deg); }
+}
+
+@keyframes shadow-pulse {
+  0%, 100% { transform: scaleX(1); opacity: 0.2; }
+  50% { transform: scaleX(0.92); opacity: 0.16; }
+}
+
+@keyframes wave-arm {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(6deg); }
+}
+
+@keyframes wave-wrist {
+  0%, 100% { transform: rotate(-8deg); }
+  50% { transform: rotate(10deg); }
+}
+
+@keyframes wave-arcs {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@keyframes signal-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+@keyframes dot-bounce {
+  0%, 100% { transform: translateY(0); opacity: 0.6; }
+  50% { transform: translateY(-6px); opacity: 1; }
+}
+
+@keyframes mag-scan {
+  0%, 100% { transform: translate(-4px, 2px) rotate(-1deg); }
+  50% { transform: translate(4px, -2px) rotate(2deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animated :global(*) {
+    animation: none !important;
+  }
+}

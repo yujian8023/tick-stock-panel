@@ -1,6 +1,6 @@
 # 蜡烛仔桌宠落地计划（v2 执行版）
 
-> 状态：待开工 · 决策基线已按 `brand-2026/mascot/方案-站点落地.html` 第 07 节默认锁定
+> 状态：P0 已落地（2026-11-25）· P1 待开工 · 决策基线已按 `brand-2026/mascot/方案-站点落地.html` 第 07 节默认锁定
 > 版本：2026-11-25 · 依据 `custom/assistant/`、`preferences.json`、`AssistantFloatingButton` 现有实现
 
 ## 0. 决策基线（07 默认，已锁定）
@@ -94,12 +94,17 @@ type Mode = 'hidden' | 'compact' | 'expanded' | 'edge'
 
 每个阶段一个 commit，附带 `docs/` 对应小节更新。
 
-### P0 · 资产与骨架（0.5 天）
+### P0 · 资产与骨架（0.5 天）— 已落地
 
-- 从 `mascot_svg.html` 导出 7 表情 / 6 姿态的 SVG 片段，落到 `mascot-svg.ts`（每个片段只保留 `<defs>` + 主体 `<g>`，去掉外层 `<svg>`）
-- 渐变 id 加实例后缀（`m12_body` → `m12_{uid}_body`），避免同页多实例撞 id
-- `extension.tsx` 注册插槽，先渲染一个静态 `<Mascot pose="wave" size={120} />`
-- 验收：`npm run build` 通过；dev 3011 能看到形象；包体增量 ≤ 15 KB（单张 10.8 KB）
+实现方式与计划的差异：没有切片 7 表情 / 6 姿态的静态 SVG，而是把 `mascot_svg.html` 里的**生成器**整体移植成 TS 纯函数（`renderMascotSVG`），姿态与表情按参数组合，避免 42 份重复矢量。
+
+- `custom/mascot/mascot-svg.ts`：生成器移植（26 KB 源码），9 表情 / 6 姿态 / 3 呆毛 / 2 釉面 / `candleLit`；渐变与滤镜 id 带 `uid` 后缀，同页多实例不串色
+- `custom/mascot/Mascot.tsx`：`<Mascot pose expr antenna finish size candleLit animate>`，`size` 钳制到 ≥96px
+- `custom/mascot/mascot.module.css`：float / antenna-sway / shadow / wave / loading dots / mag-scan，含 `prefers-reduced-motion` 全关
+- `custom/mascot/MascotPreview.tsx` + `extension.tsx`：注册 `layout.navigation.extra`（order 11），**仅在 `?mascot=1` 时出现**，带姿态/表情/呆毛/尺寸切换器，不影响线上
+- 已移除：金币 + 上升箭头姿态（`coin_arrow`），换成 `idle` 待机（双臂自然下垂）
+
+验收结果：`tsc -b` 通过、`vite build` 通过；6 姿态 × 9 表情 × 3 尺寸实图核对无错位，96px 起可读；dev 3011 各模块经 vite 编译均 200。
 
 ### P1 · 渲染内核（1 天）
 

@@ -145,3 +145,10 @@ Pillow 只装在本机 venv，不进仓库依赖。
 - [ ] `packaging/` 桌面图标
 - [ ] 暗底版形象（深色首页用）
 - [ ] 专注脸做成「缓慢眨眼」动图 / Lottie，替换转圈 loader
+
+## 站内实现（2026-11-25 · P0）
+
+形象不再走位图，站内统一由 `frontend/src/custom/mascot/mascot-svg.ts` 的
+`renderMascotSVG()` 现画（由本目录 `角色形象.html` 的生成器移植而来），
+`Mascot.tsx` 负责尺寸钳制（≥96px），`mascot.module.css` 提供动画。
+本目录的 `png/` 只保留给站外物料与设计稿对照，站内已无引用。
