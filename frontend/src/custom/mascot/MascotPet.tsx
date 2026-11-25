@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Logo } from '@/components/Logo'
+import { toggleAssistant, useAssistantStore } from '@/custom/assistant/store'
 import { Mascot } from './Mascot'
 import { useMascotAllowed } from './useMascotAllowed'
 import {
@@ -41,6 +42,7 @@ function readLocalState(): MascotPetState {
 
 export function MascotPet() {
   const allowed = useMascotAllowed()
+  const assistant = useAssistantStore()
   const [state, setState] = useState<MascotPetState>(readLocalState)
   const [dragging, setDragging] = useState(false)
   const boxRef = useRef<HTMLDivElement | null>(null)
@@ -143,6 +145,7 @@ export function MascotPet() {
 
     if (!d.moved) {
       if (state.mode === 'compact') switchMode('expanded')
+      else toggleAssistant()
       return
     }
 
@@ -193,7 +196,7 @@ export function MascotPet() {
     >
       {state.mode === 'expanded' && (
         <div className="group relative h-full w-full">
-          <Mascot pose="idle" expr="wink" size={w} />
+          <Mascot pose={assistant.sending ? 'loading' : 'idle'} expr={assistant.sending ? 'focus' : 'wink'} size={w} />
           <button
             type="button"
             aria-label="收起蜡烛仔"

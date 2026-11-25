@@ -27,7 +27,7 @@ export const EDGE_DELAY = 2000
 export const EDGE_SLIVER = 2
 
 export const PET_DIMS: Record<MascotPetMode, { w: number; h: number }> = {
-  expanded: { w: 112, h: 118 },
+  expanded: { w: 156, h: 164 },
   compact: { w: 44, h: 44 },
   edge: { w: 26, h: 32 },
 }

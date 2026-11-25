@@ -1,6 +1,6 @@
 # 蜡烛仔桌宠落地计划（v2 执行版）
 
-> 状态：P0 / P1 / P2 已落地（2026-11-25）· P3 待开工 · 决策基线已按 `brand-2026/mascot/方案-站点落地.html` 第 07 节默认锁定
+> 状态：P0 / P1 / P2 已落地 · P3 部分落地（2026-11-25）· P4 待开工 · 决策基线已按 `brand-2026/mascot/方案-站点落地.html` 第 07 节默认锁定
 > 版本：2026-11-25 · 依据 `custom/assistant/`、`preferences.json`、`AssistantFloatingButton` 现有实现
 
 ## 0. 决策基线（07 默认，已锁定）
@@ -127,13 +127,13 @@ type Mode = 'hidden' | 'compact' | 'expanded' | 'edge'
 
 与计划的偏差：**跨设备同步推迟到 P3/P4**。`preferences` 里还没有 `mascot` 段，先写 localStorage，避免请求一个 404 端点；等 P4 建好 `PUT /api/settings/preferences/mascot` 再一次性接通。收起按钮暂用悬停浮出的小圆钮，P3 由 dock 取代。
 
-### P3 · 助手融合（1 天）
+### P3 · 助手融合（1 天）— 部分落地
 
-- `AssistantLauncher.tsx` 移除 `<AssistantFloatingButton />`（保留 import 与文件，回滚加回一行）
-- 桌宠点击 → `toggleAssistant()`；助手面板打开时，桌宠在 `expanded` 态下不抢焦点、不弹气泡
-- 订阅 `useAssistantStore()`：`sending` 决定 loading 姿态；最近一条消息的 `toolCalls` 状态决定 magnifier / worry
-- 气泡 clamp：靠右时整体翻转到左侧（**现有 37px 溢出 bug 必须在这一步修掉**）
-- 验收：⌘K、面板、桌宠三者状态不打架；点桌宠能开面板；助手思考时桌宠动、面板关闭时不动
+- 已做：`AssistantLauncher.tsx` 移除 `<AssistantFloatingButton />`（文件保留，回滚加一行）；`MascotHost` 改为**桌面端默认常驻**（`?mascot=0` 可强制关）；桌宠点击 → `toggleAssistant()`；订阅 `useAssistantStore()`，`sending` 时切 loading 姿态 + focus 表情
+- 待做：工具级姿态（`toolCalls.status` → magnifier / worry）、面板打开时桌宠让位与焦点处理、气泡 clamp（气泡在 P4 才引入，届时一并做）
+- 实测补丁（用户在浏览器里反馈后修）：① 旧的 44px 悬浮球与桌宠在右下角重叠 → 已移除悬浮球；② 展开态原 112px 太小（角色本体只占视图 46%），按 v2 原型手感放大到 **156×164**，角色本体约 72px
+
+验收（当前）：点桌宠能开面板；助手思考时桌宠跑起来；窄屏不挂载；三态与拖拽不受影响。
 
 ### P4 · 轻人格（0.5 天）
 
