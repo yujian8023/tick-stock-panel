@@ -1,6 +1,6 @@
 # 蜡烛仔桌宠落地计划（v2 执行版）
 
-> 状态：P0 已落地（2026-11-25）· P1 待开工 · 决策基线已按 `brand-2026/mascot/方案-站点落地.html` 第 07 节默认锁定
+> 状态：P0 / P1 已落地（2026-11-25）· P2 待开工 · 决策基线已按 `brand-2026/mascot/方案-站点落地.html` 第 07 节默认锁定
 > 版本：2026-11-25 · 依据 `custom/assistant/`、`preferences.json`、`AssistantFloatingButton` 现有实现
 
 ## 0. 决策基线（07 默认，已锁定）
@@ -106,13 +106,15 @@ type Mode = 'hidden' | 'compact' | 'expanded' | 'edge'
 
 验收结果：`tsc -b` 通过、`vite build` 通过；6 姿态 × 9 表情 × 3 尺寸实图核对无错位，96px 起可读；dev 3011 各模块经 vite 编译均 200。
 
-### P1 · 渲染内核（1 天）
+### P1 · 渲染内核（1 天）— 已落地
 
-- `Mascot.tsx` 拼装 SVG；`mascot.module.css` 只搬需要的 keyframes（float / antenna-sway / wave-arm / mag-scan / cheer / leg-trot / dot-bounce）
-- 每个姿态的 `transform-origin` 按 400×420 坐标系写死，不依赖父级
-- `animate=false` 时不加动画类；`prefers-reduced-motion` 自动降级
-- 尺寸：`size < 96` 直接抛回退（控制台 warn + 扁平标记），防止被误用
-- 验收：7 表情 × 6 姿态人工过一遍；动画不抖、不闪；关闭动画后姿势正确
+- 动画全部集中在 `mascot.module.css`：float / antenna-sway / shadow / wave(大臂+手腕+弧线) / hips / cheer(双臂交替+原地弹跳) / loading(双臂上下颠+双腿小跑+信号弧+三点) / mag-scan，共 15 组 keyframes
+- `transform-origin` 全部按 400×420 用户坐标写死（px 即用户单位），96px 与 180px 共用一套，不依赖布局
+- 姿态差异由 wrapper 的 `data-pose` 决定：`cheer` 覆盖为弹跳、`loading` 覆盖为跑动颠，避免与待机浮冲突
+- `animate=false` 直接不加 `.animated`；`prefers-reduced-motion` 再兜一层全关
+- 尺寸钳制已在 P0 落地（<96px 提升到 96px）
+
+实测修正（很重要）：手臂在躯干**之后**绘制，属于背景层，任何“向身体内侧”的旋转都会让手被躯干吃掉。所以叉腰改成左右臂反向的**向外**摆动（左 `+1°→+4°`、右 `-1°→-4°`），跑动的手改**上下颠**而不是旋转。冻结相位取样核对 6 姿态 × 多相位，无断手、无穿模。
 
 ### P2 · 三态 + 拖拽 + 持久化（1.5 天）
 

@@ -54,6 +54,8 @@ export function Mascot({
     <div
       role="img"
       aria-label={title}
+      data-pose={pose}
+      data-animate={animate ? 'on' : 'off'}
       className={cn(styles.root, animate && styles.animated, className)}
       style={{ width: px, height: Math.round(px * 1.05) }}
       dangerouslySetInnerHTML={{ __html: svg }}
