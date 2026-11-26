@@ -1,6 +1,6 @@
 # 蜡烛仔桌宠落地计划（v2 执行版）
 
-> 状态：P0 / P1 / P2 已落地 · P3 部分落地（2026-11-25）· P4 待开工 · 决策基线已按 `brand-2026/mascot/方案-站点落地.html` 第 07 节默认锁定
+> 状态：P0 / P1 / P2 已落地 · P3 已回退（2026-11-26，保留试用开关）· 决策基线已按 `brand-2026/mascot/方案-站点落地.html` 第 07 节默认锁定
 > 版本：2026-11-25 · 依据 `custom/assistant/`、`preferences.json`、`AssistantFloatingButton` 现有实现
 
 ## 0. 决策基线（07 默认，已锁定）
@@ -127,13 +127,18 @@ type Mode = 'hidden' | 'compact' | 'expanded' | 'edge'
 
 与计划的偏差：**跨设备同步推迟到 P3/P4**。`preferences` 里还没有 `mascot` 段，先写 localStorage，避免请求一个 404 端点；等 P4 建好 `PUT /api/settings/preferences/mascot` 再一次性接通。收起按钮暂用悬停浮出的小圆钮，P3 由 dock 取代。
 
-### P3 · 助手融合（1 天）— 部分落地
+### P3 · 助手融合（1 天）— 已回退，等重新定方案
 
-- 已做：`AssistantLauncher.tsx` 移除 `<AssistantFloatingButton />`（文件保留，回滚加一行）；`MascotHost` 改为**桌面端默认常驻**（`?mascot=0` 可强制关）；桌宠点击 → `toggleAssistant()`；订阅 `useAssistantStore()`，`sending` 时切 loading 姿态 + focus 表情
-- 待做：工具级姿态（`toolCalls.status` → magnifier / worry）、面板打开时桌宠让位与焦点处理、气泡 clamp（气泡在 P4 才引入，届时一并做）
-- 实测补丁（用户在浏览器里反馈后修）：① 旧的 44px 悬浮球与桌宠在右下角重叠 → 已移除悬浮球；② 展开态原 112px 太小（角色本体只占视图 46%），按 v2 原型手感放大到 **156×164**，角色本体约 72px
+**2026-11-26 回退**：用户要求先恢复旧版 44px 悬浮球。当前线上行为与改造前一致，桌宠退出默认位：
 
-验收（当前）：点桌宠能开面板；助手思考时桌宠跑起来；窄屏不挂载；三态与拖拽不受影响。
+- `AssistantLauncher.tsx` 恢复 `<AssistantFloatingButton />`
+- `MascotHost` 默认不渲染；`?mascot=1` 才挂真桌宠，`?mascot=preview` 挂切换台
+
+已写好但被休眠的部分（保留代码，重新启用时不用重写）：桌宠点击 → `toggleAssistant()`；订阅 `useAssistantStore()`，`sending` 时切 loading 姿态 + focus 表情。
+
+仍未做：工具级姿态（`toolCalls.status` → magnifier / worry）、面板打开时桌宠让位与焦点处理、气泡 clamp。
+
+遗留问题（重新启用前必须先解决）：桌宠与悬浮球的默认落位重叠（同一角落、同样距底 152px）。可选路径：① 彻底替换悬浮球（旧方案）；② 只保留桌宠的贴边形态，按钮位继续留给悬浮球；③ 桌宠默认落位改到左下角或右下再上移 60px。
 
 ### P4 · 轻人格（0.5 天）
 

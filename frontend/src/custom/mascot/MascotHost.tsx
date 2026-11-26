@@ -1,9 +1,9 @@
 /**
- * 插槽宿主 —— 桌面端常驻桌宠, 手机/窄屏不渲染。
+ * 插槽宿主 —— 桌宠目前是"可试、不默认"状态。
  *
- * 默认         → 真桌宠(三态 + 拖拽 + 点开 AI 面板), 已接管 44px 悬浮球
- * `?mascot=preview` → 姿态/表情切换台(开发期核对矢量用)
- * `?mascot=0`  → 强制关闭, 便于排查
+ * 默认               → 什么都不渲染(站点保持旧的 44px AI 悬浮球)
+ * `?mascot=1`        → 真桌宠(三态 + 拖拽 + 点开 AI 面板), 与悬浮球同时存在仅用于试用
+ * `?mascot=preview`  → 姿态/表情切换台(开发期核对矢量用)
  */
 import { MascotPet } from './MascotPet'
 import { MascotPreview } from './MascotPreview'
@@ -12,8 +12,8 @@ function mode(): 'pet' | 'preview' | 'off' {
   if (typeof window === 'undefined') return 'off'
   const flag = new URLSearchParams(window.location.search).get('mascot')
   if (flag === 'preview') return 'preview'
-  if (flag === '0') return 'off'
-  return 'pet'
+  if (flag === '1') return 'pet'
+  return 'off'
 }
 
 export function MascotHost() {
