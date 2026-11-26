@@ -279,6 +279,122 @@ def fill_from_tencent(
     return 0
 
 
+# 同花顺指数内部代码（d.10jqka.com.cn）映射：仅收录已逐只验证过的
+THS_INDEX_MAP = {
+    "000001.SH": "1A0001",  # 上证指数
+    "000002.SH": "1A0002",  # Ａ股指数
+    "000003.SH": "1A0003",  # Ｂ股指数
+    "000680.SH": "1B0680",  # 科创综指
+    "000688.SH": "1B0688",  # 科创50
+}
+
+
+def _ths_symbol(symbol: str) -> str | None:
+    """指数代码 → 同花顺内部代码；无法确定映射的返回 None（不猜测）。"""
+    if symbol in THS_INDEX_MAP:
+        return THS_INDEX_MAP[symbol]
+    code, mkt = symbol.split(".")
+    if mkt == "SZ" and code.startswith("399"):
+        return code
+    return None
+
+
+def _fetch_ths(code: str, target: date, timeout: int = 10, retries: int = 2) -> dict | None:
+    """同花顺日K last.js（140 根，含量(股)与额(元)），取目标日行。"""
+    import json
+    import time
+
+    import requests
+
+    url = f"http://d.10jqka.com.cn/v6/line/hs_{code}/01/last.js"
+    headers = {
+        "Referer": "http://stockpage.10jqka.com.cn/",
+        "User-Agent": "Mozilla/5.0",
+    }
+    for k in range(retries + 1):
+        try:
+            r = requests.get(url, headers=headers, timeout=timeout)
+            t = r.text.strip()
+            if not (t.endswith(")") and "(" in t):
+                raise ValueError(f"非 JSONP 响应: {t[:40]}")
+            obj = json.loads(t[t.index("(") + 1: t.rindex(")")])
+            for line in obj.get("data", "").split(";"):
+                f = line.split(",")
+                if len(f) >= 7 and f[0] == target.strftime("%Y%m%d"):
+                    return {
+                        "open": float(f[1]),
+                        "high": float(f[2]),
+                        "low": float(f[3]),
+                        "close": float(f[4]),
+                        "volume": float(f[5]) / 100.0,  # 股 → 手
+                        "amount": float(f[6]),
+                    }
+            return None  # 该日无数据
+        except Exception as e:
+            if k < retries:
+                time.sleep(2 + k * 2)
+            else:
+                print(f"  {code} 失败: {e}")
+    return None
+
+
+def fill_from_ths(
+    data_dir: Path, target_date: str, sleep_s: float, batch: int, pause: int, dry_run: bool
+) -> int:
+    """同花顺第三方源回补：覆盖目标日可映射指数的 OHLCV + 成交额。
+
+    覆盖范围：深市 399 段（代码直接映射）+ 已验证的 5 个沪市核心指数。
+    沪市其余 000xxx 指数无可靠映射，跳过。请求按 sleep/pause 限速。
+    """
+    from app.services import index_market_sync as ims
+
+    tgt_p = data_dir / "kline_index_daily" / f"date={target_date}" / "part.parquet"
+    if not tgt_p.exists():
+        print(f"目标分区不存在: {tgt_p}")
+        return 1
+    tgt = pl.read_parquet(tgt_p)
+    candidates = [s for s in tgt["symbol"].to_list() if _ths_symbol(s)]
+    need = sorted(set(candidates))
+    print(f"目标日 {len(tgt)} 行，可映射 {len(need)} 只（399 段 + 5 核心）")
+    if dry_run:
+        print("dry-run 未写盘")
+        return 0
+
+    target = date.fromisoformat(target_date)
+    import time
+
+    frames: list[pl.DataFrame] = []
+    failed: list[str] = []
+    offset = 0
+    while offset < len(need):
+        chunk = need[offset: offset + batch]
+        for j, sym in enumerate(chunk, 1):
+            row = _fetch_ths(_ths_symbol(sym), target)
+            if row:
+                frames.append(pl.DataFrame([{"symbol": sym, "date": target, **row}]))
+            else:
+                failed.append(sym)
+            time.sleep(sleep_s)
+            if (offset + j) % 25 == 0:
+                print(f"  进度 {offset + j}/{len(need)} 成功 {len(frames)} 失败 {len(failed)}")
+        if frames:
+            raw = pl.concat(frames)
+            ims._upsert(data_dir, "kline_index_daily", ims.DAILY_COLS, raw)
+            enriched = raw.with_columns(
+                pl.col("close").alias("raw_close"),
+                pl.col("high").alias("raw_high"),
+                pl.col("low").alias("raw_low"),
+            )
+            ims._upsert(data_dir, "kline_index_enriched", ims.ENRICHED_COLS, enriched)
+            print(f"  批 {offset // batch + 1} 落盘，累计 {raw.height} 行")
+        offset += batch
+        if offset < len(need):
+            time.sleep(pause)
+    print(f"同花顺回补: 写入 {len(frames)} 行")
+    print(f"失败 {len(failed)} 只: {failed[:10]}")
+    return 0
+
+
 def _fetch_qt(symbols: list[str], timeout: int = 12) -> pl.DataFrame:
     """腾讯实时快照（收盘后即收盘值）: OHLCV + amount。
 
@@ -362,6 +478,11 @@ def main() -> int:
                     help="用腾讯收盘快照覆盖该日核心指数 OHLCV+额(修正非收盘时点写入)")
     ap.add_argument("--symbols", default="000001.SH,000002.SH,000680.SH,000688.SH,"
                                         "399001.SZ,399006.SZ,399102.SZ,399107.SZ")
+    ap.add_argument("--fill-ths", metavar="DATE",
+                    help="用同花顺日K覆盖该日可映射指数(399段+5核心)的 OHLCV+额")
+    ap.add_argument("--ths-sleep", type=float, default=1.0, help="同花顺单只请求间隔秒")
+    ap.add_argument("--ths-batch", type=int, default=60, help="同花顺每批落盘标的数")
+    ap.add_argument("--ths-pause", type=int, default=8, help="同花顺批间暂停秒")
     ap.add_argument("--sleep", type=float, default=0.35, help="单只请求间隔秒(防东财限流)")
     ap.add_argument("--batch", type=int, default=100, help="每批标的数")
     ap.add_argument("--pause", type=int, default=20, help="批间暂停秒")
@@ -390,7 +511,11 @@ def main() -> int:
     if args.refresh_core:
         syms = [s.strip() for s in args.symbols.split(",") if s.strip()]
         rc = refresh_from_qt(data_dir, args.refresh_core, syms, args.dry_run)
-    if not args.fix_units and not args.fill_missing and not args.fill_tencent and not args.refresh_core:
+    if args.fill_ths:
+        rc = fill_from_ths(
+            data_dir, args.fill_ths, args.ths_sleep, args.ths_batch, args.ths_pause, args.dry_run
+        )
+    if not any([args.fix_units, args.fill_missing, args.fill_tencent, args.refresh_core, args.fill_ths]):
         print("请指定 --fix-units 或 --fill-missing")
         return 2
     return rc
