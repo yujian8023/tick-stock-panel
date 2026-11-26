@@ -259,6 +259,9 @@ class QuoteService:
         self._index_symbol_count: int = 0
         self._etf_symbol_count: int = 0
         self._index_quotes_cache: pl.DataFrame | None = None
+        # 指数快照成交量单位守卫: 近 5 个交易日的量中位数 (symbol->median)，按日缓存。
+        self._index_prev_volume_cache: dict[str, float] | None = None
+        self._index_prev_volume_date: date | None = None
         self._intraday_signal_evaluator = IntradaySignalEvaluator()
         self._intraday_signal_bucket: dict[str, str] = {}
         # 午休/收盘最终同步状态: 到边界后必须成功拉取一版行情, 再进入休盘态。
@@ -955,6 +958,8 @@ class QuoteService:
         if self._repo:
             index_daily_df = self._build_daily(index_records)
             if not index_daily_df.is_empty():
+                # 指数快照 volume 为「股」，日K 历史统一「手」→ 落盘前归一
+                index_daily_df = self._normalize_index_volume(index_daily_df)
                 try:
                     self._repo.merge_live_daily_asset("index", index_daily_df)
                 except Exception as e:  # noqa: BLE001
@@ -1039,6 +1044,80 @@ class QuoteService:
                     .alias(col)
                 )
         return result
+
+    def _index_prev_volume(self) -> dict[str, float]:
+        """近 5 个交易日指数成交量中位数 (symbol -> 手)，按交易日缓存。
+
+        取中位数而非均值：单个分区被「股」口径污染 (如 2026-11-25 深市三只
+        ×100) 时，中位数仍落在「手」量级，不会把守卫门槛带偏。
+        """
+        today = cn_today()
+        if self._index_prev_volume_date == today and self._index_prev_volume_cache is not None:
+            return self._index_prev_volume_cache
+        root = self._repo.store.data_dir / "kline_index_daily"
+        dates = sorted(p.name[5:] for p in root.glob("date=*") if p.is_dir() and p.name[5:] < today.isoformat())
+        frames: list[pl.DataFrame] = []
+        for d in dates[-5:]:
+            p = root / f"date={d}" / "part.parquet"
+            if p.exists():
+                try:
+                    frames.append(pl.read_parquet(p, columns=["symbol", "volume"]))
+                except Exception:  # noqa: BLE001
+                    continue
+        cache: dict[str, float] = {}
+        if frames:
+            agg = (
+                pl.concat(frames, how="diagonal_relaxed")
+                .filter(pl.col("volume").is_not_null() & (pl.col("volume") > 0))
+                .group_by("symbol")
+                .agg(pl.col("volume").median().alias("med"))
+            )
+            cache = dict(zip(agg["symbol"].to_list(), agg["med"].to_list()))
+        self._index_prev_volume_cache = cache
+        self._index_prev_volume_date = today
+        return cache
+
+    def _normalize_index_volume(self, df: pl.DataFrame) -> pl.DataFrame:
+        """指数快照成交量归一为「手」。
+
+        扶摇指数快照 (`/api/a-share-index/prices/snapshot`) 的 volume 是「股」，
+        而 kline_index_daily 历史统一存「手」；直接落盘会让当日量放大 100 倍，
+        污染成交量副图、VOL 均线与量比。这里按量级守卫换算：
+        今日量 / 近 5 日中位数 ≥ 20 倍视为「股」口径 → ÷100；
+        换算后仍 >10 倍（源口径再次变化）则保留原值并告警，避免二次错杀。
+        """
+        if df.is_empty() or "volume" not in df.columns:
+            return df
+        prev = self._index_prev_volume()
+        if not prev:
+            return df
+        prev_df = pl.DataFrame({"symbol": list(prev.keys()), "_prev_vol": list(prev.values())}).with_columns(
+            pl.col("symbol").cast(pl.Utf8), pl.col("_prev_vol").cast(pl.Float64)
+        )
+        out = df.join(prev_df, on="symbol", how="left")
+        ratio = pl.col("volume").cast(pl.Float64) / pl.col("_prev_vol")
+        # 第一步: 明显「股」口径 (今日量是历史手的 20~1000 倍) → ÷100
+        out = out.with_columns(
+            pl.when((ratio >= 20) & (ratio <= 1000)).then(pl.col("volume") / 100.0).otherwise(pl.col("volume")).alias("_vol_hand")
+        )
+        # 第二步: 换算后仍异常 (较中位数 >10 倍) 说明源口径不是简单 ×100, 回退原值
+        suspicious = out.filter(
+            pl.col("_prev_vol").is_not_null() & ((pl.col("_vol_hand") / pl.col("_prev_vol")) > 10)
+        )
+        if not suspicious.is_empty():
+            logger.warning(
+                "指数量级守卫: 换算后仍偏离历史 10 倍以上, 保留原值并待人工核对: %s",
+                suspicious.select("symbol", "volume", "_vol_hand", "_prev_vol").rows()[:5],
+            )
+            out = out.with_columns(
+                pl.when(pl.col("_prev_vol").is_not_null() & ((pl.col("_vol_hand") / pl.col("_prev_vol")) > 10))
+                .then(pl.col("volume"))
+                .otherwise(pl.col("_vol_hand"))
+                .alias("volume")
+            )
+        else:
+            out = out.with_columns(pl.col("_vol_hand").alias("volume"))
+        return out.drop(["_prev_vol", "_vol_hand"])
 
     @staticmethod
     def _build_quote_extra(records: list[dict]) -> pl.DataFrame:
