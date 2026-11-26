@@ -181,19 +181,31 @@ def _tencent_symbol(symbol: str) -> str:
     return ("sh" if sfx.upper() == "SH" else "sz") + code
 
 
-def _fetch_tencent(symbol: str, n: int = 8, timeout: int = 15) -> pl.DataFrame:
-    """腾讯日K备用源: [date, open, close, high, low, volume(手)]；无成交额。"""
+def _fetch_tencent(symbol: str, n: int = 8, timeout: int = 15, retries: int = 2) -> pl.DataFrame:
+    """腾讯日K备用源: [date, open, close, high, low, volume(手)]；无成交额。
+
+    腾讯在限流时会返回非 JSON 空响应，必须异常兜底 + 退避重试，否则整批中断。
+    """
+    import time
+
     import requests
 
     code = _tencent_symbol(symbol)
-    r = requests.get(
-        "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
-        params={"param": f"{code},day,,,{n},qfq"},
-        timeout=timeout,
-    )
-    data = (r.json() or {}).get("data") or {}
-    node = data.get(code) or {}
-    rows = node.get("day") or node.get("qfqday") or []
+    rows: list = []
+    for attempt in range(retries + 1):
+        try:
+            r = requests.get(
+                "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
+                params={"param": f"{code},day,,,{n},qfq"},
+                timeout=timeout,
+            )
+            data = (r.json() or {}).get("data") or {}
+            node = data.get(code) or {}
+            rows = node.get("day") or node.get("qfqday") or []
+            break
+        except Exception:  # noqa: BLE001
+            rows = []
+            time.sleep(1.0 + attempt * 2)
     out = []
     for it in rows:
         if len(it) < 6:
@@ -267,6 +279,78 @@ def fill_from_tencent(
     return 0
 
 
+def _fetch_qt(symbols: list[str], timeout: int = 12) -> pl.DataFrame:
+    """腾讯实时快照（收盘后即收盘值）: OHLCV + amount。
+
+    字段位置易错，解析后做自检（high ≥ max(open,close)、low ≤ min(open,close)），
+    不通过则跳过该标的并打印，避免把错字段写成日K。
+    """
+    import requests
+
+    qs = ",".join(_tencent_symbol(s) for s in symbols)
+    r = requests.get(f"https://qt.gtimg.cn/q={qs}", timeout=timeout)
+    text = r.content.decode("gbk", errors="ignore")
+    rows = []
+    for line in text.split(";"):
+        line = line.strip()
+        if not line or "=" not in line:
+            continue
+        _, val = line.split("=", 1)
+        f = val.strip().strip('"').split("~")
+        if len(f) < 38:
+            continue
+        code = f[2]
+        sym = next((s for s in symbols if s.split(".")[0] == code), None)
+        if not sym:
+            continue
+        try:
+            close, openp, vol = float(f[3]), float(f[5]), float(f[6])
+            high, low = float(f[33]), float(f[34])
+            amount = float(f[37]) * 1e4 if f[37] not in ("", "0", "0.00") else None
+        except ValueError:
+            continue
+        if not (high >= max(openp, close) and low <= min(openp, close) and vol > 0):
+            print(f"  {sym} 字段自检失败 high={high} low={low} open={openp} close={close}")
+            continue
+        rows.append(
+            {
+                "symbol": sym,
+                "date": date.fromisoformat(f[30][:10]) if len(f) > 30 and f[30][:4].isdigit() else None,
+                "open": openp,
+                "high": high,
+                "low": low,
+                "close": close,
+                "volume": vol,
+                "amount": amount,
+            }
+        )
+    return pl.DataFrame(rows) if rows else pl.DataFrame()
+
+
+def refresh_from_qt(data_dir: Path, target_date: str, symbols: list[str], dry_run: bool) -> int:
+    """用腾讯收盘快照覆盖指定日期核心指数的 OHLCV+成交额（修正非收盘时点写入）。"""
+    from app.services import index_market_sync as ims
+
+    df = _fetch_qt(symbols)
+    if df.is_empty():
+        print("腾讯快照为空，跳过")
+        return 1
+    df = df.drop("date").with_columns(pl.lit(date.fromisoformat(target_date)).alias("date"))
+    print(df.select("symbol", "close", "volume", "amount").to_pandas().to_string())
+    if dry_run:
+        print("dry-run 未写盘")
+        return 0
+    ims._upsert(data_dir, "kline_index_daily", ims.DAILY_COLS, df)
+    enriched = df.with_columns(
+        pl.col("close").alias("raw_close"),
+        pl.col("high").alias("raw_high"),
+        pl.col("low").alias("raw_low"),
+    )
+    ims._upsert(data_dir, "kline_index_enriched", ims.ENRICHED_COLS, enriched)
+    print(f"已覆盖 {df.height} 个核心指数 {target_date} 行")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="指数日K成交量单位修复与缺失回补")
     ap.add_argument("--data-dir", default="/app/data")
@@ -274,6 +358,10 @@ def main() -> int:
     ap.add_argument("--fill-missing", nargs=2, metavar=("REF_DATE", "TARGET_DATE"))
     ap.add_argument("--fill-tencent", nargs=2, metavar=("REF_DATE", "TARGET_DATE"),
                     help="东财限流时的备用回补(腾讯, amount 为空)")
+    ap.add_argument("--refresh-core", metavar="DATE",
+                    help="用腾讯收盘快照覆盖该日核心指数 OHLCV+额(修正非收盘时点写入)")
+    ap.add_argument("--symbols", default="000001.SH,000002.SH,000680.SH,000688.SH,"
+                                        "399001.SZ,399006.SZ,399102.SZ,399107.SZ")
     ap.add_argument("--sleep", type=float, default=0.35, help="单只请求间隔秒(防东财限流)")
     ap.add_argument("--batch", type=int, default=100, help="每批标的数")
     ap.add_argument("--pause", type=int, default=20, help="批间暂停秒")
@@ -299,7 +387,10 @@ def main() -> int:
         fill_from_tencent(
             data_dir, args.fill_tencent[0], args.fill_tencent[1], args.sleep, args.dry_run
         )
-    if not args.fix_units and not args.fill_missing and not args.fill_tencent:
+    if args.refresh_core:
+        syms = [s.strip() for s in args.symbols.split(",") if s.strip()]
+        rc = refresh_from_qt(data_dir, args.refresh_core, syms, args.dry_run)
+    if not args.fix_units and not args.fill_missing and not args.fill_tencent and not args.refresh_core:
         print("请指定 --fix-units 或 --fill-missing")
         return 2
     return rc
