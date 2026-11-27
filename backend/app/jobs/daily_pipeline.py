@@ -1400,6 +1400,37 @@ def start_scheduler(repo: KlineRepository, capset: CapabilitySet) -> AsyncIOSche
         replace_existing=True,
     )
 
+    # 晚间: ETF 净申购当日补算。上交所 ETF 份额在 T 日晚间(约 23:00)才披露,
+    # 15:35 的盘后管道只能拿到 T-1, 宽表 etf_net_sub_* 因此常年滞后一天。
+    # 这里 23:10 补拉当日份额并强制 rebuild(不能用 sync_after_pipeline: 它按
+    # metrics>=regime 的日期判断会直接跳过), 不动主管道与日K。
+    def _etf_net_sub_late():
+        from app.services import etf_share, market_metrics_sync
+
+        data_dir = repo.store.data_dir
+        try:
+            shares = etf_share.sync_shares(data_dir, days=10)
+            etf_share.sync_nav_if_stale(data_dir)
+            mm = market_metrics_sync.rebuild(data_dir)
+            logger.info(
+                "late etf_net_sub: shares_as_of=%s metrics_end=%s rows=%s",
+                shares.get("as_of"), (mm or {}).get("end"), (mm or {}).get("rows"),
+            )
+            return {"shares_as_of": shares.get("as_of"), "metrics_end": (mm or {}).get("end")}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("late etf_net_sub failed: %s", exc)
+            return {"error": str(exc)}
+
+    scheduler.add_job(
+        _etf_net_sub_late,
+        trigger=CronTrigger(day_of_week="mon-fri",
+                            hour=23, minute=10,
+                            timezone="Asia/Shanghai"),
+        id="etf_net_sub_late",
+        misfire_grace_time=3600,
+        replace_existing=True,
+    )
+
     # 周期性能力重探: 付费 Key 中途过期/续费无需重启即可被发现。
     # 只热更新 app.state.capabilities(API 端点、盘后管道 _pipeline_then_refresh 均读它);
     # 档位变化记 WARNING, 让「Key 失效」在日志/前端可见, 不再静默按旧档位打 403 端点。
@@ -1441,7 +1472,8 @@ def start_scheduler(repo: KlineRepository, capset: CapabilitySet) -> AsyncIOSche
                     review_sched["hour"], review_sched["minute"])
 
     scheduler.start()
-    logger.info("scheduler started; instruments@%02d:%02d, pipeline@%02d:%02d, depth@%02d:%02d mon-fri",
+    logger.info("scheduler started; instruments@%02d:%02d, pipeline@%02d:%02d, depth@%02d:%02d, "
+                "etf_net_sub@23:10 mon-fri",
                 inst_sched["hour"], inst_sched["minute"], sched["hour"], sched["minute"],
                 depth_sched["hour"], depth_sched["minute"])
     return scheduler

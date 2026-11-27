@@ -46,3 +46,21 @@
 
 - 若想让其他 flow 类指标也支持区间合计，可把 `isNetSub` 换成指标元数据里的字段（如 `aggregate: "sum"`），由后端 `market_metrics.py` 下发，避免前端硬编码 key。
 - 「沪市核心ETF净申购5日」（`etf_net_sub_5d`）是滚动 5 日口径，区间直接求和会重复计算，**不适合**套用该展示。
+
+## 当日补算 job（2026-11-27）
+
+`etf_net_sub_yi` 的数据链是「上交所份额日差 × 净值」，份额源为 `query.sse.com.cn`
+的 ETF 份额披露接口（`COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L`）。
+交易所的 T 日份额要 T 日晚间才出（ETF 之家标注总规模每交易日 23:00 更新；
+实测 15:35 取不到当日、23:37 可取到），而盘后管道默认 15:35 跑
+`etf_share.sync_shares(days=10)`，因此宽表这一列长期滞后一个交易日。
+
+新增独立 job `etf_net_sub_late`（工作日 23:10，Asia/Shanghai）：只做
+`etf_share.sync_shares(days=10)` + `sync_nav_if_stale` + `market_metrics_sync.rebuild`，
+不触碰主管道与日K；`misfire_grace_time=3600`。
+
+必须调 `rebuild` 而不是 `sync_after_pipeline`：后者按「宽表日期 ≥ regime 日期 且
+mtime 不落后」判断会直接跳过，晚间补份额后 regime 没变，重算会被吞掉。
+
+验证（2026-11-27 手动执行）：份额 as_of 11-27（新增 160 行）、净值 as_of 11-27、
+宽表重算至 11-27，`etf_net_sub_yi = 230.58 亿`（5 日 625.22 亿，分位 43.75%）。
