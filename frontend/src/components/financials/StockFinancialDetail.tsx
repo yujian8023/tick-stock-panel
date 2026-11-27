@@ -7,6 +7,7 @@ import {
   useFinancialBalanceSheet,
   useFinancialCashFlow,
   useFinancialShares,
+  useFinancialRedflags,
 } from '@/lib/useFinancials'
 import { fmtPrice, fmtBigNum, fmtDate } from '@/lib/format'
 import { Skeleton } from '@/components/data/Skeleton'
@@ -155,6 +156,8 @@ export function StockFinancialDetail({ symbol, name }: Props) {
   const balance = useFinancialBalanceSheet(symbol)
   const cashFlow = useFinancialCashFlow(symbol)
   const shares = useFinancialShares(symbol)
+  const redflags = useFinancialRedflags(symbol)
+  const [showFlags, setShowFlags] = useState(false)
 
   const queryMap = {
     metrics: metrics,
@@ -175,6 +178,22 @@ export function StockFinancialDetail({ symbol, name }: Props) {
   const latestPeriod = rows[0]?.period_end ?? metrics.data?.data?.[0]?.period_end ?? null
   const latestAnnounce = rows[0]?.announce_date ?? metrics.data?.data?.[0]?.announce_date ?? null
 
+  // 规则预筛结果: 只做风险提示, 不用"造假"字样
+  const rf = redflags.data
+  const rfTone =
+    rf?.level === 'high'
+      ? 'border-red-400/30 bg-red-400/10 text-red-300 hover:bg-red-400/20'
+      : rf?.level === 'medium'
+        ? 'border-amber-400/30 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20'
+        : rf?.level === 'loss'
+          ? 'border-border bg-elevated text-muted hover:bg-elevated/70'
+          : 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300 hover:bg-emerald-400/20'
+  const rfLabel = !rf
+    ? ''
+    : rf.level === 'loss'
+      ? '财务质量 · 亏损标的'
+      : `财务质量 ${rf.score} · ${rf.level === 'high' ? '高风险' : rf.level === 'medium' ? '中风险' : '低风险'}`
+
   return (
     <div className="rounded-card border border-border bg-surface overflow-hidden">
       {/* 头部:标的 + 报告期 */}
@@ -184,6 +203,17 @@ export function StockFinancialDetail({ symbol, name }: Props) {
           <span className="text-xs font-mono text-muted">{symbol}</span>
         </div>
         <div className="flex items-center gap-2 ml-auto">
+          {rf && rf.level !== 'unknown' && (
+            <button
+              onClick={() => setShowFlags(v => !v)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-btn text-[11px] font-medium border transition-all shrink-0 ${rfTone}`}
+              title={`规则预筛 ${rf.as_of ?? ''}，点击查看疑点明细（${rf.flags.length} 条）`}
+            >
+              <AlertTriangle className="h-3 w-3" />
+              {rfLabel}
+              {rf.flags.length > 0 && <span className="opacity-80">· {rf.flags.length} 疑点</span>}
+            </button>
+          )}
           <button
             onClick={handleAiClick}
             disabled={checking}
@@ -204,6 +234,42 @@ export function StockFinancialDetail({ symbol, name }: Props) {
           )}
         </div>
       </div>
+
+      {showFlags && rf && (
+        <div className="px-5 py-3 border-b border-border bg-elevated/30">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs text-secondary">
+              财务质量预筛 · 报告期 <span className="font-mono">{rf.as_of ?? '—'}</span>
+            </span>
+            <span className="text-[11px] text-muted">{rf.flags.length} 条疑点</span>
+          </div>
+          {rf.flags.length === 0 ? (
+            <p className="text-xs text-muted">规则未命中疑点。</p>
+          ) : (
+            <ul className="space-y-2">
+              {rf.flags.map(f => (
+                <li key={f.id} className="text-xs">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`inline-block h-1.5 w-1.5 rounded-full ${
+                        f.level === 'high' ? 'bg-red-400' : f.level === 'medium' ? 'bg-amber-400' : 'bg-blue-400'
+                      }`}
+                    />
+                    <span className="font-medium text-foreground">{f.name}</span>
+                    <span className="text-muted">{f.id} · {f.threshold}</span>
+                  </div>
+                  <p className="text-secondary mt-0.5 pl-3">{f.evidence}</p>
+                  <p className="text-muted pl-3">{f.basis}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+          {rf.data_gaps.length > 0 && (
+            <p className="text-[11px] text-muted mt-2">数据缺口：{rf.data_gaps.join('；')}</p>
+          )}
+          <p className="text-[10px] text-muted mt-2">{rf.disclaimer}</p>
+        </div>
+      )}
 
       {/* 标签页 */}
       <div className="flex items-center gap-1 px-3 pt-2 border-b border-border/60 overflow-x-auto">

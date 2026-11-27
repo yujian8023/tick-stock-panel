@@ -188,6 +188,30 @@ export interface FinancialSharesRecord {
   [key: string]: any
 }
 
+/** 财务质量红旗预筛结果 */
+export type RedflagLevel = 'low' | 'medium' | 'high' | 'loss' | 'unknown'
+
+export interface FinancialRedflag {
+  id: string
+  name: string
+  level: 'high' | 'medium' | 'low'
+  value: number | null
+  threshold: string
+  period: string | null
+  evidence: string
+  basis: string
+}
+
+export interface FinancialRedflags {
+  symbol: string
+  as_of: string | null
+  score: number | null
+  level: RedflagLevel
+  flags: FinancialRedflag[]
+  data_gaps: string[]
+  disclaimer: string
+}
+
 /** AI 财务分析历史报告 */
 export interface AiFinancialReport {
   id: string
@@ -3916,6 +3940,12 @@ export const api = {
   financialShares: (symbol?: string) =>
     request<{ data: FinancialSharesRecord[] }>(
       `/api/financials/shares${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ''}`,
+    ),
+
+  /** 财务质量红旗预筛(纯规则计算, 不调用 LLM) */
+  financialRedflags: (symbol: string) =>
+    request<FinancialRedflags>(
+      `/api/financials/redflags?symbol=${encodeURIComponent(symbol)}`,
     ),
 
   /** 触发财务数据同步(后台异步执行,接口立即返回 started 状态) */

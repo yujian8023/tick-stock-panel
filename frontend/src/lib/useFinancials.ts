@@ -8,6 +8,7 @@ export const FINANCIAL_QK = {
   balanceSheet: (symbol?: string) => ['financials', 'balance-sheet', symbol],
   cashFlow: (symbol?: string) => ['financials', 'cash-flow', symbol],
   shares: (symbol?: string) => ['financials', 'shares', symbol],
+  redflags: (symbol?: string) => ['financials', 'redflags', symbol],
 }
 
 export function useFinancialStatus() {
@@ -65,6 +66,16 @@ export function useFinancialShares(symbol?: string) {
     queryFn: () => api.financialShares(symbol),
     enabled: !!symbol,
     staleTime: 300_000,
+  })
+}
+
+export function useFinancialRedflags(symbol?: string) {
+  return useQuery({
+    queryKey: FINANCIAL_QK.redflags(symbol),
+    queryFn: () => api.financialRedflags(symbol!),
+    enabled: !!symbol,
+    staleTime: 300_000,
+    retry: false,
   })
 }
 

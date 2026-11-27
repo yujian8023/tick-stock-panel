@@ -124,8 +124,10 @@ _SYSTEM_PROMPT = """你是一位拥有 15 年 A 股投研经验的资深财务�
 现在请基于下方数据进行分析。"""
 
 
-def _build_user_prompt(fins: dict[str, list[dict]], symbol: str, focus: str) -> str:
-    """构建用户消息:标的代码 + 数据 JSON + 可选关注点。"""
+def _build_user_prompt(
+    fins: dict[str, list[dict]], symbol: str, focus: str, redflags: dict | None = None
+) -> str:
+    """构建用户消息:标的代码 + 数据 JSON + 规则预筛结果 + 可选关注点。"""
     data_json = json.dumps(fins, ensure_ascii=False, indent=2)
     lines = [
         f"标的标准代码: {symbol}",
@@ -136,6 +138,17 @@ def _build_user_prompt(fins: dict[str, list[dict]], symbol: str, focus: str) -> 
         data_json,
         "```",
     ]
+    if redflags and redflags.get("flags") is not None:
+        lines.extend([
+            "",
+            "以下是规则引擎的财务质量预筛结果(确定性公式算出, 不含模型推断), 作为你分析的证据底座:",
+            "```json",
+            json.dumps(redflags, ensure_ascii=False, indent=2),
+            "```",
+            "要求: 风险提示与分项诊断必须以这些疑点为锚, 逐条解释其含义; "
+            "不得编造预筛结果之外的异常数值, 预筛未命中的维度也要如实评价。"
+            "预筛只标记疑点, 不可直接写成\"造假\"。",
+        ])
     from app.services.ai_provider import build_focus_instruction
     focus_instruction = build_focus_instruction(focus, report_name="财务分析报告")
     if focus_instruction:
@@ -162,19 +175,33 @@ async def analyze_financials_stream(
         yield json.dumps({"type": "error", "message": f"标的 {symbol} 暂无任何财务数据,请先同步财务表"}, ensure_ascii=False)
         return
 
-    # 2. meta
+    # 2. 规则预筛（确定性计算，作为 LLM 的证据底座）
+    try:
+        from app.services.financial_redflags import screen
+
+        redflags = screen(data_dir, symbol)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("financial_redflags failed for %s: %s", symbol, exc)
+        redflags = {}
+
+    # 3. meta
     yield json.dumps({
         "type": "meta",
         "symbol": symbol,
         "summary": _summarize(fins),
         "periods": total_rows,
+        "redflags": {
+            "score": redflags.get("score"),
+            "level": redflags.get("level"),
+            "count": len(redflags.get("flags") or []),
+        } if redflags else None,
     }, ensure_ascii=False)
 
     # 3. 调用 LLM 流式
     try:
         from app.services.ai_provider import stream_ai_text
 
-        user_prompt = _build_user_prompt(fins, symbol, focus)
+        user_prompt = _build_user_prompt(fins, symbol, focus, redflags)
         got_content = False
         async for delta in stream_ai_text(
             [

@@ -128,6 +128,15 @@ def get_cash_flow(request: Request, symbol: str | None = None):
     return {"data": df.to_dicts()}
 
 
+@router.get("/redflags")
+def get_redflags(request: Request, symbol: str):
+    """财务质量红旗预筛：纯规则计算，返回结构化疑点清单（不调用 LLM）。"""
+    _require_financial(request.app.state.capabilities)
+    from app.services.financial_redflags import screen
+
+    return screen(request.app.state.repo.store.data_dir, symbol)
+
+
 @router.get("/shares")
 def get_shares(request: Request, symbol: str | None = None):
     """查询历史股本表。"""
