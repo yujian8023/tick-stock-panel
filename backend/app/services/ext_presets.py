@@ -33,6 +33,19 @@ logger = logging.getLogger(__name__)
 _CONCEPT_DATA_URL = "https://shy313.com/api/plugins/market_flow/exports/ths-concepts"
 _INDUSTRY_DATA_URL = "https://shy313.com/api/plugins/market_flow/exports/ths-industries"
 
+# 东财全市场行业快照 (59xx 只股票一次分页拉全, 申万二级口径 129 类)。
+# 原同花顺导出源 shy313.com 证书已过期且只覆盖约一半标的, 行业分类改用东财。
+_EM_INDUSTRY_URL = (
+    "https://push2.eastmoney.com/api/qt/clist/get"
+    "?po=1&np=1&fltt=2&invt=2&fid=f12"
+    "&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048"
+    "&fields=f12,f14,f100"
+)
+_EM_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+)
+
 
 # ---------------------------------------------------------------------------
 # 预设定义: 字段结构 + 拉取配方
@@ -99,8 +112,51 @@ def _industry_preset() -> ExtConfig:
     )
 
 
+def _industry_em_preset() -> ExtConfig:
+    """行业分类·东财 (ext_hy_em)。
+
+    接口结构: {"data": {"diff": [{f12: 代码, f14: 简称, f100: 所属行业}, ...]}}
+    分页拉取 (pn/pz, 60 页左右), 实测算术覆盖全市场 99.9%。
+    行业为申万二级口径 (129 类), 用于同业均值/分位对比。
+
+    symbol 不靠规则猜: code → instruments 维表反查 (normalize_symbol),
+    查不到才按 6 开头 .SH / 其余 .SZ 兜底。
+    """
+    return ExtConfig(
+        id="ext_hy_em",
+        label="行业分类·东财",
+        mode="snapshot",
+        fields=[
+            ExtField("symbol", "string", "标的代码"),
+            ExtField("code", "string", "代码"),
+            ExtField("股票简称", "string", "股票简称"),
+            ExtField("所属行业", "string", "所属行业"),
+        ],
+        description="东方财富行业分类 (申万二级), 全市场分页拉取; 手动或每日自动刷新",
+        symbol_map={"type": "computed", "from": "code"},
+        code_map={"type": "mapped", "col": "code"},
+        pull=PullConfig(
+            url=_EM_INDUSTRY_URL,
+            method="GET",
+            headers={"User-Agent": _EM_UA, "Referer": "https://quote.eastmoney.com/"},
+            response_path="data.diff",
+            field_map={"f12": "code", "f14": "股票简称", "f100": "所属行业"},
+            schedule_minutes=1440,
+            # 与概念/行业预设一致: 出厂禁用, 由用户在数据源页手动获取
+            enabled=False,
+            page_param="pn",
+            page_size_param="pz",
+            page_size=100,
+            page_start=1,
+            # 60 页可拉完, 留余量防全市场扩容
+            max_pages=80,
+            timeout_seconds=30,
+        ),
+    )
+
+
 def _presets() -> list[ExtConfig]:
-    return [_concept_preset(), _industry_preset()]
+    return [_concept_preset(), _industry_preset(), _industry_em_preset()]
 
 
 # ---------------------------------------------------------------------------
@@ -269,12 +325,28 @@ async def fetch_preset(config_id: str, data_dir: Path) -> int:
     if config is None:
         raise ValueError(f"未知的内置预设: {config_id}")
 
-    flatten = _flatten_concept_rows if config_id == "ext_gn_ths" else _flatten_industry_rows
-
     # 确保 config.json 存在 (用户可能从未启动过 ensure_builtin_presets)
     store = ExtConfigStore(data_dir)
     if store.get(config_id) is None:
         store.upsert(config)
+
+    if config_id == "ext_hy_em":
+        # 东财是分页接口: 走通用分页拉取链 (response_path + 页码循环 + 字段映射),
+        # 落盘时 apply_config_mapping 用 instruments 维表把 code 补全为 代码.交易所。
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        from app.services.ext_pull import fetch_rows_for_date
+
+        day = datetime.now(ZoneInfo("Asia/Shanghai")).date()
+        rows = await fetch_rows_for_date(config, day)
+        if not rows:
+            raise ValueError(f"东财行业接口返回 0 行: {config.pull.url}")
+        n = rows_to_parquet(rows, config, data_dir, snapshot_date=day)
+        logger.info("内置扩展表 %s 手动拉取成功: %d 行", config_id, n)
+        return n
+
+    flatten = _flatten_concept_rows if config_id == "ext_gn_ths" else _flatten_industry_rows
 
     n = await _seed_one(config, flatten, data_dir)
     logger.info("内置扩展表 %s 手动拉取成功: %d 行", config_id, n)

@@ -79,6 +79,97 @@ def _pct(x: float | None) -> str:
     return "—" if x is None else f"{x * 100:.1f}%"
 
 
+# ---------------------------------------------------------------------------
+# 同业对比底座: 行业分类来自扩展表 ext_hy_em (东财, 申万二级 129 类)
+# ---------------------------------------------------------------------------
+
+INDUSTRY_MIN_SAMPLES = 15  # 行业内样本少于该数时不做分位对比 (否则单只异常直接拉偏"均值")
+
+
+def _hy_path(data_dir: Path) -> Path:
+    return data_dir / "ext_data" / "ext_hy_em" / "part.parquet"
+
+
+def _hy_stamp(data_dir: Path) -> float:
+    p = _hy_path(data_dir)
+    return p.stat().st_mtime if p.exists() else 0.0
+
+
+def _tbl_stamp(data_dir: Path, table: str) -> float:
+    p = data_dir / "financials" / table / "part.parquet"
+    return p.stat().st_mtime if p.exists() else 0.0
+
+
+from functools import lru_cache
+
+
+@lru_cache(maxsize=4)
+def _industry_map(data_dir_s: str, stamp: float) -> dict[str, str]:
+    """symbol → 行业名。表缺失/为空返回 {}（调用方据此写 data_gaps）。"""
+    path = Path(data_dir_s) / "ext_data" / "ext_hy_em" / "part.parquet"
+    if stamp <= 0 or not path.exists():
+        return {}
+    try:
+        df = pl.read_parquet(path, columns=["symbol", "所属行业"])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("读取行业分类失败 %s: %s", path, exc)
+        return {}
+    df = df.filter(
+        pl.col("所属行业").is_not_null()
+        & (pl.col("所属行业").str.strip_chars() != "")
+        & (pl.col("所属行业") != "-")
+    )
+    return dict(zip(df["symbol"].to_list(), df["所属行业"].to_list()))
+
+
+@lru_cache(maxsize=8)
+def _industry_quantiles(
+    data_dir_s: str, as_of: str, inc_stamp: float, bs_stamp: float, hy_stamp: float
+) -> dict[str, dict]:
+    """按行业聚合应收占比与毛利率的中位数/75 分位。缓存键含各表 mtime, 数据更新即失效。"""
+    data_dir = Path(data_dir_s)
+    imap = _industry_map(data_dir_s, hy_stamp)
+    if not imap:
+        return {}
+
+    inc = get_financial_df(data_dir, "income")
+    bs = get_financial_df(data_dir, "balance_sheet")
+    if inc.is_empty() or bs.is_empty():
+        return {}
+
+    inc = inc.filter(pl.col("period_end") == as_of).select(
+        "symbol", "revenue", "operating_cost"
+    )
+    bs = bs.filter(pl.col("period_end") == as_of).select("symbol", "accounts_receivable")
+    if inc.is_empty() or bs.is_empty():
+        return {}
+
+    months = _months_of(date.fromisoformat(as_of)) or 12
+    m = inc.join(bs, on="symbol", how="inner").with_columns(
+        (pl.col("revenue") * 12 / months).alias("annual_rev"),
+        pl.when((pl.col("revenue") > 0) & pl.col("operating_cost").is_not_null())
+        .then((pl.col("revenue") - pl.col("operating_cost")) / pl.col("revenue"))
+        .otherwise(None)
+        .alias("gm"),
+        pl.when((pl.col("revenue") > 0) & pl.col("accounts_receivable").is_not_null())
+        .then(pl.col("accounts_receivable") / (pl.col("revenue") * 12 / months))
+        .otherwise(None)
+        .alias("ar_ratio"),
+    )
+
+    hy = pl.DataFrame({"symbol": list(imap.keys()), "industry": list(imap.values())})
+    m = m.join(hy, on="symbol", how="inner")
+
+    agg = m.group_by("industry").agg(
+        pl.len().alias("n"),
+        pl.col("ar_ratio").median().alias("ar_med"),
+        pl.col("ar_ratio").quantile(0.75, interpolation="linear").alias("ar_p75"),
+        pl.col("gm").median().alias("gm_med"),
+        pl.col("gm").quantile(0.90, interpolation="linear").alias("gm_p90"),
+    )
+    return {r["industry"]: r for r in agg.to_dicts()}
+
+
 def screen(data_dir: Path | str, symbol: str) -> dict:
     """对单只标的跑红旗规则，返回结构化疑点清单。"""
     data_dir = Path(data_dir)
@@ -98,6 +189,17 @@ def screen(data_dir: Path | str, symbol: str) -> dict:
     inc1 = _same_period_last_year(inc, p0)
     bs1 = _same_period_last_year(bs, p0)
     cf1 = _same_period_last_year(cf, p0)
+
+    # 同业底座: 行业分类 (ext_hy_em) + 行业分位。表缺失时为空, 相关规则自动跳过。
+    imap = _industry_map(str(data_dir), _hy_stamp(data_dir))
+    industry = imap.get(symbol)
+    quantiles = _industry_quantiles(
+        str(data_dir), p0.isoformat(),
+        _tbl_stamp(data_dir, "income"), _tbl_stamp(data_dir, "balance_sheet"),
+        _hy_stamp(data_dir),
+    )
+    ind_stats = quantiles.get(industry) if industry else None
+    ind_ok = bool(ind_stats) and ind_stats["n"] >= INDUSTRY_MIN_SAMPLES
 
     flags: list[dict] = []
     gaps: list[str] = []
@@ -207,6 +309,43 @@ def screen(data_dir: Path | str, symbol: str) -> dict:
             "同比变动 > 10pct（营收同比波动 < 30%）", p0.isoformat(),
             f"毛利率 {_pct(gm)} vs 去年 {_pct(gm1)}",
             "成本结构或收入确认口径变化，需核对业务解释")
+
+    # R7 应收占比显著高于同业（收入质量弱于同行）
+    annual_rev = rev * 12 / _months_of(p0) if (rev and rev > 0) else None
+    ar_ratio = (ar / annual_rev) if (ar is not None and annual_rev and annual_rev > 0) else None
+    if ind_ok and ar_ratio is not None and ind_stats.get("ar_med"):
+        med, p75 = ind_stats["ar_med"], ind_stats.get("ar_p75")
+        if ar_ratio > 0.30 and ar_ratio > (p75 or 0) and ar_ratio > med * 1.5:
+            add("R7", "应收占比显著高于同业", "medium",
+                round(ar_ratio - med, 3),
+                "应收/年化营收 > 行业中位 1.5 倍, 且 > 行业 75 分位与 30% 绝对线",
+                p0.isoformat(),
+                f"应收/年化营收 {_pct(ar_ratio)} vs {industry} 中位 {_pct(med)}"
+                f"（P75 {_pct(p75)}，行业样本 {ind_stats['n']} 只）",
+                "回款条件弱于同业, 收入质量与坏账风险高于同行")
+
+    # R8 毛利率显著高于同业且应收同样偏高（高毛利不转化为现金, 是最常见的收入虚增形态）
+    if ind_ok and gm is not None and ar_ratio is not None:
+        gmed, gp90 = ind_stats.get("gm_med"), ind_stats.get("gm_p90")
+        amed = ind_stats.get("ar_med")
+        if (
+            gmed is not None and gp90 is not None and amed
+            and gm - gmed > 0.30
+            and gm > gp90
+            and ar_ratio > amed * 1.2
+        ):
+            add("R8", "毛利率显著高于同业且应收偏高", "medium",
+                round(gm - gmed, 3),
+                "毛利率 > 行业中位 +30pct 且 > P90, 同时应收占比 > 行业中位 1.2 倍",
+                p0.isoformat(),
+                f"毛利率 {_pct(gm)} vs {industry} 中位 {_pct(gmed)}（P90 {_pct(gp90)}）；"
+                f"应收/营收 {_pct(ar_ratio)} vs 中位 {_pct(amed)}",
+                "高毛利没有换来现金, 收入确认可能提前或虚增, 需核对验收与结算条款")
+
+    if not imap:
+        gaps.append("缺少行业分类表 ext_hy_em, 同业对比规则(R7/R8)未启用")
+    elif industry is None:
+        gaps.append("该标的未匹配到行业分类, 同业对比规则跳过")
 
     if not cf:
         gaps.append("缺少现金流量表")
