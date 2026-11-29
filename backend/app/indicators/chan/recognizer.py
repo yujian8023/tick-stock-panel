@@ -16,6 +16,8 @@
 from __future__ import annotations
 
 import logging
+import zlib
+from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -64,6 +66,26 @@ CHAN_SIGNAL_COLS: tuple[str, ...] = (
 
 CHAN_ALL_COLS: tuple[str, ...] = CHAN_STATE_COLS + CHAN_SIGNAL_COLS
 
+# ── 确认库（只增不改，笔/中枢一旦让位即冻结）──────────────────
+# 设计见 docs/chan-confirmed-structure-plan.md
+CONFIRMED_DIRNAME = "chan_confirmed"
+CONFIRMED_CONFLICT_DIRNAME = "chan_confirmed_conflicts"
+CONFIRMED_SHARDS = 8  # 按 symbol CRC32 分片，避免每日重写单一大表
+
+CONFIRMED_SCHEMA: dict[str, pl.DataType] = {
+    "symbol": pl.Utf8,
+    "kind": pl.Utf8,        # bi / zs
+    "a_dt": pl.Date,        # 笔起点日 / 中枢起始日
+    "b_dt": pl.Date,        # 笔终点日 / 中枢结束日
+    "a_price": pl.Float64,
+    "b_price": pl.Float64,
+    "direction": pl.Utf8,
+    "zg": pl.Float64,
+    "zd": pl.Float64,
+    "confirm_dt": pl.Date,  # 该笔让位（首次进入非末位）的确认日
+    "src_bi_len": pl.Int32,
+}
+
 
 def available() -> bool:
     """czsc 是否已安装可用。"""
@@ -109,16 +131,62 @@ def _read_daily_window(data_dir: Path | str, end_date: date, days: int = WARMUP_
     ]).select(["symbol", "dt", "open", "close", "high", "low", "vol", "amount"]).sort(["symbol", "dt"])
 
 
-def _snapshot_for_symbol(std: pl.DataFrame) -> pl.DataFrame | None:
-    """单标的 CZSC 识别 → 当日状态快照行（1 行）。"""
+def _confirmed_rows(c, symbol: str, confirm_dt: date) -> list[dict]:
+    """从当日 CZSC 结构抽取「已让位」的笔与中枢（非末位），作为确认库待写入行。
+
+    末位是进行中状态（会延伸/重划），不能冻结；非末位已让位，按方案在让位当日写死。
+    首日建库会把窗口内全部非末位结构一次性 bootstrap 进来，之后只增量追加。
+    """
+    rows: list[dict] = []
+
+    def _d(v):
+        return v.date() if hasattr(v, "date") else v
+
+    for b in c.bi_list[:-1]:
+        rows.append({
+            "symbol": symbol,
+            "kind": "bi",
+            "a_dt": _d(b.fx_a.dt),
+            "b_dt": _d(b.fx_b.dt),
+            "a_price": float(b.fx_a.fx),
+            "b_price": float(b.fx_b.fx),
+            "direction": b.direction.value if hasattr(b.direction, "value") else str(b.direction),
+            "zg": None,
+            "zd": None,
+            "confirm_dt": confirm_dt,
+            "src_bi_len": int(len(b.bars)) if b.bars else None,
+        })
+    for z in c.zs_list[:-1]:
+        rows.append({
+            "symbol": symbol,
+            "kind": "zs",
+            "a_dt": _d(z.sdt),
+            "b_dt": _d(z.edt),
+            "a_price": None,
+            "b_price": None,
+            "direction": None,
+            "zg": float(z.zg),
+            "zd": float(z.zd),
+            "confirm_dt": confirm_dt,
+            "src_bi_len": None,
+        })
+    return rows
+
+
+def _snapshot_for_symbol(
+    std: pl.DataFrame,
+    confirm_dt: date | None = None,
+) -> tuple[pl.DataFrame | None, list[dict]]:
+    """单标的 CZSC 识别 → (当日状态快照行, 确认库待写入行)。"""
     import czsc
 
     if std.height < 30:  # 数据不足无法形成有效结构
-        return None
+        return None, []
 
     c = CZSC(format_standard_kline(std.to_pandas(), freq=czsc.Freq.D))
+    symbol = std["symbol"][0]
 
-    row: dict = {"symbol": std["symbol"][0], "date": std["dt"][-1].date()}
+    row: dict = {"symbol": symbol, "date": std["dt"][-1].date()}
     for col in CHAN_ALL_COLS:
         row[col] = None
 
@@ -174,37 +242,157 @@ def _snapshot_for_symbol(std: pl.DataFrame) -> pl.DataFrame | None:
     else:
         row["signal_chan_bottom_bi"] = False
 
-    return pl.DataFrame([row])
+    return pl.DataFrame([row]), _confirmed_rows(c, symbol, confirm_dt) if confirm_dt is not None else []
 
 
 def recognize_all(
     data_dir: Path | str,
     end_date: date,
     symbols: list[str] | None = None,
-) -> pl.DataFrame:
-    """全市场（或指定标的）批量识别，返回当日快照 DataFrame（未落盘）。"""
+    collect_confirmed: bool = False,
+):
+    """全市场（或指定标的）批量识别，返回当日快照 DataFrame（未落盘）。
+
+    collect_confirmed=True 时返回 (快照, 确认库待写入行)，避免为确认库重复做一遍 CZSC。
+    """
     if not _CZSC_AVAILABLE:
         logger.warning("czsc 未安装，缠论识别降级为空输出")
-        return pl.DataFrame()
+        return (pl.DataFrame(), pl.DataFrame(schema=CONFIRMED_SCHEMA)) if collect_confirmed else pl.DataFrame()
 
     data_dir = Path(data_dir)
     std = _read_daily_window(data_dir, end_date)
     if std.is_empty():
-        return pl.DataFrame()
+        return (pl.DataFrame(), pl.DataFrame(schema=CONFIRMED_SCHEMA)) if collect_confirmed else pl.DataFrame()
     if symbols:
         std = std.filter(pl.col("symbol").is_in(symbols))
 
     rows = []
+    conf_rows: list[dict] = []
     for sym, grp in std.group_by("symbol"):
         try:
-            snap = _snapshot_for_symbol(grp.sort("dt"))
+            snap, conf = _snapshot_for_symbol(grp.sort("dt"), confirm_dt=end_date if collect_confirmed else None)
             if snap is not None:
                 rows.append(snap)
+            if conf:
+                conf_rows.extend(conf)
         except Exception as e:  # noqa: BLE001
             logger.warning("chan recognize %s failed: %s", sym[0], e)
-    if not rows:
-        return pl.DataFrame()
-    return pl.concat(rows)
+    snap_df = pl.concat(rows) if rows else pl.DataFrame()
+    if not collect_confirmed:
+        return snap_df
+    conf_df = pl.DataFrame(conf_rows, schema=CONFIRMED_SCHEMA) if conf_rows else pl.DataFrame(schema=CONFIRMED_SCHEMA)
+    return snap_df, conf_df
+
+
+def _shard_of(symbol: str) -> int:
+    """稳定分片（不能用 Python 内置 hash，进程间会变）。"""
+    return zlib.crc32(symbol.encode("utf-8")) % CONFIRMED_SHARDS
+
+
+def _confirm_values(kind: str, r: dict) -> tuple:
+    """冲突判定用：不同类型取不同的关键值。"""
+    if kind == "bi":
+        return (r.get("b_dt"), round(float(r["b_price"]), 4)) if r.get("b_price") is not None else (r.get("b_dt"),)
+    return (r.get("b_dt"), round(float(r["zg"]), 4) if r.get("zg") is not None else None, round(float(r["zd"]), 4) if r.get("zd") is not None else None)
+
+
+def append_confirmed(data_dir: Path | str, confirmed: pl.DataFrame) -> dict:
+    """把当日「已让位」的笔/中枢写入确认库（只增不改）。
+
+    - key = symbol + kind + a_dt
+    - 已存在且值一致 → 计 dup，不写
+    - 已存在但值不同 → 计 conflict，旧记录保留，冲突另存审计表
+    返回 {"new", "dup", "conflict"}。
+    """
+    stats = {"new": 0, "dup": 0, "conflict": 0}
+    if confirmed.is_empty():
+        return stats
+    base = Path(data_dir) / CONFIRMED_DIRNAME
+    base.mkdir(parents=True, exist_ok=True)
+
+    groups: dict[int, list[dict]] = defaultdict(list)
+    for r in confirmed.to_dicts():
+        groups[_shard_of(r["symbol"])].append(r)
+
+    conflict_records: list[dict] = []
+    for shard, items in groups.items():
+        p = base / f"shard={shard}" / "part.parquet"
+        existing = pl.read_parquet(p) if p.exists() else pl.DataFrame(schema=CONFIRMED_SCHEMA)
+        ex_map = {(r["symbol"], r["kind"], r["a_dt"]): r for r in existing.to_dicts()}
+        # 同标的分桶的时间区间索引，用于识别「重绘产生的新起点」
+        intervals: dict[tuple[str, str], list[tuple]] = defaultdict(list)
+        for r in existing.to_dicts():
+            if r.get("b_dt") is not None:
+                intervals[(r["symbol"], r["kind"])].append((r["a_dt"], r["b_dt"]))
+        new_rows: list[dict] = []
+        for r in items:
+            k = (r["symbol"], r["kind"], r["a_dt"])
+            old = ex_map.get(k)
+            if old is None:
+                # 起点不同但时间区间与已冻结结构重叠 → czsc 重绘，拒绝写入，保留旧结构
+                spans = intervals.get((r["symbol"], r["kind"]), [])
+                if r.get("b_dt") is not None and any(
+                    r["a_dt"] < b2 and r["b_dt"] > a2 for a2, b2 in spans
+                ):
+                    stats["conflict"] += 1
+                    conflict_records.append({
+                        "symbol": r["symbol"], "kind": r["kind"], "a_dt": r["a_dt"],
+                        "old_b_dt": None, "new_b_dt": r["b_dt"],
+                        "old_price": None,
+                        "new_price": r.get("b_price") if r["kind"] == "bi" else r.get("zg"),
+                        "detected_dt": r["confirm_dt"], "reason": "overlap",
+                    })
+                    continue
+                new_rows.append(r)
+                ex_map[k] = r
+                if r.get("b_dt") is not None:
+                    spans.append((r["a_dt"], r["b_dt"]))
+                stats["new"] += 1
+                continue
+            if _confirm_values(r["kind"], old) == _confirm_values(r["kind"], r):
+                stats["dup"] += 1
+            else:
+                stats["conflict"] += 1
+                conflict_records.append({
+                    "symbol": r["symbol"],
+                    "kind": r["kind"],
+                    "a_dt": r["a_dt"],
+                    "old_b_dt": old.get("b_dt"),
+                    "new_b_dt": r.get("b_dt"),
+                    "old_price": old.get("b_price") if r["kind"] == "bi" else old.get("zg"),
+                    "new_price": r.get("b_price") if r["kind"] == "bi" else r.get("zg"),
+                    "detected_dt": r["confirm_dt"],
+                    "reason": "value",
+                })
+        if new_rows:
+            merged = pl.concat([existing, pl.DataFrame(new_rows, schema=CONFIRMED_SCHEMA)])
+            merged = merged.sort(["symbol", "kind", "a_dt"])
+            p.parent.mkdir(parents=True, exist_ok=True)
+            merged.write_parquet(p)
+
+    if conflict_records:
+        cdf = pl.DataFrame(conflict_records)
+        cdir = Path(data_dir) / CONFIRMED_CONFLICT_DIRNAME
+        cdir.mkdir(parents=True, exist_ok=True)
+        cp = cdir / "part.parquet"
+        if cp.exists():
+            cdf = pl.concat([pl.read_parquet(cp), cdf], how="diagonal_relaxed")
+        cdf.write_parquet(cp)
+        logger.warning("chan 确认库冲突 %d 条（旧值保留，见 %s）", len(conflict_records), cp)
+
+    return stats
+
+
+def load_confirmed(data_dir: Path | str, symbols: list[str] | None = None) -> pl.DataFrame:
+    """读确认库（可指定标的），按 symbol/kind/a_dt 排序。"""
+    base = Path(data_dir) / CONFIRMED_DIRNAME
+    files = sorted(base.glob("shard=*/part.parquet")) if base.exists() else []
+    if not files:
+        return pl.DataFrame(schema=CONFIRMED_SCHEMA)
+    df = pl.concat([pl.read_parquet(f) for f in files])
+    if symbols:
+        df = df.filter(pl.col("symbol").is_in(symbols))
+    return df.sort(["symbol", "kind", "a_dt"])
 
 
 def publish_chan(
@@ -212,9 +400,9 @@ def publish_chan(
     end_date: date,
     symbols: list[str] | None = None,
 ) -> Path | None:
-    """识别并落盘 kline_daily_chan/date=.../part.parquet。返回分区路径或 None。"""
+    """识别 → 落盘当日快照 → 追加确认库。返回快照分区路径或 None。"""
     data_dir = Path(data_dir)
-    snap = recognize_all(data_dir, end_date, symbols)
+    snap, confirmed = recognize_all(data_dir, end_date, symbols, collect_confirmed=True)
     if snap.is_empty():
         return None
     out_dir = data_dir / CHAN_DIRNAME / f"date={end_date.isoformat()}"
@@ -222,6 +410,11 @@ def publish_chan(
     out = out_dir / "part.parquet"
     snap.write_parquet(out)
     logger.info("chan 快照落盘: %s, %d 标的", out, snap.height)
+    try:
+        st = append_confirmed(data_dir, confirmed)
+        logger.info("chan 确认库: 新增 %d / 重复 %d / 冲突 %d", st["new"], st["dup"], st["conflict"])
+    except Exception as e:  # noqa: BLE001
+        logger.warning("chan 确认库写入失败(不影响快照): %s", e)
     return out
 
 
@@ -304,7 +497,7 @@ def series_for_symbol(
         for z in c.zs_list
     ]
 
-    snap = _snapshot_for_symbol(std)
+    snap, _ = _snapshot_for_symbol(std)
     return {
         "symbol": symbol,
         "end_date": end_date.isoformat(),

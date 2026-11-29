@@ -185,3 +185,60 @@
 - 短窗口实验：4 只 × 40 日逐日重算，脚本内联执行，结果见第一节表 1。
 - 长历史实验：`scripts/chan_confirm_stability_test.py --symbol 000001.SH --start 2016-01-01 --step 3`，输出 `/app/data/chan_confirm_bt.json`（883 个采样点、逐点明细含 `conf_bi_stable` / `conf_zs_stable` / 前向收益）。
 - 顶底真值：沿用 `scripts/market_gate_topbottom_test.py` 的 5% zigzag 实现。
+
+## 十、P1 实施记录（2026-11-29）
+
+### 已落地
+
+| 位置 | 内容 |
+|---|---|
+| `recognizer.py` | 新增 `CONFIRMED_DIRNAME` / `CONFIRMED_SCHEMA` / `_confirmed_rows()` / `append_confirmed()` / `load_confirmed()`；`_snapshot_for_symbol` 与 `recognize_all` 增加 `collect_confirmed`，确认行与快照共用同一次 CZSC 计算，不重复算 |
+| `publish_chan` | 落盘快照后自动追加确认库，失败只告警、不阻断快照 |
+| `chan/__init__.py` | 导出确认库相关符号 |
+| `scripts/chan_confirmed_selftest.py` | 7 项自检 |
+| 存储 | `data/chan_confirmed/shard=0..7/part.parquet`，按 symbol CRC32 分片；审计表 `data/chan_confirmed_conflicts/part.parquet` |
+
+**去重与冲突**
+
+- key = `symbol + kind + a_dt`；
+- 同 key 且值一致 → `dup`，不写；
+- 同 key 但终点/价格不同 → `conflict(reason=value)`，旧值保留，写审计；
+- 起点不同但时间区间与已冻结的笔/中枢重叠 → `conflict(reason=overlap)`，拒绝写入。这一条是为 czsc 回溯重排准备的：重排会造出「新起点 + 与旧笔重叠」的笔段，若不拦截，库里会不断堆积互相覆盖的笔。
+
+### 首日 bootstrap 结果（2026-11-27）
+
+| 指标 | 数值 |
+|---|---|
+| 确认库行数 | 40,880 |
+| 笔 / 中枢 | 37,804 / 3,076 |
+| 覆盖标的 | 5,549 / 5,895 |
+| 二次追加（同数据重跑） | 新增 0 / 重复 40,880 / 冲突 0 |
+| 冲突表 | 清空（自检产生的 5 条测试记录已删） |
+
+`600519.SH` 落库 7 条笔，日期首尾相接（07-21→07-27→08-03→08-24→09-04→09-28→10-19→10-22），无重叠、无断档。
+
+### 自检结果（全部 PASS）
+
+| 项 | 内容 | 结果 |
+|---|---|---|
+| 1 | 分片哈希跨调用稳定 | PASS |
+| 2 | bootstrap 落盘成功（40,880 行） | PASS |
+| 3 | 同数据二次追加 new=0 / conflict=0 | PASS |
+| 4 | 5 只样本「当日非末位笔数 = 库中笔数」 | PASS |
+| 5 | 伪造同 key 不同值 → conflict=1 且旧值保留 | PASS |
+| 6 | 伪造重叠笔 → conflict=1 且不写入 | PASS |
+| 7 | 冲突率统计 | 0.012%（仅测试数据） |
+
+### 已知限制
+
+1. **bootstrap 不是逐日追溯**：首日一次性把 150 日窗口内全部非末位笔回填，`confirm_dt` 统一为 2026-11-27。这些笔是「用 11-27 的视角」算出的，语义上等于「今天确认的历史结构」，之后不再变化。从 11-28 起才是真实的让位确认。
+2. **窗口口径**：`days=150` 既当自然日 cutoff 又当分区上限，实际约 105 根 K 线，中枢形成数量偏少（茅台在窗口内只形成 1 个中枢、取不到非末位中枢）。P2 一并改为交易日口径（150 个交易日）。
+3. 确认库目前只存笔和中枢，分型未入库（实测 120/120 稳定，不必要）。
+4. 服务进程需重启才加载新模块，否则盘后任务仍跑旧代码、不会写确认库。
+
+### 后续
+
+- P2：`series_for_symbol` 拆 confirmed / pending，锚点截断，API 兼容字段，窗口改交易日口径。
+- P3：前端虚线与图例。
+- P4：信号收紧 + 上证 zigzag 复测 + 个股回归。
+- P5：验收记录与 commit。
