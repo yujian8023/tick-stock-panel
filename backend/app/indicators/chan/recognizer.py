@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import zlib
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -92,43 +93,70 @@ def available() -> bool:
     return _CZSC_AVAILABLE
 
 
-def _read_daily_window(data_dir: Path | str, end_date: date, days: int = WARMUP_DAYS) -> pl.DataFrame:
-    """读 [end-days, end] 全市场日K，映射为 czsc 标准列（兼容缺列/类型不一分区）。"""
+def _read_daily_window(
+    data_dir: Path | str,
+    end_date: date,
+    days: int = WARMUP_DAYS,
+    symbols: list[str] | None = None,
+) -> pl.DataFrame:
+    """读截至 end_date、每个标的最近 days 根交易日 K 线，映射为 czsc 标准列。
+
+    days 是交易日口径（P2 修正）：分区按自然日粗筛（1.8 倍 + 15 天，覆盖周末与长假），
+    再按 symbol 取最近 days 根，避免此前「150 自然日 ≈ 105 根」导致中枢数量偏少。
+    symbols 非空时在读取阶段下推过滤，单标的序列接口不必扫全市场。
+    """
     data_dir = Path(data_dir)
     daily_dir = data_dir / "kline_daily"
     if not daily_dir.exists():
         return pl.DataFrame()
 
     parts = sorted(p for p in daily_dir.glob("date=*/part.parquet"))
-    cutoff = (end_date - timedelta(days=days)).isoformat()
+    cal_days = int(days * 1.8) + 15
+    cutoff = (end_date - timedelta(days=cal_days)).isoformat()
     end = end_date.isoformat()
     parts = [p for p in parts if cutoff <= p.parent.name.split("=")[1] <= end]
-    parts = parts[-days * 3:]  # 上限保护（最多 days*3 个自然日）
+    parts = parts[-(cal_days + 10):]  # 上限保护
 
     frames = []
-    for p in parts:
+
+    def _load_part(p: Path) -> pl.DataFrame:
         df = pl.read_parquet(p)
-        if df.height == 0 or "symbol" not in df.columns:
-            continue
-        for c in ("quote_ts", "date"):
-            if c not in df.columns:
-                dtype = pl.Int64 if c == "quote_ts" else pl.Date
-                df = df.with_columns(pl.lit(None, dtype=dtype).alias(c))
-        frames.append(
-            df.select(["symbol", "close", "open", "high", "low", "volume", "amount", "quote_ts", "date"])
-            .with_columns([pl.col("volume").cast(pl.Float64), pl.col("amount").cast(pl.Float64)])
-        )
+        if symbols and "symbol" in df.columns:
+            df = df.filter(pl.col("symbol").is_in(symbols))
+        return df
+
+    # 分区按日是一片，单标的窗口也要打开 ~270 个文件；并行读取把 500ms 级降到 130ms 级
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(parts)))) as ex:
+        for df in ex.map(_load_part, parts):
+            if df.height == 0 or "symbol" not in df.columns:
+                continue
+            for c in ("quote_ts", "date"):
+                if c not in df.columns:
+                    dtype = pl.Int64 if c == "quote_ts" else pl.Date
+                    df = df.with_columns(pl.lit(None, dtype=dtype).alias(c))
+            frames.append(
+                df.select(["symbol", "close", "open", "high", "low", "volume", "amount", "quote_ts", "date"])
+                .with_columns([pl.col("volume").cast(pl.Float64), pl.col("amount").cast(pl.Float64)])
+            )
     if not frames:
         return pl.DataFrame()
 
     raw = pl.concat(frames)
-    return raw.with_columns([
+    std = raw.with_columns([
         pl.when(pl.col("quote_ts").is_not_null())
         .then(pl.col("quote_ts").cast(pl.Datetime("ms")))
         .otherwise(pl.col("date").cast(pl.Datetime("us")))
         .alias("dt"),
         pl.col("volume").alias("vol"),
     ]).select(["symbol", "dt", "open", "close", "high", "low", "vol", "amount"]).sort(["symbol", "dt"])
+
+    # 每个标的只保留最近 days 根（交易日口径）
+    return (
+        std.with_columns(pl.col("dt").rank("ordinal", descending=True).over("symbol").alias("_rk"))
+        .filter(pl.col("_rk") <= days)
+        .drop("_rk")
+        .sort(["symbol", "dt"])
+    )
 
 
 def _confirmed_rows(c, symbol: str, confirm_dt: date) -> list[dict]:
@@ -384,9 +412,19 @@ def append_confirmed(data_dir: Path | str, confirmed: pl.DataFrame) -> dict:
 
 
 def load_confirmed(data_dir: Path | str, symbols: list[str] | None = None) -> pl.DataFrame:
-    """读确认库（可指定标的），按 symbol/kind/a_dt 排序。"""
+    """读确认库（可指定标的），按 symbol/kind/a_dt 排序。
+
+    指定标的时只读对应分片，单标的 API 调用不会扫全表。
+    """
     base = Path(data_dir) / CONFIRMED_DIRNAME
-    files = sorted(base.glob("shard=*/part.parquet")) if base.exists() else []
+    if not base.exists():
+        return pl.DataFrame(schema=CONFIRMED_SCHEMA)
+    if symbols:
+        shards = sorted({_shard_of(s) for s in symbols})
+        files = [base / f"shard={x}" / "part.parquet" for x in shards]
+        files = [f for f in files if f.exists()]
+    else:
+        files = sorted(base.glob("shard=*/part.parquet"))
     if not files:
         return pl.DataFrame(schema=CONFIRMED_SCHEMA)
     df = pl.concat([pl.read_parquet(f) for f in files])
@@ -456,10 +494,13 @@ def series_for_symbol(
     end_date: date,
     days: int = WARMUP_DAYS,
 ) -> dict | None:
-    """单标的逐日缠论结构序列（阶段 3 前端 K 线叠加用）。
+    """单标的缠论结构序列（前端 K 线叠加用）。
 
-    返回窗口内全部 分型(fx)/笔(bi)/中枢(zs) 的扁平结构 + 最新日状态快照；
-    数据不足(<30 根)或 czsc 未装时返回 None。
+    返回窗口内 分型(fx) + 两段结构：
+    - confirmed：确认库里的笔/中枢（已让位、只增不改），画实线
+    - pending：最新重算里锚点(确认库最后一笔终点)之后的部分，画虚线
+    兼容字段 bi/zs 为两段并集，旧调用方不受影响。
+    无确认记录的标的回退为「全量视为已确认、pending 为空」。
     """
     if not _CZSC_AVAILABLE:
         logger.warning("czsc 未安装，缠论序列降级为空")
@@ -467,7 +508,7 @@ def series_for_symbol(
 
     import czsc
 
-    std = _read_daily_window(data_dir, end_date, days).filter(pl.col("symbol") == symbol).sort("dt")
+    std = _read_daily_window(data_dir, end_date, days, symbols=[symbol]).filter(pl.col("symbol") == symbol).sort("dt")
     if std.height < 30:
         return None
 
@@ -484,7 +525,7 @@ def series_for_symbol(
         {"dt": _d(f.dt), "type": f.mark.value if hasattr(f.mark, "value") else str(f.mark), "price": float(f.fx)}
         for f in c.fx_list
     ]
-    bi = [
+    bi_all = [
         {
             "a_dt": _d(b.fx_a.dt), "a_price": float(b.fx_a.fx),
             "b_dt": _d(b.fx_b.dt), "b_price": float(b.fx_b.fx),
@@ -492,18 +533,61 @@ def series_for_symbol(
         }
         for b in c.bi_list
     ]
-    zs = [
+    zs_all = [
         {"start": _d(z.sdt), "end": _d(z.edt), "zg": float(z.zg), "zd": float(z.zd)}
         for z in c.zs_list
     ]
+    dates = [str(x)[:10] for x in std["dt"]]
+    first_dt = date.fromisoformat(dates[0])
+
+    # ── 确认段（只增不改）──────────────────────────────────
+    conf = load_confirmed(data_dir, [symbol])
+    c_bi: list[dict] = []
+    c_zs: list[dict] = []
+    if not conf.is_empty():
+        for r in conf.filter(pl.col("kind") == "bi").to_dicts():
+            if r["a_dt"] is not None and r["a_dt"] >= first_dt:
+                c_bi.append({
+                    "a_dt": r["a_dt"].isoformat(), "a_price": r["a_price"],
+                    "b_dt": r["b_dt"].isoformat() if r["b_dt"] else None, "b_price": r["b_price"],
+                    "direction": r["direction"],
+                })
+        for r in conf.filter(pl.col("kind") == "zs").to_dicts():
+            if r["a_dt"] is not None and r["a_dt"] >= first_dt:
+                c_zs.append({
+                    "start": r["a_dt"].isoformat(),
+                    "end": r["b_dt"].isoformat() if r["b_dt"] else None,
+                    "zg": r["zg"], "zd": r["zd"],
+                })
+
+    anchor = c_bi[-1]["b_dt"] if c_bi else None
+    confirmed_available = bool(c_bi)
+    if confirmed_available:
+        seen = {b["a_dt"] for b in c_bi}
+        p_bi = [b for b in bi_all if b["a_dt"] >= anchor and b["a_dt"] not in seen]
+        # 正在进行的中枢通常起点早于锚点（中枢从更早的笔开始、仍在延伸），按结束日判断
+        p_zs = [z for z in zs_all if z["end"] is None or z["end"] >= anchor]
+        gap = bool(p_bi) and p_bi[0]["a_dt"] != anchor
+    else:
+        # 该标的还没有确认记录（新上市/尚未跑确认库）→ 退回旧行为：全量按已确认展示
+        c_bi, c_zs = bi_all, zs_all
+        p_bi, p_zs = [], []
+        gap = False
 
     snap, _ = _snapshot_for_symbol(std)
     return {
         "symbol": symbol,
         "end_date": end_date.isoformat(),
-        "dates": [str(x)[:10] for x in std["dt"]],
+        "dates": dates,
         "fx": fx,
-        "bi": bi,
-        "zs": zs,
+        # 兼容字段：确认段 + 进行中段的并集（旧前端直接照旧画）
+        "bi": c_bi + p_bi,
+        "zs": c_zs + p_zs,
+        # P2 新增：分层结构
+        "confirmed": {"bi": c_bi, "zs": c_zs},
+        "pending": {"bi": p_bi, "zs": p_zs},
+        "confirmed_available": confirmed_available,
+        "anchor_dt": anchor,
+        "gap": gap,
         "snapshot": snap.to_dicts()[0] if snap is not None else None,
     }
