@@ -332,16 +332,27 @@ function StockAnalysisBoard({ symbol }: { symbol: string }) {
   const chanOverlay: ChanOverlay | undefined = (() => {
     const cd = chanQ.data
     if (!cd || !cd.fx || cd.fx.length === 0) return undefined
-    const idx = new Map(cd.dates.map((d, i) => [d, i]))
-    const pointMap = new Map<string, number>()
-    for (const b of cd.bi) {
-      pointMap.set(b.a_dt, b.a_price)
-      pointMap.set(b.b_dt, b.b_price)
+    // 日期归一化(2026-11-27 / 2026/11/27 / 2026-11-27T00:00:00 统一成 20261127)
+    const norm = (s: unknown) => String(s ?? '').slice(0, 10).replace(/[-/]/g, '')
+    // 笔 → 与 rows 日期对齐的折线数组（每笔两端有值，笔间 null 断开）
+    const toLine = (bis: typeof cd.bi) => {
+      const pointMap = new Map<string, number>()
+      for (const b of bis) {
+        pointMap.set(norm(b.a_dt), b.a_price)
+        pointMap.set(norm(b.b_dt), b.b_price)
+      }
+      return rows.map(r => pointMap.get(norm(r.date)) ?? null)
     }
-    const bi = rows.map(r => {
-      const d = String(r.date).slice(0, 10)
-      return idx.has(d) ? (pointMap.get(d) ?? null) : null
-    })
+    const confBi = cd.confirmed?.bi ?? cd.bi
+    const pendBi = cd.pending?.bi ?? []
+    const confZs = cd.confirmed?.zs ?? cd.zs
+    const pendZs = cd.pending?.zs ?? []
+    // 逐笔线段: 端点日期换回 rows 里的原始 date 字符串(category 轴按字符串匹配)
+    const dateByNorm = new Map(rows.map(r => [norm(r.date), String(r.date)]))
+    const toSegs = (bis: typeof cd.bi) => bis.map(b => ({
+      x1: dateByNorm.get(norm(b.a_dt)) ?? b.a_dt, y1: b.a_price,
+      x2: dateByNorm.get(norm(b.b_dt)) ?? b.b_dt, y2: b.b_price,
+    }))
     return {
       fx: cd.fx.map(f => ({
         date: f.dt,
@@ -349,8 +360,22 @@ function StockAnalysisBoard({ symbol }: { symbol: string }) {
         color: f.type === '顶分型' ? '#EF4444' : '#22C55E',
         above: f.type === '顶分型',
       })),
-      zs: cd.zs.map(z => ({ start: z.start, end: z.end, label: '中枢', color: 'rgba(139,92,246,0.10)' })),
-      bi,
+      zs: [...confZs, ...pendZs].map(z => ({ start: z.start, end: z.end, label: '中枢', color: 'rgba(139,92,246,0.10)' })),
+      bi: toLine([...confBi, ...pendBi]),
+      // 分层：已确认走实线，进行中走虚线
+      biConfirmed: toLine(confBi),
+      biPending: toLine(pendBi),
+      segsConfirmed: toSegs(confBi),
+      segsPending: toSegs(pendBi),
+      zsConfirmed: confZs.map(z => ({ start: z.start, end: z.end, color: 'rgba(139,92,246,0.18)' })),
+      zsPending: pendZs.map(z => ({ start: z.start, end: z.end, color: 'rgba(139,92,246,0.08)' })),
+      stats: {
+        fx: cd.fx.length,
+        biConf: confBi.length,
+        biPend: pendBi.length,
+        zsConf: confZs.length,
+        zsPend: pendZs.length,
+      },
     }
   })()
 

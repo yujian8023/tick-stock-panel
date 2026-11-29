@@ -90,12 +90,23 @@ export interface ChartRange {
   color?: string
 }
 
-/** 缠论叠加层(阶段 3): 分型→markPoint, 中枢→markArea, 笔→独立折线 series */
+/** 缠论叠加层: 分型→markPoint, 中枢→markArea, 笔→独立折线 series。
+ *  分层口径: biConfirmed/zsConfirmed 画实线(来自只增不改的确认库)，
+ *  biPending/zsPending 画虚线(确认锚点之后的进行中结构)。 */
 export interface ChanOverlay {
   fx: ChartMarker[]
+  /** 中枢区间(并集, 兼容旧调用) */
   zs: ChartRange[]
   /** 笔折线,已按 rows dates 对齐; 每笔端点有值,笔间为 null(断开成线段) */
   bi: (number | null)[]
+  biConfirmed?: (number | null)[]
+  biPending?: (number | null)[]
+  /** 逐笔线段(端点日期+价格), 优先用于绘制; 每笔一条独立 series */
+  segsConfirmed?: { x1: string; y1: number; x2: string; y2: number }[]
+  segsPending?: { x1: string; y1: number; x2: string; y2: number }[]
+  zsConfirmed?: ChartRange[]
+  zsPending?: ChartRange[]
+  stats?: { fx: number; biConf: number; biPend: number; zsConf: number; zsPend: number }
 }
 
 interface Props {
@@ -247,13 +258,26 @@ export function AnalysisKChart({
         label: r.label ? { show: true, position: 'insideTop', distance: 6, color: '#EAB308', fontSize: 10 } : undefined,
       }, { xAxis: r.end }])
     if (chanVisible && chan) {
-      for (const z of chan.zs) {
-        if (!dateIndex.has(z.start) || !dateIndex.has(z.end)) continue
+      const pushArea = (z: ChartRange, pending: boolean) => {
+        if (!dateIndex.has(z.start) || !dateIndex.has(z.end)) return
+        // 进行中的中枢: 虚线边框 + 更淡填充, 名称标出「进行中」以免和已确认中枢混淆
         markAreaData.push([{
-          xAxis: z.start, name: z.label ?? '中枢',
-          itemStyle: { color: z.color ?? 'rgba(139,92,246,0.18)', borderColor: 'rgba(139,92,246,0.5)', borderWidth: 1 },
-          label: z.label ? { show: true, position: 'insideTop', distance: 6, color: '#8B5CF6', fontSize: 10 } : undefined,
+          xAxis: z.start, name: pending ? '中枢·进行中' : (z.label ?? '中枢'),
+          itemStyle: {
+            color: z.color ?? (pending ? 'rgba(139,92,246,0.07)' : 'rgba(139,92,246,0.18)'),
+            borderColor: pending ? 'rgba(139,92,246,0.40)' : 'rgba(139,92,246,0.5)',
+            borderWidth: 1, borderType: pending ? 'dashed' : 'solid',
+          },
+          label: (z.label || pending)
+            ? { show: true, position: 'insideTop', distance: 6, color: pending ? 'rgba(196,181,253,0.8)' : '#8B5CF6', fontSize: 10 }
+            : undefined,
         }, { xAxis: z.end }])
+      }
+      if (chan.zsConfirmed || chan.zsPending) {
+        for (const z of chan.zsConfirmed ?? []) pushArea(z, false)
+        for (const z of chan.zsPending ?? []) pushArea(z, true)
+      } else {
+        for (const z of chan.zs) pushArea(z, false)
       }
     }
 
@@ -359,17 +383,35 @@ export function AnalysisKChart({
     }
     seriesKeyMapRef.current = keyMap
 
-    // 缠论笔折线 —— 分型端点连线(已按 rows dates 对齐, 笔间 null 断开成线段)
-    // 放在 keyMap 填充之后: 纯展示 series, 不参与价位线 hover 联动, 不破坏索引对齐
-    if (chanVisible && chan && chan.bi && chan.bi.some(v => v != null)) {
+    // 缠论笔折线 —— 每笔一条独立线段(端点日期+价格直连), 避免长数组 null 断线的对齐风险
+    // 分层: 已确认画实线(不再回改), 进行中画虚线(还会延伸/消失)
+    const pushSeg = (sg: { x1: string; y1: number; x2: string; y2: number }, pending: boolean) => {
+      if (!sg || !Number.isFinite(sg.y1) || !Number.isFinite(sg.y2)) return
       series.push({
-        name: '缠论笔', type: 'line', data: chan.bi, animation: false,
-        symbol: 'circle', symbolSize: 3, smooth: false,
-        z: 3,
-        lineStyle: { width: 1.2, color: '#8B5CF6', type: 'solid' },
-        itemStyle: { color: '#8B5CF6' },
-        silent: true,
+        name: pending ? '缠论笔·进行中' : '缠论笔·已确认',
+        type: 'line', animation: false, silent: true, z: 3,
+        data: [[sg.x1, sg.y1], [sg.x2, sg.y2]],
+        symbol: 'circle', symbolSize: pending ? 2.5 : 3.5, smooth: false,
+        lineStyle: pending
+          ? { width: 1.4, color: '#8B5CF6', type: 'dashed', opacity: 0.85 }
+          : { width: 1.6, color: '#8B5CF6', type: 'solid' },
+        itemStyle: { color: '#8B5CF6', opacity: pending ? 0.85 : 1 },
       })
+    }
+    if (chanVisible && chan) {
+      if (chan.segsConfirmed || chan.segsPending) {
+        for (const sg of chan.segsConfirmed ?? []) pushSeg(sg, false)
+        for (const sg of chan.segsPending ?? []) pushSeg(sg, true)
+      } else if (chan.bi?.some(v => v != null)) {
+        series.push({
+          name: '缠论笔', type: 'line', data: chan.bi, animation: false,
+          symbol: 'circle', symbolSize: 3, smooth: false,
+          z: 3,
+          lineStyle: { width: 1.2, color: '#8B5CF6', type: 'solid' },
+          itemStyle: { color: '#8B5CF6' },
+          silent: true,
+        })
+      }
     }
 
     return {
@@ -520,7 +562,12 @@ export function AnalysisKChart({
           <span className="text-[10px] text-muted mr-1">缠论</span>
           <button
             onClick={() => setChanVisible(v => !v)}
-            title={`缠论结构叠加 (分型 ${chan.fx.length} / 笔 ${chan.bi.filter(v => v != null).length / 2} / 中枢 ${chan.zs.length})`}
+            title={(() => {
+              const s = chan.stats
+              const biTxt = s ? `${s.biConf} 确认 + ${s.biPend} 进行中` : `${chan.bi.filter(v => v != null).length / 2}`
+              const zsTxt = s ? `${s.zsConf} 确认 + ${s.zsPend} 进行中` : `${chan.zs.length}`
+              return `缠论结构叠加 —— 分型 ${s?.fx ?? chan.fx.length} / 笔 ${biTxt} / 中枢 ${zsTxt}（实线=已确认，不再回改；虚线=进行中，可能延伸或消失）`
+            })()}
             className={`inline-flex items-center gap-1 h-6 px-2 rounded-md text-[10px] font-medium border transition-all ${
               chanVisible
                 ? 'text-foreground'
@@ -529,8 +576,16 @@ export function AnalysisKChart({
             style={chanVisible ? { borderColor: '#8B5CF6' + '66', backgroundColor: '#8B5CF6' + '1a' } : undefined}
           >
             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: chanVisible ? '#8B5CF6' : '#52525B' }} />
-            分型/笔/中枢
+            {chanVisible && chan.stats
+              ? `分型 ${chan.stats.fx} · 笔 ${chan.stats.biConf}+${chan.stats.biPend} · 中枢 ${chan.stats.zsConf}+${chan.stats.zsPend}`
+              : '分型/笔/中枢'}
           </button>
+          {chanVisible && !!chan.stats && (
+            <span className="text-[10px] text-muted/70 ml-1">
+              <span className="inline-block align-middle w-3 border-t border-[#8B5CF6]" /> 已确认
+              <span className="inline-block align-middle w-3 border-t border-dashed border-[#8B5CF6] ml-1.5" /> 进行中
+            </span>
+          )}
         </div>
       )}
       {/* 图表:右侧预留带(grid.right 预留)显示价位标签文字,不压蜡烛 */}

@@ -376,8 +376,19 @@ export interface ChanSeriesResponse {
   end_date: string
   dates: string[]
   fx: ChanFx[]
+  /** 兼容字段：confirmed + pending 的并集 */
   bi: ChanBi[]
   zs: ChanZs[]
+  /** 已确认结构（来自只增不改的确认库，画实线） */
+  confirmed?: { bi: ChanBi[]; zs: ChanZs[] }
+  /** 进行中结构（确认锚点之后，画虚线） */
+  pending?: { bi: ChanBi[]; zs: ChanZs[] }
+ /** 该标的是否已有确认记录；false 时全量按已确认展示 */
+  confirmed_available?: boolean
+  /** 确认库最后一笔终点，pending 的起点 */
+  anchor_dt?: string | null
+  /** pending 首笔与锚点之间是否断裂（重绘导致） */
+  gap?: boolean
   snapshot?: Record<string, unknown> | null
 }
 
