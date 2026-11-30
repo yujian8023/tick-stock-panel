@@ -2261,6 +2261,28 @@ export interface AccountUser {
   }
 }
 
+/** 邀请码（内测注册闸门，一码一人） */
+export interface InviteCodeRow {
+  id: number
+  code: string
+  note: string
+  /** 每个码可用次数：1=一码一人，0=不限次 */
+  max_uses: number
+  used_count: number
+  disabled: boolean
+  created_at: number
+  created_by: string
+  status: 'available' | 'used' | 'disabled'
+  uses: { email: string; used_at: number }[]
+}
+
+export interface InviteCodeStats {
+  total: number
+  available: number
+  used: number
+  disabled: number
+}
+
 /** 管理员运营看板聚合（/api/admin/ops/summary, P2-1） */
 export interface AdminOpsSummary {
   total_users: number
@@ -2700,6 +2722,28 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ days }),
     }),
+  // ===== Admin 邀请码 =====
+  adminListInviteCodes: () =>
+    request<{
+      codes: InviteCodeRow[]
+      stats: InviteCodeStats
+      legacy_code: string | null
+    }>('/api/admin/invite-codes'),
+  adminCreateInviteCodes: (count: number, note: string, maxUses: number) =>
+    request<{ codes: InviteCodeRow[]; stats: InviteCodeStats }>('/api/admin/invite-codes', {
+      method: 'POST',
+      body: JSON.stringify({ count, note, max_uses: maxUses }),
+    }),
+  adminUpdateInviteCode: (id: number, disabled: boolean) =>
+    request<{ ok: boolean; stats: InviteCodeStats }>(`/api/admin/invite-codes/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ disabled }),
+    }),
+  adminDisableLegacyInviteCode: () =>
+    request<{ ok: boolean; removed_file: boolean; env_configured: boolean }>(
+      '/api/admin/invite-codes/legacy',
+      { method: 'DELETE' },
+    ),
   // ===== Admin 配额默认额度 =====
   adminQuotaDefaults: () =>
     request<{ defaults: Record<string, { ai_daily: number; backtest_monthly: number }> }>(

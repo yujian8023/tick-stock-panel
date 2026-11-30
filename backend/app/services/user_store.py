@@ -151,6 +151,33 @@ def _init_schema() -> None:
             )
             """
         )
+        # 邀请码: 内测期注册凭码, 默认一码一人 (max_uses=1; 0 = 不限次)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS invite_codes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code TEXT NOT NULL UNIQUE,
+                note TEXT NOT NULL DEFAULT '',
+                max_uses INTEGER NOT NULL DEFAULT 1,
+                used_count INTEGER NOT NULL DEFAULT 0,
+                disabled INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                created_by TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        # 使用记录: 谁在什么时候用掉了哪个码 (用于后台核对)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS invite_uses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code_id INTEGER NOT NULL REFERENCES invite_codes(id) ON DELETE CASCADE,
+                email TEXT NOT NULL,
+                used_at REAL NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_invite_uses_code ON invite_uses(code_id)")
     _migrate_schema()
 
 
@@ -592,3 +619,145 @@ def run_schema_migrations() -> None:
     """应用启动时调用：建表 + 未来字段迁移入口。"""
     _init_schema()
     _migrate_schema()
+
+
+# ================================================================
+# 邀请码（内测注册闸门）— 默认一码一人，用完即失效
+# ================================================================
+_INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 去掉易混的 O/0/I/1
+
+
+def _new_invite_code() -> str:
+    raw = "".join(_secrets.choice(_INVITE_ALPHABET) for _ in range(8))
+    return f"LZZ-{raw[:4]}-{raw[4:]}"
+
+
+def create_invite_codes(count: int = 1, note: str = "", max_uses: int = 1,
+                        created_by: str = "") -> list[dict[str, Any]]:
+    """批量生成邀请码。max_uses=1 即一码一人；0 = 不限次（慎用）。"""
+    _init_schema()
+    count = max(1, min(int(count), 200))
+    max_uses = max(0, int(max_uses))
+    note = (note or "").strip()[:120]
+    now = time.time()
+    created: list[dict[str, Any]] = []
+    with _connect() as conn:
+        for _ in range(count):
+            for _attempt in range(8):
+                code = _new_invite_code()
+                try:
+                    cur = conn.execute(
+                        "INSERT INTO invite_codes(code, note, max_uses, used_count, disabled, created_at, created_by)"
+                        " VALUES(?,?,?,0,0,?,?)",
+                        (code, note, max_uses, now, (created_by or "")[:120]),
+                    )
+                except sqlite3.IntegrityError:
+                    continue  # 撞码重试
+                created.append({
+                    "id": int(cur.lastrowid), "code": code, "note": note,
+                    "max_uses": max_uses, "used_count": 0, "disabled": False, "created_at": now,
+                })
+                break
+    return created
+
+
+def list_invite_codes() -> list[dict[str, Any]]:
+    """全部邀请码 + 使用记录（可用在前，已用/停用在后）。"""
+    _init_schema()
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM invite_codes ORDER BY disabled ASC, created_at DESC"
+        ).fetchall()
+        uses = conn.execute(
+            "SELECT code_id, email, used_at FROM invite_uses ORDER BY used_at DESC"
+        ).fetchall()
+    use_map: dict[int, list[dict[str, Any]]] = {}
+    for u in uses:
+        use_map.setdefault(int(u["code_id"]), []).append({"email": u["email"], "used_at": u["used_at"]})
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        max_uses = int(r["max_uses"])
+        used = int(r["used_count"])
+        exhausted = max_uses != 0 and used >= max_uses
+        out.append({
+            "id": int(r["id"]),
+            "code": r["code"],
+            "note": r["note"],
+            "max_uses": max_uses,
+            "used_count": used,
+            "disabled": bool(r["disabled"]),
+            "created_at": r["created_at"],
+            "created_by": r["created_by"],
+            "status": "disabled" if r["disabled"] else ("used" if exhausted else "available"),
+            "uses": use_map.get(int(r["id"]), []),
+        })
+    # 可用码排最前，其次已用，最后已停用
+    order = {"available": 0, "used": 1, "disabled": 2}
+    out.sort(key=lambda x: (order.get(x["status"], 3), x["created_at"]))
+    return out
+
+
+def invite_code_stats() -> dict[str, int]:
+    _init_schema()
+    with _connect() as conn:
+        total = conn.execute("SELECT COUNT(*) FROM invite_codes").fetchone()[0]
+        available = conn.execute(
+            "SELECT COUNT(*) FROM invite_codes WHERE disabled=0 AND (max_uses=0 OR used_count < max_uses)"
+        ).fetchone()[0]
+        used = conn.execute(
+            "SELECT COUNT(*) FROM invite_codes WHERE max_uses != 0 AND used_count >= max_uses"
+        ).fetchone()[0]
+        disabled = conn.execute("SELECT COUNT(*) FROM invite_codes WHERE disabled=1").fetchone()[0]
+    return {"total": int(total), "available": int(available), "used": int(used), "disabled": int(disabled)}
+
+
+def redeem_invite_code(code: str, email: str) -> dict[str, Any] | None:
+    """原子消费一个邀请码：可选才 +1，否则 None。并发下不会一码两用。"""
+    code = (code or "").strip()
+    if not code:
+        return None
+    _init_schema()
+    with _connect() as conn:
+        row = conn.execute("SELECT id FROM invite_codes WHERE code=?", (code,)).fetchone()
+        if row is None:
+            return None
+        cur = conn.execute(
+            "UPDATE invite_codes SET used_count = used_count + 1"
+            " WHERE id=? AND disabled=0 AND (max_uses=0 OR used_count < max_uses)",
+            (int(row["id"]),),
+        )
+        if cur.rowcount != 1:
+            return None
+        conn.execute(
+            "INSERT INTO invite_uses(code_id, email, used_at) VALUES(?,?,?)",
+            (int(row["id"]), email, time.time()),
+        )
+        return {"id": int(row["id"]), "code": code}
+
+
+def release_invite_code(code_id: int, email: str) -> None:
+    """注册中途失败时回滚占用（尽力而为，失败只记日志）。"""
+    try:
+        with _connect() as conn:
+            conn.execute("UPDATE invite_codes SET used_count = MAX(used_count - 1, 0) WHERE id=?", (code_id,))
+            row = conn.execute(
+                "SELECT id FROM invite_uses WHERE code_id=? AND email=? ORDER BY used_at DESC LIMIT 1",
+                (int(code_id), email),
+            ).fetchone()
+            if row is not None:
+                conn.execute("DELETE FROM invite_uses WHERE id=?", (int(row["id"]),))
+    except Exception:  # noqa: BLE001
+        logger.warning("回滚邀请码占用失败 code_id=%s", code_id, exc_info=True)
+
+
+def set_invite_code_disabled(code_id: int, disabled: bool = True) -> bool:
+    _init_schema()
+    with _connect() as conn:
+        cur = conn.execute("UPDATE invite_codes SET disabled=? WHERE id=?", (1 if disabled else 0, int(code_id)))
+        return cur.rowcount == 1
+
+
+def count_users() -> int:
+    _init_schema()
+    with _connect() as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])

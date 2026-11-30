@@ -170,3 +170,70 @@ def ops_summary(_: dict = Depends(require_admin)) -> dict:
         },
         "expiring_30d": expiring,
     }
+
+
+# ── 邀请码（内测注册闸门，一码一人）────────────────────────────
+class CreateInviteCodesRequest(BaseModel):
+    count: int = Field(5, ge=1, le=200, description="生成数量")
+    note: str = Field("", max_length=120, description="备注，例如发给谁")
+    max_uses: int = Field(1, ge=0, le=100, description="每个码可用次数：1=一码一人，0=不限次")
+
+
+class UpdateInviteCodeRequest(BaseModel):
+    disabled: bool = Field(True, description="true=停用，false=恢复")
+
+
+def _legacy_invite_code() -> str | None:
+    """旧共享母码（环境变量或 data/register_invite_code.txt），多人可用。"""
+    from app.api.accounts import _required_invite_code
+
+    code = _required_invite_code()
+    return code or None
+
+
+@router.get("/invite-codes")
+def list_invite_codes(_: dict = Depends(require_admin)) -> dict:
+    return {
+        "codes": user_store.list_invite_codes(),
+        "stats": user_store.invite_code_stats(),
+        "legacy_code": _legacy_invite_code(),
+    }
+
+
+@router.post("/invite-codes", status_code=201)
+def create_invite_codes(body: CreateInviteCodesRequest, admin: dict = Depends(require_admin)) -> dict:
+    created = user_store.create_invite_codes(
+        count=body.count, note=body.note, max_uses=body.max_uses,
+        created_by=str(admin.get("email") or ""),
+    )
+    return {"codes": created, "stats": user_store.invite_code_stats()}
+
+
+@router.patch("/invite-codes/{code_id}")
+def update_invite_code(code_id: int, body: UpdateInviteCodeRequest,
+                       _: dict = Depends(require_admin)) -> dict:
+    if not user_store.set_invite_code_disabled(code_id, body.disabled):
+        raise HTTPException(status_code=404, detail="邀请码不存在")
+    return {"ok": True, "stats": user_store.invite_code_stats()}
+
+
+@router.delete("/invite-codes/legacy")
+def disable_legacy_invite_code(_: dict = Depends(require_admin)) -> dict:
+    """停用共享母码：删除 data/register_invite_code.txt。
+
+    若母码来自环境变量 REGISTER_INVITE_CODE，需改部署环境后重启才能彻底失效。
+    """
+    import os
+
+    from app.config import settings
+
+    path = settings.data_dir / "register_invite_code.txt"
+    removed = False
+    if path.exists():
+        try:
+            path.unlink()
+            removed = True
+        except OSError as e:  # noqa: BLE001
+            raise HTTPException(status_code=500, detail=f"删除共享码文件失败: {e}")
+    env_configured = bool((os.environ.get("REGISTER_INVITE_CODE") or "").strip())
+    return {"ok": True, "removed_file": removed, "env_configured": env_configured}

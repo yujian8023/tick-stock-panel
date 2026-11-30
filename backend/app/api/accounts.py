@@ -216,18 +216,32 @@ def status(request: Request) -> dict:
 def register(body: RegisterRequest, response: Response, request: Request) -> dict:
     """邮箱注册。系统首个注册用户自动成为管理员；其余默认免费用户。
 
-    内测模式：服务端设置环境变量 REGISTER_INVITE_CODE 后，注册必须携带匹配的邀请码；
-    未设置时保持开放注册（本地开发/单机使用）。
+    内测模式：默认走「一码一人」邀请码库（管理员后台生成，用过即失效）。
+    保留旧共享母码（环境变量 REGISTER_INVITE_CODE / data/register_invite_code.txt）
+    作为兜底，可在管理员后台看到并停用。全新部署（库内无用户）免码，避免初始化锁死。
     """
-    invite = _required_invite_code()
-    if invite and (body.invite_code or "").strip() != invite:
-        raise HTTPException(status_code=403, detail="邀请码不正确或缺失")
     email = body.email.strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=422, detail="邮箱格式不正确")
+
+    invite_raw = (body.invite_code or "").strip()
+    consumed: dict | None = None
+    if user_store.count_users() > 0:
+        if not invite_raw:
+            raise HTTPException(status_code=403, detail="请填写邀请码")
+        consumed = user_store.redeem_invite_code(invite_raw, email)
+        if consumed is None:
+            # 兜底：旧共享母码（多人可用），管理员可在后台停用
+            legacy = _required_invite_code()
+            if not (legacy and invite_raw == legacy):
+                raise HTTPException(status_code=403, detail="邀请码无效、已被使用或已停用")
+
     try:
         user = user_store.create_user(email, body.password)
     except ValueError as e:
+        # 邮箱已存在等失败 → 退回邀请码，避免白白消耗
+        if consumed is not None:
+            user_store.release_invite_code(consumed["id"], email)
         raise HTTPException(status_code=409, detail=str(e))
     # 注册后不直接发放会话：必须先完成邮箱验证，避免绕过验证直接进入面板
     _rate_limit_code_send(f"verify:{user['id']}")

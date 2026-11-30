@@ -16,26 +16,34 @@
 链路：浏览器 → Cloudflare 边缘（TLS） → 隧道 → 127.0.0.1:3018 → 容器 3018。
 宿主机端口只绑回环，局域网内其他设备直接访问 `192.168.x.x:3018` 会被拒绝（已验证）。
 
-## 2. 注册闸门（邀请码）
+## 2. 注册闸门（邀请码，一码一人）
 
-内测期关闭公开注册，只允许持码用户注册。
+内测期关闭公开注册，只允许持码用户注册。邀请码默认**一码一人：注册成功即失效**，前期不对外公开注册。
 
-- 邀请码存放：`tsp-data/register_invite_code.txt`（容器内 `/app/data/register_invite_code.txt`），**每次请求实时读取，改完立即生效，无需重启**。
-- 优先级：环境变量 `REGISTER_INVITE_CODE` > 上述文件；两者都为空 = 恢复开放注册。
-- 校验逻辑：`backend/app/api/accounts.py::register`，缺失/错误返回 `403 邀请码不正确或缺失`。
-- 前端：`frontend/src/pages/Auth.tsx` 注册表单新增「内测邀请码」输入框；`frontend/src/lib/api.ts::accountRegister(email, password, inviteCode)`。
-- 发码：把文件内容原样发给熟人，注册时填入即可。
+**日常用法（推荐）：管理员后台 → 用户管理 → 「邀请码」tab**
 
-改码 / 换码：
+- 生成：填数量、备注（发给谁 / 用途）、使用次数（默认「一码一人」，另有「不限次」），点「生成」；生成结果支持一键复制整批。
+- 列表：分「可用 / 已用完 / 已停用」三种状态，同时显示使用账号与使用时间。
+- 停用 / 恢复：未用完的码可随时停用或恢复；已用完的码不能恢复。
+
+**存储与接口**
+
+- 表：`user_data/users.db` 中新增 `invite_codes`（码、备注、`max_uses`、`used_count`、`disabled`、创建人）与 `invite_uses`（谁在何时用了哪个码）。
+- 码格式：`LZZ-XXXX-XXXX`，字符集去掉易混的 O/0/I/1。
+- 校验：`backend/app/api/accounts.py::register` 用 `UPDATE ... WHERE used_count < max_uses` 原子消费，并发下不会一码两用；建号失败（如邮箱已存在）自动退回（`release_invite_code`），不白耗。
+- 接口：`GET/POST /api/admin/invite-codes`、`PATCH /api/admin/invite-codes/{id}`、`DELETE /api/admin/invite-codes/legacy`，均要求管理员。
+- 首个用户豁免：库里一个用户都没有时免码注册，避免全新部署被锁死。
+
+**旧共享母码（建议尽早停用）**
+
+- 来源：环境变量 `REGISTER_INVITE_CODE` 优先，其次 `tsp-data/register_invite_code.txt`；每次请求实时读取。
+- 作用：仅在库码校验失败时兜底，多人可反复使用，与「一码一人」目标冲突。
+- 停用：后台「邀请码」页点「停用共享母码」（删除文件）；若码来自环境变量，需改部署环境后重启才彻底失效。
+- 手工改码（旧流程仍可用）：
 
 ```bash
-cd /Users/yujian/aicoding/aistock
 printf 'LZZ-BETA-新码\n' > tsp-data/register_invite_code.txt
-```
-
-临时开放注册（例如做公开演示）：
-
-```bash
+# 清空文件 = 关闭共享母码
 : > tsp-data/register_invite_code.txt
 ```
 

@@ -13,7 +13,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Activity, AlertTriangle, Ban, CheckCircle2, Crown, Flame, Loader2, ShieldOff, SlidersHorizontal, TrendingUp, UserPlus, Users, UserCog } from 'lucide-react'
+import { Activity, AlertTriangle, Ban, CheckCircle2, Copy, Crown, Flame, Loader2, Plus, ShieldOff, SlidersHorizontal, Ticket, TrendingUp, UserPlus, Users, UserCog } from 'lucide-react'
 import { api, type AccountUser, type AdminOpsSummary } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { PageHeader } from '@/components/PageHeader'
@@ -46,7 +46,7 @@ function QuotaCell({ user }: { user: AccountUser }) {
 
 export function AdminUsers() {
   const qc = useQueryClient()
-  const [tab, setTab] = useState<'users' | 'ops'>('users')
+  const [tab, setTab] = useState<'users' | 'invite' | 'ops'>('users')
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'pro' | 'free'>('all')
   const [grantTarget, setGrantTarget] = useState<AccountUser | null>(null)
   const [grantDays, setGrantDays] = useState(30)
@@ -114,10 +114,11 @@ export function AdminUsers() {
         }
       />
 
-      {/* Tab 切换: 用户列表 / 运营看板 */}
+      {/* Tab 切换: 用户列表 / 邀请码 / 运营看板 */}
       <div className="mx-4 mb-3 flex items-center gap-1">
         {([
           { k: 'users' as const, label: '用户列表', icon: <Users className="h-3.5 w-3.5" /> },
+          { k: 'invite' as const, label: '邀请码', icon: <Ticket className="h-3.5 w-3.5" /> },
           { k: 'ops' as const, label: '运营看板', icon: <Activity className="h-3.5 w-3.5" /> },
         ]).map(t => (
           <button
@@ -135,7 +136,9 @@ export function AdminUsers() {
         ))}
       </div>
 
-      {tab === 'ops' ? (
+      {tab === 'invite' ? (
+        <InviteCodesPanel />
+      ) : tab === 'ops' ? (
         <OpsDashboard data={opsQuery.data} loading={opsQuery.isLoading} />
       ) : (
       <>
@@ -487,6 +490,245 @@ function QuotaDefaultsCard() {
           保存
         </button>
         {msg && <span className={cn('text-[11px]', msg.ok ? 'text-accent' : 'text-danger')}>{msg.text}</span>}
+      </div>
+    </div>
+  )
+}
+
+// ── 邀请码面板 ────────────────────────────────────────────
+const INVITE_STATUS: Record<string, { label: string; cls: string }> = {
+  available: { label: '可用', cls: 'bg-emerald-500/15 text-emerald-400' },
+  used: { label: '已用完', cls: 'bg-muted/20 text-muted' },
+  disabled: { label: '已停用', cls: 'bg-amber-500/15 text-amber-400' },
+}
+
+/** 邀请码管理 — 内测注册闸门，默认一码一人，注册成功即失效 */
+function InviteCodesPanel() {
+  const qc = useQueryClient()
+  const codesQuery = useQuery({
+    queryKey: ['admin', 'invite-codes'],
+    queryFn: () => api.adminListInviteCodes(),
+  })
+
+  const [count, setCount] = useState(5)
+  const [note, setNote] = useState('')
+  const [maxUses, setMaxUses] = useState(1)
+  const [copied, setCopied] = useState<string | null>(null)
+
+  const createMut = useMutation({
+    mutationFn: () => api.adminCreateInviteCodes(count, note, maxUses),
+    onSuccess: () => {
+      setNote('')
+      qc.invalidateQueries({ queryKey: ['admin', 'invite-codes'] })
+    },
+  })
+  const toggleMut = useMutation({
+    mutationFn: (v: { id: number; disabled: boolean }) => api.adminUpdateInviteCode(v.id, v.disabled),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'invite-codes'] }),
+  })
+  const legacyMut = useMutation({
+    mutationFn: () => api.adminDisableLegacyInviteCode(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'invite-codes'] }),
+  })
+
+  const data = codesQuery.data
+  const stats = data?.stats
+  const codes = data?.codes ?? []
+  const legacy = data?.legacy_code ?? null
+
+  const copy = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopied(code)
+      setTimeout(() => setCopied(c => (c === code ? null : c)), 1500)
+    } catch {
+      window.prompt('手动复制邀请码', code)
+    }
+  }
+
+  const statCell = (label: string, value: number | undefined, tone: string) => (
+    <div className="rounded-card border border-border bg-surface/60 px-3 py-2">
+      <div className="text-[11px] text-muted">{label}</div>
+      <div className={cn('font-mono text-lg font-semibold', tone)}>{value ?? '—'}</div>
+    </div>
+  )
+
+  return (
+    <div className="pb-6">
+      <div className="mx-4 mb-3 rounded-card border border-border bg-surface/60 p-3">
+        <div className="mb-1 flex items-center gap-2 text-xs font-medium text-foreground">
+          <Ticket className="h-3.5 w-3.5 text-accent" />一码一人 · 注册成功即失效
+        </div>
+        <p className="text-[11px] leading-relaxed text-muted">
+          内测期不对外开放注册。生成的邀请码发给指定的人，对方注册成功后该码立即失效（一个码只能注册一个账号）。
+          注册中途失败（如邮箱已存在）会自动退回码，不会白白消耗。
+        </p>
+      </div>
+
+      <div className="mx-4 mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {statCell('累计生成', stats?.total, 'text-foreground')}
+        {statCell('尚未使用', stats?.available, 'text-emerald-400')}
+        {statCell('已用完', stats?.used, 'text-muted')}
+        {statCell('已停用', stats?.disabled, 'text-amber-400')}
+      </div>
+
+      {/* 生成 */}
+      <div className="mx-4 mb-3 rounded-card border border-border bg-surface/60 p-3">
+        <div className="mb-2 flex items-center gap-2 text-xs font-medium text-foreground">
+          <Plus className="h-3.5 w-3.5 text-accent" />生成邀请码
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <div>
+            <div className="mb-1 text-[10px] text-muted">数量</div>
+            <input
+              type="number" min={1} max={200} value={count}
+              onChange={e => setCount(Math.max(1, Math.min(200, Number(e.target.value) || 1)))}
+              className="h-8 w-20 rounded-btn border border-border bg-base px-2 text-xs text-foreground outline-none focus:border-accent/50"
+            />
+          </div>
+          <div className="min-w-[160px] flex-1">
+            <div className="mb-1 text-[10px] text-muted">备注（发给谁、用途）</div>
+            <input
+              value={note}
+              onChange={e => setNote(e.target.value)}
+              maxLength={120}
+              placeholder="例如：给老王"
+              className="h-8 w-full rounded-btn border border-border bg-base px-2 text-xs text-foreground outline-none focus:border-accent/50"
+            />
+          </div>
+          <div>
+            <div className="mb-1 text-[10px] text-muted">使用次数</div>
+            <select
+              value={maxUses}
+              onChange={e => setMaxUses(Number(e.target.value))}
+              className="h-8 rounded-btn border border-border bg-base px-1.5 text-xs text-foreground outline-none focus:border-accent/50"
+            >
+              <option value={1}>一码一人（推荐）</option>
+              <option value={0}>不限次</option>
+            </select>
+          </div>
+          <button
+            onClick={() => createMut.mutate()}
+            disabled={createMut.isPending}
+            className="inline-flex h-8 items-center gap-1 rounded-btn bg-accent px-3 text-xs font-medium text-white transition-colors hover:bg-accent/90 disabled:opacity-50 cursor-pointer"
+          >
+            {createMut.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+            生成
+          </button>
+        </div>
+        {createMut.isSuccess && createMut.data && (
+          <div className="mt-2 rounded-btn border border-emerald-500/30 bg-emerald-500/10 px-2 py-1.5 text-[11px] text-emerald-400">
+            已生成 {createMut.data.codes.length} 个：
+            <span className="ml-1 font-mono">{createMut.data.codes.map(c => c.code).join('  ')}</span>
+            <button onClick={() => copy(createMut.data!.codes.map(c => c.code).join('\n'))}
+              className="ml-2 inline-flex items-center gap-1 text-accent hover:underline cursor-pointer">
+              <Copy className="h-3 w-3" />全部复制
+            </button>
+          </div>
+        )}
+        {createMut.isError && (
+          <div className="mt-2 text-[11px] text-warning">{(createMut.error as Error)?.message || '生成失败'}</div>
+        )}
+      </div>
+
+      {/* 旧共享母码 */}
+      {legacy && (
+        <div className="mx-4 mb-3 rounded-card border border-amber-500/30 bg-amber-500/5 p-3">
+          <div className="mb-1 flex items-center gap-2 text-xs font-medium text-amber-400">
+            <AlertTriangle className="h-3.5 w-3.5" />旧共享母码仍可用（多人可注册）
+          </div>
+          <p className="text-[11px] leading-relaxed text-muted">
+            母码 <span className="font-mono text-foreground/90">{legacy}</span> 是从早期内测沿用下来的共享码，
+            不限人数。建议停用，统一改用上面生成的一码一人邀请码。
+          </p>
+          <button
+            onClick={() => { if (confirm('确认停用共享母码？停用后该码无法再注册。')) legacyMut.mutate() }}
+            disabled={legacyMut.isPending}
+            className="mt-2 inline-flex h-7 items-center gap-1 rounded-btn border border-amber-500/40 px-2 text-[11px] text-amber-400 transition-colors hover:bg-amber-500/10 disabled:opacity-50 cursor-pointer"
+          >
+            {legacyMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Ban className="h-3 w-3" />}停用共享母码
+          </button>
+          {legacyMut.isSuccess && (
+            <div className="mt-1 text-[11px] text-muted">
+              {legacyMut.data?.env_configured
+                ? '文件已删除，但服务器仍通过环境变量注入母码，需改部署后重启才彻底失效。'
+                : '已停用，请刷新查看。'}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 列表 */}
+      <div className="mx-4 overflow-x-auto rounded-card border border-border bg-surface/60">
+        <table className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-border text-[11px] uppercase tracking-wide text-muted">
+              <th className="px-3 py-2 font-normal">邀请码</th>
+              <th className="px-3 py-2 font-normal">备注</th>
+              <th className="px-3 py-2 font-normal">状态</th>
+              <th className="px-3 py-2 font-normal">使用</th>
+              <th className="px-3 py-2 font-normal">使用账号</th>
+              <th className="px-3 py-2 font-normal">生成时间</th>
+              <th className="px-3 py-2 font-normal text-right">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {codesQuery.isLoading && (
+              <tr><td colSpan={7} className="px-3 py-8 text-center text-muted">
+                <Loader2 className="mx-auto h-4 w-4 animate-spin" />
+              </td></tr>
+            )}
+            {!codesQuery.isLoading && codes.length === 0 && (
+              <tr><td colSpan={7} className="px-3 py-8 text-center text-muted">还没有邀请码，先生成几个</td></tr>
+            )}
+            {codes.map(c => {
+              const st = INVITE_STATUS[c.status] ?? INVITE_STATUS.available
+              return (
+                <tr key={c.id} className="border-b border-border/60 last:border-0">
+                  <td className="px-3 py-2">
+                    <span className={cn('font-mono tracking-wide', c.status === 'available' ? 'text-foreground' : 'text-muted line-through decoration-1')}>
+                      {c.code}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-muted">{c.note || '—'}</td>
+                  <td className="px-3 py-2">
+                    <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-medium', st.cls)}>{st.label}</span>
+                  </td>
+                  <td className="px-3 py-2 font-mono text-secondary">
+                    {c.max_uses === 0 ? `${c.used_count}/不限` : `${c.used_count}/${c.max_uses}`}
+                  </td>
+                  <td className="px-3 py-2">
+                    {c.uses.length === 0
+                      ? <span className="text-muted/60">—</span>
+                      : <span className="text-secondary">{c.uses[0].email}</span>}
+                  </td>
+                  <td className="px-3 py-2">{fmtTime(c.created_at)}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex items-center justify-end gap-1">
+                      {c.status !== 'used' && (
+                        <button onClick={() => copy(c.code)} title="复制"
+                          className="inline-flex h-7 items-center gap-1 rounded-btn border border-border px-2 text-[11px] text-muted transition-colors hover:text-foreground hover:border-accent/40 cursor-pointer">
+                          <Copy className="h-3 w-3" />{copied === c.code ? '已复制' : '复制'}
+                        </button>
+                      )}
+                      <button
+                        onClick={() => toggleMut.mutate({ id: c.id, disabled: !c.disabled })}
+                        disabled={toggleMut.isPending || c.status === 'used'}
+                        className={cn(
+                          'inline-flex h-7 items-center gap-1 rounded-btn border border-border px-2 text-[11px] transition-colors disabled:opacity-40 cursor-pointer',
+                          c.disabled ? 'text-emerald-400 hover:bg-emerald-500/10' : 'text-warning hover:bg-warning/10',
+                        )}
+                      >
+                        {c.disabled ? <CheckCircle2 className="h-3 w-3" /> : <Ban className="h-3 w-3" />}
+                        {c.disabled ? '恢复' : '停用'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   )
