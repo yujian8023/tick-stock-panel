@@ -248,7 +248,7 @@ def _chan_state_part(data_dir: Path, symbol: str, last_date) -> str:
     load_chan_snapshot 已内置回退最近分区, 页面/分析口径领先快照一天也能命中。
     """
     try:
-        from app.indicators.chan.recognizer import load_chan_snapshot
+        from app.indicators.chan.recognizer import load_chan_snapshot, load_confirmed
 
         if isinstance(last_date, str):
             from datetime import date as _date
@@ -268,6 +268,12 @@ def _chan_state_part(data_dir: Path, symbol: str, last_date) -> str:
         def _v(key):
             return r.get(key)
 
+        def _ds(v):
+            """date/datetime/str → 'YYYY-MM-DD'，用于跨库比对。"""
+            if v is None:
+                return None
+            return v.isoformat() if hasattr(v, "isoformat") else str(v)[:10]
+
         lines = [f"该标的缠论结构状态(数据来自不晚于 {last_date} 的最近可用快照):"]
         fx = _v("chan_fx_mark")
         fx_dt, fx_px = _v("chan_fx_dt"), _v("chan_fx_price")
@@ -275,21 +281,98 @@ def _chan_state_part(data_dir: Path, symbol: str, last_date) -> str:
             tail = f"@{fx_dt}" if fx_dt else ""
             tail += f" 价格{fx_px}" if fx_px is not None else ""
             lines.append(f"- 最新分型: {fx}{tail}")
+
+        # ── 分层：已确认(确认库里已让位冻结, 只增不改) / 进行中(当日重算末笔与中枢, 可能延伸或消失)
+        conf = load_confirmed(data_dir, [symbol])
+        if conf.is_empty():
+            c_bi, c_zs = conf, conf
+        else:
+            # 确认库是「截至今日」的冻结记录；分析历史日期时按 confirm_dt 裁剪, 防未来信息
+            conf = conf.filter(
+                pl.col("confirm_dt").is_null() | (pl.col("confirm_dt") <= last_date)
+            )
+            c_bi = conf.filter(pl.col("kind") == "bi").sort("b_dt")
+            c_zs = conf.filter(pl.col("kind") == "zs").sort("a_dt")
+        layered = not c_bi.is_empty()
+
         bi_dir = _v("chan_bi_direction")
+        bi_a, bi_b = _ds(_v("chan_bi_a_dt")), _ds(_v("chan_bi_b_dt"))
+        bi_ap, bi_bp = _v("chan_bi_a_price"), _v("chan_bi_b_price")
+        bi_seg = ""
         if bi_dir:
             bi_len = _v("chan_bi_len")
-            tail = f" ({bi_len} 根K线)" if bi_len else ""
-            a_dt, b_dt = _v("chan_bi_a_dt"), _v("chan_bi_b_dt")
-            a_px, b_px = _v("chan_bi_a_price"), _v("chan_bi_b_price")
-            seg = f"{a_dt or '?'}→{b_dt or '?'}{tail}"
-            if a_px is not None and b_px is not None:
-                seg += f", 价幅 {a_px}→{b_px}"
-            lines.append(f"- 当前末笔: {bi_dir} {seg}")
+            bi_seg = f"{bi_a or '?'}→{bi_b or '?'}"
+            if bi_len:
+                bi_seg += f" ({bi_len} 根K线)"
+            if bi_ap is not None and bi_bp is not None:
+                bi_seg += f", 价幅 {bi_ap}→{bi_bp}"
+
         zs_count = _v("chan_zs_count")
-        if zs_count:
-            zs_h, zs_l = _v("chan_last_zs_high"), _v("chan_last_zs_low")
-            tail = f" 区间 {zs_l}–{zs_h}" if (zs_h is not None and zs_l is not None) else ""
-            lines.append(f"- 中枢: {zs_count} 个{tail}")
+        zs_h, zs_l = _v("chan_last_zs_high"), _v("chan_last_zs_low")
+
+        if layered:
+            lb = c_bi.tail(1).to_dicts()[0]
+            la_dt, lb_dt = _ds(lb["a_dt"]), _ds(lb["b_dt"])
+            tail = f"({la_dt}→{lb_dt} {lb['direction']}"
+            if lb["a_price"] is not None and lb["b_price"] is not None:
+                tail += f", 价幅 {lb['a_price']}→{lb['b_price']}"
+            tail += ")"
+            lines.append(f"- 已确认笔: {c_bi.height} 条, 最近一条 {tail}; 已让位冻结, 不再回改")
+            if bi_dir:
+                if bi_a and bi_a == la_dt and bi_b == lb_dt:
+                    lines.append(f"- 当前末笔: 与最新确认笔一致 ({bi_dir} {bi_seg})")
+                elif bi_a and bi_a == la_dt:
+                    lines.append(
+                        f"- 末笔已延伸: 确认版本终点 {lb_dt}, 当前重算已延伸到 {bi_b or '?'} "
+                        f"({bi_dir} {bi_seg}), 延伸部分属进行中、可能回退"
+                    )
+                elif la_dt and bi_a and bi_a > la_dt:
+                    lines.append(f"- 进行中笔: 1 条 ({bi_dir} {bi_seg}), 可能继续延伸或消失")
+                else:
+                    lines.append(f"- 当前末笔: {bi_dir} {bi_seg}")
+
+            if not c_zs.is_empty():
+                lz = c_zs.tail(1).to_dicts()[0]
+                za, zb = _ds(lz["a_dt"]), _ds(lz["b_dt"])
+                lines.append(
+                    f"- 已确认中枢: {c_zs.height} 个, 最新 {za}→{zb or '?'} 区间 {lz['zd']}–{lz['zg']}"
+                )
+
+            if zs_h is not None and zs_l is not None:
+                same = False
+                if not c_zs.is_empty():
+                    lz = c_zs.tail(1).to_dicts()[0]
+                    try:
+                        same = (
+                            abs(float(zs_h) - float(lz["zg"])) / max(abs(float(lz["zg"])), 1e-9) < 0.005
+                            and abs(float(zs_l) - float(lz["zd"])) / max(abs(float(lz["zd"])), 1e-9) < 0.005
+                        )
+                    except (TypeError, ValueError):
+                        same = False
+                if same:
+                    lines.append(f"- 当前中枢: 与最新确认中枢一致, 区间 {zs_l}–{zs_h}")
+                else:
+                    narrow = False
+                    try:
+                        lo = abs(float(zs_l))
+                        narrow = lo > 0 and abs(float(zs_h) - float(zs_l)) / lo < 0.01
+                    except (TypeError, ValueError):
+                        narrow = False
+                    shape = "刚形成、区间极窄" if narrow else "未进入确认库"
+                    lines.append(
+                        f"- 进行中中枢: 区间 {zs_l}–{zs_h}(当日重算口径, {shape}, "
+                        f"可能延伸或消失); 当日重算中枢总数 {zs_count if zs_count is not None else '?'}"
+                    )
+            elif zs_count:
+                lines.append(f"- 中枢: 当日重算 {zs_count} 个")
+        else:
+            # 无确认记录(新上市/确认库尚未覆盖) → 退回旧口径, 并明确提示可能回改
+            if bi_dir:
+                lines.append(f"- 当前末笔: {bi_dir} {bi_seg}")
+            if zs_count:
+                tail = f" 区间 {zs_l}–{zs_h}" if (zs_h is not None and zs_l is not None) else ""
+                lines.append(f"- 中枢: {zs_count} 个{tail}")
+            lines.append(f"- 该标的截至该日无已确认记录, 以上均为当日重算口径, 结构可能回改")
         sig_hits = [
             ("缠论一买", _v("signal_chan_buy_1")),
             ("中枢突破", _v("signal_chan_zs_breakout")),
@@ -301,7 +384,8 @@ def _chan_state_part(data_dir: Path, symbol: str, last_date) -> str:
         lines.append(
             "- 请在报告「技术面分析」中新增「缠论结构」小节,客观陈述以上结构状态"
             "(分型位置/笔的方向与幅度/当前处于中枢的哪个位置/信号是否出现),"
-            "不下买卖结论。"
+            "并区分口径: 「已确认」是已让位冻结的结构,可作为既成事实陈述; "
+            "「进行中」仍可能延伸或消失,须明确标注「尚未确认」。不下买卖结论。"
         )
         return "\n".join(lines)
     except Exception as e:  # noqa: BLE001

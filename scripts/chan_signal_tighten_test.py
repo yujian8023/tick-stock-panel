@@ -33,14 +33,26 @@ ZIGZAG_PCT = 0.05
 K = 5
 
 
-def load_index(symbol: str, since: date, data_dir: str = "/app/data") -> pl.DataFrame:
+def load_index(symbol: str, since: date, data_dir: str = "/app/data", source: str = "index") -> pl.DataFrame:
+    base = "kline_index_daily" if source == "index" else "kline_daily"
     frames = []
-    for p in sorted(glob.glob(f"{data_dir}/kline_index_daily/date=*/part.parquet")):
+    for p in sorted(glob.glob(f"{data_dir}/{base}/date=*/part.parquet")):
         d = p.split("date=")[1].split("/")[0]
         if d < since.isoformat():
             continue
         df = pl.read_parquet(p).filter(pl.col("symbol") == symbol)
         if df.height:
+            # 个股分区里 volume 等列存在 Int64/Float64 混排，先逐帧归一再拼接
+            df = df.select([
+                pl.col("symbol"),
+                pl.col("date"),
+                pl.col("open").cast(pl.Float64),
+                pl.col("high").cast(pl.Float64),
+                pl.col("low").cast(pl.Float64),
+                pl.col("close").cast(pl.Float64),
+                pl.col("volume").cast(pl.Float64),
+                pl.col("amount").cast(pl.Float64),
+            ])
             frames.append(df)
     if not frames:
         return pl.DataFrame()
@@ -107,9 +119,9 @@ def evaluate(sig_idx: list[int], piv_idx: list[int], closes: list[float]) -> dic
     return out
 
 
-def run(symbol: str, start: date, step: int, warmup_days: int = 250) -> dict:
+def run(symbol: str, start: date, step: int, warmup_days: int = 250, source: str = "index") -> dict:
     since = date(start.year - 1, start.month, 1)
-    g = load_index(symbol, since)
+    g = load_index(symbol, since, source=source)
     if g.height < warmup_days + 30:
         raise SystemExit(f"数据不足: {g.height} 根")
 
@@ -202,8 +214,9 @@ if __name__ == "__main__":
     ap.add_argument("--start", default="2016-01-01")
     ap.add_argument("--step", type=int, default=3)
     ap.add_argument("--out", default="/app/data/chan_signal_tighten.json")
+    ap.add_argument("--source", choices=["index", "stock"], default="index")
     args = ap.parse_args()
-    res = run(args.symbol, date.fromisoformat(args.start), args.step)
+    res = run(args.symbol, date.fromisoformat(args.start), args.step, source=args.source)
     with open(args.out, "w", encoding="utf-8") as fh:
         json.dump(res, fh, ensure_ascii=False, indent=1)
     print(json.dumps(res, ensure_ascii=False, indent=1))
