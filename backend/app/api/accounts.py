@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 from collections import defaultdict
@@ -85,7 +86,19 @@ def _record_success(ip: str) -> None:
         _fail_counter.pop(ip, None)
 
 
-def _set_session_cookie(response: Response, token: str) -> None:
+def _is_https(request: Request | None) -> bool:
+    """判断当前请求是否走 HTTPS（Cloudflare/反代会带 X-Forwarded-Proto）。
+
+    内测站经 Cloudflare Tunnel 暴露，必须给会话 Cookie 打 Secure 标记，
+    避免明文 HTTP 链路泄露；本地直连（无代理头）仍保持不强制。
+    """
+    if request is None:
+        return False
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return proto == "https" or request.url.scheme == "https"
+
+
+def _set_session_cookie(response: Response, token: str, request: Request | None = None) -> None:
     response.set_cookie(
         COOKIE_NAME,
         token,
@@ -93,13 +106,35 @@ def _set_session_cookie(response: Response, token: str) -> None:
         httponly=True,
         samesite="lax",
         path="/",
+        secure=_is_https(request),
     )
+
+
+def _required_invite_code() -> str:
+    """内测邀请码：优先环境变量 REGISTER_INVITE_CODE，其次 data/register_invite_code.txt。
+
+    用文件方式是为了「写入即生效」，不必重建容器注入环境变量；
+    两处都为空 = 不限制注册（本地/单机模式）。
+    """
+    code = (os.environ.get("REGISTER_INVITE_CODE") or "").strip()
+    if code:
+        return code
+    try:
+        from app.config import settings
+
+        path = settings.data_dir / "register_invite_code.txt"
+        if path.exists():
+            return path.read_text(encoding="utf-8").strip()
+    except Exception:  # noqa: BLE001
+        logger.warning("读取注册邀请码文件失败", exc_info=True)
+    return ""
 
 
 # ── 请求/响应模型 ────────────────────────────────────────────
 class RegisterRequest(BaseModel):
     email: str = Field(..., min_length=3, max_length=254, description="注册邮箱")
     password: str = Field(..., min_length=6, max_length=128, description="密码(至少6位)")
+    invite_code: str | None = Field(default=None, max_length=64, description="内测邀请码(服务端配置后必填)")
 
 
 class LoginRequest(BaseModel):
@@ -179,7 +214,14 @@ def status(request: Request) -> dict:
 
 @router.post("/register", status_code=201)
 def register(body: RegisterRequest, response: Response, request: Request) -> dict:
-    """邮箱注册。系统首个注册用户自动成为管理员；其余默认免费用户。"""
+    """邮箱注册。系统首个注册用户自动成为管理员；其余默认免费用户。
+
+    内测模式：服务端设置环境变量 REGISTER_INVITE_CODE 后，注册必须携带匹配的邀请码；
+    未设置时保持开放注册（本地开发/单机使用）。
+    """
+    invite = _required_invite_code()
+    if invite and (body.invite_code or "").strip() != invite:
+        raise HTTPException(status_code=403, detail="邀请码不正确或缺失")
     email = body.email.strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=422, detail="邮箱格式不正确")
@@ -218,7 +260,7 @@ def login(body: LoginRequest, response: Response, request: Request) -> dict:
         # 不发放会话，前端据此转到「验证邮箱」并重发验证码
         raise HTTPException(status_code=403, detail="EMAIL_UNVERIFIED")
     token = user_store.create_session(user["id"])
-    _set_session_cookie(response, token)
+    _set_session_cookie(response, token, request)
     return {"user": user_store.public_user(user)}
 
 
@@ -325,7 +367,7 @@ def verify_email(body: VerifyEmailRequest, request: Request, response: Response)
     user_store.set_email_verified(user["id"])
     if anonymous:
         token = user_store.create_session(user["id"])
-        _set_session_cookie(response, token)
+        _set_session_cookie(response, token, request)
     return {"ok": True}
 
 

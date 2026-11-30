@@ -182,6 +182,8 @@ def login(req: LoginIn, request: Request, response: Response) -> dict:
 
     _clear_login_fails(ip)
     # HttpOnly: 防 XSS 窃取; SameSite=Lax: 防 CSRF; Path=/: 全站生效
+    # Secure: 经 Cloudflare/反代为 HTTPS 时自动开启，本地直连保持关闭
+    _proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
@@ -189,7 +191,7 @@ def login(req: LoginIn, request: Request, response: Response) -> dict:
         httponly=True,
         samesite="lax",
         path="/",
-        secure=False,  # 自托管可能无 HTTPS, 不强制 secure(建议反代加 HTTPS)
+        secure=(_proto == "https" or request.url.scheme == "https"),
     )
     return {"ok": True, "authenticated": True}
 

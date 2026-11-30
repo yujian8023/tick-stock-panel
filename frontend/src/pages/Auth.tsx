@@ -27,6 +27,7 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [inviteCode, setInviteCode] = useState('')
   const [code, setCode] = useState('')
   const [showPwd, setShowPwd] = useState(false)
   const [localError, setLocalError] = useState('')
@@ -71,7 +72,7 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
         if (isSetup) return api.authSetup(password)
         return api.authLogin(password)
       }
-      if (mode === 'register') return api.accountRegister(email, password)
+      if (mode === 'register') return api.accountRegister(email, password, inviteCode.trim())
       if (mode === 'login') return api.accountLogin(email, password)
       if (mode === 'verify') return api.accountVerifyEmail(code, email)
       if (mode === 'forgot') return api.accountForgotPassword(email)
@@ -303,6 +304,18 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
                 onChange={e => setConfirmPassword(e.target.value)}
                 placeholder="再次输入新密码"
                 autoComplete="new-password"
+                className="h-10 w-full rounded-btn border border-border bg-base px-3 text-sm text-foreground outline-none transition-colors focus:border-accent/50"
+              />
+            )}
+
+            {/* 邀请码(内测) */}
+            {mode === 'register' && (
+              <input
+                type="text"
+                value={inviteCode}
+                onChange={e => setInviteCode(e.target.value)}
+                placeholder="内测邀请码"
+                autoComplete="off"
                 className="h-10 w-full rounded-btn border border-border bg-base px-3 text-sm text-foreground outline-none transition-colors focus:border-accent/50"
               />
             )}

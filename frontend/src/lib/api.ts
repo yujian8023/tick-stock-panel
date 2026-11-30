@@ -2615,12 +2615,12 @@ export const api = {
   accountStatus: () =>
     request<{ initialized: boolean; authenticated: boolean; user: AccountUser | null }>('/api/accounts/status'),
   /** 注册：不直接发放会话，返回 need_verify；验证码由后端一并发出 */
-  accountRegister: (email: string, password: string) =>
+  accountRegister: (email: string, password: string, inviteCode?: string) =>
     request<{ user: AccountUser; need_verify: boolean; sent: boolean; dev_code?: string | null }>(
       '/api/accounts/register',
       {
         method: 'POST',
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, invite_code: inviteCode || undefined }),
       },
     ),
   accountLogin: (email: string, password: string) =>
