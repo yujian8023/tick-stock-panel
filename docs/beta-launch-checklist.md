@@ -8,12 +8,13 @@
 | 项目 | 值 |
 | --- | --- |
 | 站点地址 | https://beta.lazhuzai.com |
-| 本机服务 | http://localhost:3018（容器 `tsp`） |
+| 本机服务 | http://127.0.0.1:3018（容器 `tsp`，仅绑回环） |
 | 穿透通道 | cloudflared tunnel `tsp-web`（launchd 服务 `com.cloudflare.tsp-web`） |
 | DNS | Cloudflare zone `lazhuzai.com`，CNAME `beta` → `<tunnel-uuid>.cfargotunnel.com`，代理开启 |
 | 配置 | `~/.cloudflared/config.yml`（ingress：beta.lazhuzai.com → localhost:3018） |
 
-链路：浏览器 → Cloudflare 边缘（TLS + 缓存） → 隧道 → localhost:3018 → 容器 3018。
+链路：浏览器 → Cloudflare 边缘（TLS） → 隧道 → 127.0.0.1:3018 → 容器 3018。
+宿主机端口只绑回环，局域网内其他设备直接访问 `192.168.x.x:3018` 会被拒绝（已验证）。
 
 ## 2. 注册闸门（邀请码）
 
@@ -60,33 +61,55 @@ tar -xzf backups/state/state-最新.tar.gz -C tsp-data
 docker exec tsp sh -c "kill 1"   # 约 55 秒后恢复
 ```
 
-## 5. 部署流程（改动后）
+## 5. 部署与容器管理
+
+容器由脚本启动，不再手敲 `docker run`：
 
 ```bash
-# 后端
-docker cp backend/app/api/xxx.py tsp:/app/app/api/xxx.py
-docker exec tsp sh -c "kill 1"      # 约 55s 重启
-# 前端
-cd frontend && npm run build
-docker cp dist/index.html tsp:/app/static/index.html
-docker cp dist/assets tsp:/app/static/
+cd /Users/yujian/aicoding/aistock/tsp-src
+./scripts/run_container.sh           # 首次/启动（绑定 127.0.0.1:3018，自带健康检查）
+./scripts/run_container.sh --force   # 删除并重建同名容器
 ```
 
-健康检查：`curl -s -o /dev/null -w "%{http_code}" http://localhost:3018/api/accounts/status` 返回 200。
+日常发版：
+
+```bash
+./scripts/local_deploy.sh            # 构建前端 + 同步后端改动文件 + 重启 + 健康检查
+./scripts/local_deploy.sh --commit   # 同上，并把容器固化成镜像（dev 与日期 tag）
+./scripts/local_deploy.sh --fe-only  # 只发前端（静态覆盖即时生效，不重启）
+./scripts/local_deploy.sh --be-only  # 只发后端（跳过前端构建）
+```
+
+**改动必须固化**：`docker cp` 只改运行中的容器，容器一旦重建就丢。稳定后执行 `--commit`，或在确认无误时手动：
+
+```bash
+docker commit tsp tsp-secondary:dev
+docker tag tsp-secondary:dev tsp-secondary:dev-$(date +%Y%m%d)
+```
+
+回滚：`docker rm -f tsp && ls docker images` 选旧 tag，然后
+
+```bash
+NAME=tsp IMAGE=tsp-secondary:dev-20261130 ./scripts/run_container.sh
+```
+
+健康检查：`curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3018/api/accounts/status` 返回 200。
 
 ## 6. 已知限制（内测期接受）
 
-1. **宿主机端口仍绑定 `0.0.0.0:3018`**：容器由 `docker run` 手工创建（非 compose 管理），改绑定需重建容器并完整复刻启动参数，风险高于收益；公网入口只有 Cloudflare Tunnel，局域网暴露可接受。公测前应改为 `127.0.0.1`。
-2. **本机休眠即断服**：合上盖子或睡眠时隧道与容器均不可用；内测期约定"在线时间"，长期需迁移到常开主机。
-3. **单点无冗余**：后端进程崩溃由容器 `restart: unless-stopped` 拉起，但无多副本、无外部可用性探测。
-4. **数据源依赖第三方**：行情/资金流断供时，做T 与实时信号会延迟或缺失，页面暂只有空态提示，未做显式降级横幅。
-5. 无统一免责声明入口：内测为熟人，口头约定"仅供研究、不构成投资建议；模拟盘资金为虚拟"。
+1. **本机休眠即断服**：合上盖子或睡眠时隧道与容器均不可用；内测期约定"在线时间"，长期需迁移到常开主机。
+2. **单点无冗余**：后端进程崩溃由容器 `restart: unless-stopped` 拉起，但无多副本、无外部可用性探测，挂掉时不会有任何通知。
+3. **数据源依赖第三方**：行情/资金流断供时，做T 与实时信号会延迟或缺失，页面暂只有空态提示，未做显式降级横幅。
+4. 无统一免责声明入口：内测为熟人，口头约定"仅供研究、不构成投资建议；模拟盘资金为虚拟"。
+5. 容器端口回归环后，局域网其他设备无法直连 3018（如需用手机同网调试，临时 `BIND=0.0.0.0` 重启一次即可，用完改回）。
 
 ## 7. 后续待办
 
-- [ ] 端口收敛到 127.0.0.1 + 重建容器启动脚本（固化参数）
-- [ ] 可用性探测（外部 uptime 监控 + 异常通知到邮箱/微信）
+- [x] 端口收敛到 127.0.0.1 + 启动参数固化成 `scripts/run_container.sh`
+- [x] 发版流程固化成 `scripts/local_deploy.sh`（含 `--commit` 镜像固化）
+- [ ] 外部可用性探测（uptime 监控 + 掉线通知到邮箱/微信）
 - [ ] 做T 信号与实时数据的「数据源断供」显式提示
 - [ ] 模拟盘虚拟资金标识常驻
 - [ ] 统一免责声明页脚 / 首次登录弹窗
 - [ ] 迁移常开主机（云服务器或家用 NAS），脱离笔记本
+- [ ] 清理历史测试账号（users 表里 `test_free_*`、`test_reg_*` 等）
