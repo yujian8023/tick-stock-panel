@@ -60,6 +60,13 @@ if [ "$DO_BE" = 1 ]; then
     done
     echo "      重启后端 ..."
     docker exec "$NAME" sh -c 'kill 1' >/dev/null 2>&1 || true
+    # 等旧进程真正退出（端口不可达），否则健康检查会误判「第 1 次就绪」
+    for i in $(seq 1 15); do
+      code="$(curl -s -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/api/accounts/status" || true)"
+      [ "$code" = "000" ] && break
+      sleep 1
+    done
+    echo "      旧进程已退出"
   fi
 else
   echo "[2/3] 跳过后端（静态文件覆盖即时生效，无需重启）"

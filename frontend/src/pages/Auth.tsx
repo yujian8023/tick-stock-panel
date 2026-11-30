@@ -414,6 +414,9 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
           <Sparkles className="h-3 w-3" />
           自托管量化工作台 · 数据完全掌握在自己手里
         </div>
+        <p className="mx-auto mt-2 max-w-xs text-center text-[10px] leading-relaxed text-muted/50">
+          本站为量化研究工具，所有指标、信号与分析不构成投资建议；模拟盘使用虚拟资金，与实盘无关；行情数据来自第三方，可能存在延迟或缺失。
+        </p>
       </motion.div>
     </div>
   )

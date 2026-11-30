@@ -216,22 +216,48 @@ def intraday_t_signals(
 ):
     """做T分时信号 (A档): 动态阈值 + 右侧确认, 当日实时计算, 纯只读。
 
-    返回: {symbol, date, signals: [{time, side, price, reason, coefficients}], coefficients}
+    返回: {symbol, date, signals: [...], coefficients, data_status}
+    data_status 用于前端做「数据断供/延迟」提示: 分钟条数、最后一根K时间、
+    是否盘中实时拉取, 以及 QuoteService 的行情年龄/交易时段/数据源模式。
     历史日期 / 无分钟数据 → signals 为空数组 (A档不做回测不回看)。
     """
     from app.services import intraday_t_signal
 
     repo = getattr(request.app.state, "repo", None)
+    d = trade_date or date.today()
     if repo is None:
-        return {"symbol": symbol, "date": str(trade_date or date.today()), "signals": [], "coefficients": {}}
+        return {
+            "symbol": symbol, "date": str(d), "signals": [], "coefficients": {},
+            "data_status": {"minute_bars": 0, "stale_reason": "repo_unavailable",
+                            "quote_enabled": False, "is_trading_hours": False},
+        }
 
     data_dir = repo.store.data_dir
     capset = getattr(request.app.state, "capabilities", None)
-    d = trade_date or date.today()
-    signals, coeffs = intraday_t_signal.compute_t_signals(repo, data_dir, symbol, d, capset=capset)
+    meta: dict = {}
+    signals, coeffs = intraday_t_signal.compute_t_signals(
+        repo, data_dir, symbol, d, capset=capset, meta=meta,
+    )
+
+    qs = _get_quote_service(request)
+    q = qs.status() if qs else {}
+    data_status = {
+        "minute_bars": meta.get("minute_bars", 0),
+        "last_bar_at": meta.get("last_bar_at"),
+        "last_bar_time": meta.get("last_bar_time"),
+        "live_fetch": bool(meta.get("live_fetch")),
+        "stale_reason": meta.get("stale_reason"),
+        "quote_enabled": bool(q.get("enabled")),
+        "quote_running": bool(q.get("running")),
+        "quote_mode": q.get("mode"),
+        "quote_age_ms": q.get("quote_age_ms"),
+        "is_trading_hours": bool(q.get("is_trading_hours")),
+        "market_phase": q.get("market_phase"),
+    }
     return {
         "symbol": symbol,
         "date": str(d),
         "signals": signals,
         "coefficients": coeffs,
+        "data_status": data_status,
     }

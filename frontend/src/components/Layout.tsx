@@ -1215,6 +1215,11 @@ export function Layout() {
               )}
             </NavLink>
           </div>
+          {!railMode && (
+            <div className="mt-2 px-1 text-[10px] leading-relaxed text-muted/60">
+              仅供研究 · 信号不构成投资建议
+            </div>
+          )}
         </div>
       </aside>
 

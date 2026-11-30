@@ -269,11 +269,19 @@ def _coef_snapshot(style: str, base_pct: float, vol_c: float, mkt_c: float,
 
 # ───────────────────── 主入口 ─────────────────────
 
-def compute_t_signals(repo, data_dir: Path, symbol: str, trade_date: date, capset=None) -> tuple[list[dict], dict]:
+def compute_t_signals(repo, data_dir: Path, symbol: str, trade_date: date, capset=None,
+                      meta: dict | None = None) -> tuple[list[dict], dict]:
     """计算当日做T信号。
 
     返回 (signals, coefficients_snapshot); 无数据返回 ([] , {})。
     signals: [{time, side: 'buy'|'sell', price, reason, coefficients}]
+
+    meta: 传入 dict 时填充数据可用性信息（供前端做「断供/延迟」提示）:
+        minute_bars  本次用到的分钟条数
+        live_fetch   是否盘中实时拉取（否则读本地分区）
+        last_bar_at  最后一根分钟K的时间（YYYY-MM-DD HH:MM:SS，无数据时不写）
+        last_bar_time 同上，仅 HH:MM
+        stale_reason 无数据时的原因（st_or_delisted / no_minute_data）
     """
     style = str(_cfg("t_signal_style") or "standard")
     base_pct = float(_cfg("t_signal_base_pct") or 2.0)
@@ -285,12 +293,17 @@ def compute_t_signals(repo, data_dir: Path, symbol: str, trade_date: date, capse
 
     # ST / 退市警示股不产生做T信号
     if _is_st_or_delisted(repo, data_dir, symbol):
+        if meta is not None:
+            meta["minute_bars"] = 0
+            meta["live_fetch"] = False
+            meta["stale_reason"] = "st_or_delisted"
         return [], {}
 
     style_mul = STYLE_MULTIPLIER.get(style, 1.0)
 
     today = cn_today()
-    if trade_date == today and in_continuous_session() and capset is not None:
+    live = bool(trade_date == today and in_continuous_session() and capset is not None)
+    if live:
         # 盘中: 与详情分时图同源, 实时拉取当日分钟K (不落盘), 保证做T标记与图上一致
         minute_df = kline_sync.fetch_minute_single(
             symbol, trade_date, asset_type="stock", capset=capset, raw_basis=False,
@@ -298,6 +311,10 @@ def compute_t_signals(repo, data_dir: Path, symbol: str, trade_date: date, capse
     else:
         minute_df = repo.get_minute(symbol, trade_date, asset_type="stock")
     if minute_df is None or minute_df.is_empty():
+        if meta is not None:
+            meta["minute_bars"] = 0
+            meta["live_fetch"] = live
+            meta["stale_reason"] = "no_minute_data"
         return [], {}
 
     # 分时均价 (VWAP): 优先 amount 列, 缺失用 close×volume 近似
@@ -306,6 +323,13 @@ def compute_t_signals(repo, data_dir: Path, symbol: str, trade_date: date, capse
     minute_df = minute_df.with_columns(
         (pl.col("amount").cum_sum() / pl.col("volume").cum_sum()).alias("avg_price")
     ).sort("datetime")
+
+    if meta is not None:
+        meta["minute_bars"] = minute_df.height
+        meta["live_fetch"] = live
+        last_dt = minute_df["datetime"][-1]
+        meta["last_bar_at"] = last_dt.strftime("%Y-%m-%d %H:%M:%S")
+        meta["last_bar_time"] = last_dt.strftime("%H:%M")
 
     vol_c = _clamp(_recent_amplitude_pct(repo, symbol, trade_date) / 3.0,
                    _VOL_COEF_CLAMP[0], _VOL_COEF_CLAMP[1])

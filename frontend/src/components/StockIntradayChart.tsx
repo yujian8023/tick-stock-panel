@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
+import { AlertTriangle, Loader2, WifiOff } from 'lucide-react'
 import { api, type MinuteKlineRow } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { klineMinuteQueryOptions, minuteRefetchInterval } from '@/lib/kline'
 import { EChartsIntraday } from '@/components/EChartsIntraday'
+import { cn } from '@/lib/cn'
 import type { DailySummary } from '@/lib/intraday-chart'
 
 interface Props {
@@ -75,6 +76,36 @@ export function StockIntradayChart({
     onPriceHover?.(null)
   }, [date, onPriceHover])
 
+  // 数据可用性提示：只在交易时段有意义，非交易时段不打扰
+  const dataHint = useMemo(() => {
+    const ds = tSignals.data?.data_status
+    if (!ds || !ds.is_trading_hours) return null
+    if (ds.minute_bars === 0) {
+      const reason = ds.stale_reason === 'st_or_delisted'
+        ? 'ST/退市警示股不做做T信号'
+        : '该股今日分钟数据未取到（数据源未提供），做T 信号不可用'
+      return { tone: 'warn' as const, text: reason }
+    }
+    if (!ds.quote_enabled) {
+      return { tone: 'info' as const, text: '实时行情未开启，做T 信号基于最近落库数据，可能有延迟' }
+    }
+    if (ds.quote_age_ms != null && ds.quote_age_ms > 120_000) {
+      const mins = Math.floor(ds.quote_age_ms / 60_000)
+      return { tone: 'warn' as const, text: `实时行情已 ${mins} 分钟未更新（数据源可能断供），做T 信号可能滞后` }
+    }
+    if (ds.last_bar_at) {
+      const lastAt = new Date(ds.last_bar_at.replace(' ', 'T')).getTime()
+      const lagMin = Math.floor((Date.now() - lastAt) / 60_000)
+      if (Number.isFinite(lagMin) && lagMin > 10) {
+        return {
+          tone: 'warn' as const,
+          text: `分时数据停在 ${ds.last_bar_time ?? ''}（约 ${lagMin} 分钟前），信号可能不完整`,
+        }
+      }
+    }
+    return null
+  }, [tSignals.data])
+
   if (!symbol || !date) return null
 
   return (
@@ -133,20 +164,38 @@ export function StockIntradayChart({
         </>
       )}
       {minuteRows.length > 0 && (
-        <EChartsIntraday
-          data={minuteRows}
-          height={height}
-          prevClose={minute.data?.prev_close ?? prevClose}
-          dailySummary={dailySummary}
-          date={date}
-          priceLimit={minute.data?.price_limit ?? undefined}
-          onPriceHover={onPriceHover}
-          onPriceDoubleClick={onPriceDoubleClick}
-          currentPrice={currentPrice}
-          priceLines={priceLines}
-          tSignals={tSignals.data?.signals ?? []}
-          tCoefficients={tSignals.data?.coefficients}
-        />
+        <>
+          {dataHint && (
+            <div
+              role="status"
+              className={cn(
+                'mb-2 flex items-start gap-1.5 rounded-btn border px-2.5 py-1.5 text-[11px] leading-relaxed',
+                dataHint.tone === 'warn'
+                  ? 'border-warning/30 bg-warning/10 text-warning'
+                  : 'border-border bg-elevated/50 text-muted',
+              )}
+            >
+              {dataHint.tone === 'warn'
+                ? <WifiOff className="mt-px h-3.5 w-3.5 shrink-0" />
+                : <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />}
+              <span>{dataHint.text}</span>
+            </div>
+          )}
+          <EChartsIntraday
+            data={minuteRows}
+            height={height}
+            prevClose={minute.data?.prev_close ?? prevClose}
+            dailySummary={dailySummary}
+            date={date}
+            priceLimit={minute.data?.price_limit ?? undefined}
+            onPriceHover={onPriceHover}
+            onPriceDoubleClick={onPriceDoubleClick}
+            currentPrice={currentPrice}
+            priceLines={priceLines}
+            tSignals={tSignals.data?.signals ?? []}
+            tCoefficients={tSignals.data?.coefficients}
+          />
+        </>
       )}
     </div>
   )

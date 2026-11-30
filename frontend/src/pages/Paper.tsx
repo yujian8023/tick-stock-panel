@@ -13,7 +13,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as echarts from 'echarts'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Banknote, ChevronDown, ChevronUp, CircleDollarSign, GitCompare, Loader2, PieChart, Plus, RefreshCw, Settings, TrendingUp, Trash2, Wallet, X } from 'lucide-react'
+import { Banknote, ChevronDown, ChevronUp, CircleDollarSign, GitCompare, Info, Loader2, PieChart, Plus, RefreshCw, Settings, TrendingUp, Trash2, Wallet, X } from 'lucide-react'
 import { api, type PaperCompareRow, type PaperFill, type PaperOrder } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { useDialogBackdrop } from '@/lib/useDialogBackdrop'
@@ -23,6 +23,25 @@ import { fmtPct, priceColorClass } from '@/lib/format'
 import { boardTag } from '@/components/stock-table/primitives'
 import { PageHeader } from '@/components/PageHeader'
 import { Modal } from '@/components/Modal'
+
+/** 模拟盘虚拟资金标识：常驻说明，避免把模拟收益误当实盘结果 */
+function VirtualFundNotice({ compact = false }: { compact?: boolean }) {
+  return (
+    <div
+      className={cn(
+        'flex items-start gap-1.5 text-[11px] leading-relaxed text-muted',
+        compact
+          ? 'mb-2 rounded-btn border border-border bg-elevated/40 px-2.5 py-1.5'
+          : 'border-b border-border bg-elevated/40 px-5 py-2',
+      )}
+    >
+      <Info className="mt-px h-3.5 w-3.5 shrink-0 text-accent" />
+      <span>
+        虚拟资金 · 不涉及真实资金：资金由系统发放，成交按真实行情价格模拟撮合，仅用于策略验证与账户对比，收益不代表实盘结果。
+      </span>
+    </div>
+  )
+}
 
 const ORDER_TYPE_LABEL: Record<string, string> = {
   market: '即时',
@@ -1040,6 +1059,7 @@ function CompareView({ onCreateSingle }: { onCreateSingle: () => void }) {
           </div>
         }
       />
+      <VirtualFundNotice />
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
         {cmpQ.isLoading ? (
           <div className="py-16 text-center text-sm text-muted">加载中…</div>
@@ -1485,6 +1505,7 @@ function SetupView({ draftId, setDraftId, onBack }: {
           </button>
         }
       />
+      <VirtualFundNotice compact />
       <div className="flex-1 overflow-y-auto">
         <SetupCard
           accId={draftId ?? 'default'}
@@ -1618,6 +1639,7 @@ function AccountPanel({ acc, name, onDeleted }: { acc: string; name?: string; on
         </button>
       </div>
       <div>
+        <VirtualFundNotice compact />
         {/* 总览卡片 */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard label="总资产 (虚拟)" value={fmtMoney(ov.total)} icon={Wallet} iconCls="text-accent" />

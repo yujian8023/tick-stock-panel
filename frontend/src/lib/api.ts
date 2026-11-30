@@ -307,11 +307,35 @@ export interface TSignalCoefficients {
   sell_threshold_pct?: number
 }
 
+export interface TSignalDataStatus {
+  /** 本次计算用到的分钟K条数 */
+  minute_bars: number
+  /** 最后一根分钟K日期时间（YYYY-MM-DD HH:MM:SS，中国时区） */
+  last_bar_at?: string | null
+  /** 同上，仅 HH:MM */
+  last_bar_time?: string | null
+  /** 是否盘中实时拉取（false = 读本地分区，可能滞后） */
+  live_fetch: boolean
+  /** 无数据原因：st_or_delisted / no_minute_data / repo_unavailable */
+  stale_reason?: string | null
+  /** 行情服务是否开启 */
+  quote_enabled: boolean
+  quote_running?: boolean
+  /** 行情源模式，如 tickflow / plugin / none */
+  quote_mode?: string | null
+  /** 距今最后一次成功取数的时间（毫秒） */
+  quote_age_ms?: number | null
+  /** 当前是否连续竞价时段 */
+  is_trading_hours: boolean
+  market_phase?: string | null
+}
+
 export interface TSignalResponse {
   symbol: string
   date: string
   signals: TSignalRow[]
   coefficients: TSignalCoefficients
+  data_status?: TSignalDataStatus
 }
 
 export interface TSignalPrefsState {
