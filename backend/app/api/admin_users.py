@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -100,75 +101,182 @@ def set_quota_defaults(body: QuotaDefaultsRequest, _: dict = Depends(require_adm
     return {"ok": True, "defaults": defaults}
 
 
-@router.get("/ops/summary")
-def ops_summary(_: dict = Depends(require_admin)) -> dict:
-    """管理员运营看板聚合数据（P2-1）。
+def _has_user_data(base: Path, name: str) -> bool:
+    """判断用户私有目录下某个文件/目录是否有真实内容（空数组/空目录不算）。"""
+    p = base / name
+    if not p.exists():
+        return False
+    try:
+        if p.is_file():
+            return p.stat().st_size > 2
+        return any(f.is_file() for f in p.rglob("*"))
+    except OSError:
+        return False
 
-    指标均从 users / sessions 表派生, 无需新采集:
-      总用户 / 新增(日周月) / 角色分布 / 专业版转化率(pro 占比)
-      7 日活跃(近 7 天登录去重) / 配额消耗总量 / 30 天内到期预警
+
+def _feature_flags(uid: int, data_dir: Path) -> dict[str, bool]:
+    base = data_dir / "user_data" / "users" / str(uid)
+    return {
+        "paper": _has_user_data(base, "paper/accounts"),
+        "backtest": _has_user_data(base, "backtest_runs"),
+        "monitor": _has_user_data(base, "monitor_rules"),
+        "ai": _has_user_data(base, "ai_reports.json") or _has_user_data(base, "ai_stock_reports.json"),
+        "custom_signal": _has_user_data(base, "custom_signals"),
+    }
+
+
+@router.get("/ops/summary")
+def ops_summary(request: Request, _: dict = Depends(require_admin)) -> dict:
+    """管理员运营看板聚合数据。
+
+    口径：
+      - 活跃：`users.last_active_at`（中间件按 10 分钟节流刷新），长期保持登录的用户不会被漏算；
+      - 每日曲线：注册数按 created_at，登录数按 sessions.created_at 去重（仅用于趋势，不代表活跃口径）；
+      - 配额：分母只统计「有额度（limit>0）」的启用用户，无限额(-1)不计入；
+      - 邀请码漏斗：仅统计邀请码库（旧共享母码无法追溯来源）。
     """
     import time
+    from datetime import datetime
+
+    from app.config import settings
 
     now = time.time()
     day = 86400
-    users = user_store.list_users()
+    users = [u for u in user_store.list_users() if u.get("is_active", True)]
+    total_all = len(user_store.list_users())
 
-    total = len(users)
     role_counts = {"admin": 0, "pro": 0, "free": 0}
     quota_ai_used = quota_ai_limit = 0
     quota_bt_used = quota_bt_limit = 0
-    expiring: list[dict] = []
+    quota_users = 0
     new_today = new_week = new_month = 0
+    active1 = active7 = active30 = 0
+    expiring: list[dict] = []
+    overdue: list[dict] = []
+    silent: list[dict] = []
+    feature = {"paper": 0, "backtest": 0, "monitor": 0, "ai": 0, "custom_signal": 0}
+
     for u in users:
-        r = user_store.effective_role(u)
-        role_counts[r] = role_counts.get(r, 0) + 1
+        role_counts[user_store.effective_role(u)] = role_counts.get(user_store.effective_role(u), 0) + 1
         created = u.get("created_at") or 0
+        last = u.get("last_active_at") or 0
+        age = now - created if created else 0
         if created:
-            age = now - created
             if age <= day:
                 new_today += 1
             if age <= 7 * day:
                 new_week += 1
             if age <= 30 * day:
                 new_month += 1
-        # 配额消耗 (admin -1 按 0 计)
-        ai_used = u.get("ai_daily_used") or 0
+        if last >= now - day:
+            active1 += 1
+        if last >= now - 7 * day:
+            active7 += 1
+        if last >= now - 30 * day:
+            active30 += 1
+
         ai_lim = u.get("ai_daily_limit") or 0
-        bt_used = u.get("backtest_monthly_used") or 0
         bt_lim = u.get("backtest_monthly_limit") or 0
-        if ai_used > 0:
-            quota_ai_used += ai_used
         if ai_lim > 0:
+            quota_ai_used += u.get("ai_daily_used") or 0
             quota_ai_limit += ai_lim
-        if bt_used > 0:
-            quota_bt_used += bt_used
         if bt_lim > 0:
+            quota_bt_used += u.get("backtest_monthly_used") or 0
             quota_bt_limit += bt_lim
-        # 30 天内到期预警 (pro 且未过期)
+        if ai_lim > 0 or bt_lim > 0:
+            quota_users += 1
+
         exp = u.get("subscription_expires_at")
-        if exp and exp > now and exp <= now + 30 * day:
-            expiring.append(
-                {"id": u["id"], "email": u["email"], "expires_at": exp}
-            )
+        role = user_store.effective_role(u)
+        if exp:
+            if exp > now and exp <= now + 30 * day:
+                expiring.append({"id": u["id"], "email": u["email"], "expires_at": exp})
+            elif exp <= now and role == user_store.ROLE_PRO:
+                overdue.append({"id": u["id"], "email": u["email"], "expires_at": exp})
+
+        # 沉默：注册满 3 天、近 7 天无活跃
+        if created and age >= 3 * day and last < now - 7 * day:
+            silent.append({
+                "id": u["id"], "email": u["email"], "created_at": created,
+                "last_active_at": last,
+                "days_since_active": int((now - last) / day) if last else None,
+            })
+
+        flags = _feature_flags(int(u["id"]), settings.data_dir)
+        for k, v in flags.items():
+            if v:
+                feature[k] += 1
+
     expiring.sort(key=lambda x: x["expires_at"])
+    overdue.sort(key=lambda x: x["expires_at"])
+    silent.sort(key=lambda x: x["created_at"])
+
+    # 邀请码漏斗（仅邀请码库）
+    codes = user_store.list_invite_codes()
+    stats = user_store.invite_code_stats()
+    email_map = {u["email"]: u for u in users}
+    used_emails = {x["email"] for c in codes for x in c.get("uses", [])}
+    registered = [email_map[e] for e in used_emails if e in email_map]
+    activated = [u for u in registered if (u.get("last_active_at") or 0) >= now - 7 * day]
+    funnel = {
+        "generated": stats["total"],
+        "available": stats["available"],
+        "used": stats["used"],
+        "registered_users": len(registered),
+        "activated_7d": len(activated),
+    }
 
     pro = role_counts.get("pro", 0)
     free = role_counts.get("free", 0)
     paid_base = pro + free
+
+    # 行情时效
+    latest = None
+    try:
+        repo = request.app.state.repo
+        # 缓存为空时回退 DuckDB（冷启动/盘后管道刚跑完时缓存未必已热）
+        latest = repo.enriched_latest_date() or repo._latest_enriched_date_duckdb()
+    except Exception:  # noqa: BLE001
+        latest = None
+    lag = (datetime.now().date() - latest).days if latest else None
+    # 交易日滞后（跳过周末，节假日未单独扣除）— 周末的自然日滞后不算异常
+    lag_trading = None
+    if latest:
+        from datetime import timedelta
+        lag_trading = 0
+        d = latest
+        today = datetime.now().date()
+        while d < today:
+            d += timedelta(days=1)
+            if d.weekday() < 5:
+                lag_trading += 1
+
     return {
-        "total_users": total,
+        "generated_at": now,
+        "total_users": total_all,
         "new_users": {"today": new_today, "week": new_week, "month": new_month},
         "role_counts": role_counts,
         "pro_ratio": round(pro / paid_base, 4) if paid_base else 0.0,
-        "active_7d": user_store.count_active_users(7),
+        "active": {"d1": active1, "d7": active7, "d30": active30},
+        "active_7d": active7,
         "quota_usage": {
             "ai_daily_used": quota_ai_used,
             "ai_daily_limit": quota_ai_limit,
             "backtest_monthly_used": quota_bt_used,
             "backtest_monthly_limit": quota_bt_limit,
+            "users_with_quota": quota_users,
         },
         "expiring_30d": expiring,
+        "overdue_pro": overdue,
+        "silent_users": silent[:50],
+        "feature_usage": feature,
+        "invite_funnel": funnel,
+        "daily": user_store.daily_activity(30),
+        "freshness": {
+            "latest_bar_date": latest.isoformat() if latest else None,
+            "lag_days": lag,
+            "lag_trading_days": lag_trading,
+        },
     }
 
 

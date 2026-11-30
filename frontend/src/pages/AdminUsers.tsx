@@ -47,8 +47,9 @@ function QuotaCell({ user }: { user: AccountUser }) {
 export function AdminUsers() {
   const qc = useQueryClient()
   const [tab, setTab] = useState<'users' | 'invite' | 'ops'>('users')
+  const [quickFilter, setQuickFilter] = useState<'all' | 'active7' | 'silent'>('all')
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'pro' | 'free'>('all')
-  const [grantTarget, setGrantTarget] = useState<AccountUser | null>(null)
+  const [grantTarget, setGrantTarget] = useState<{ id: number; email: string } | null>(null)
   const [grantDays, setGrantDays] = useState(30)
 
   // 当前用户（权限守卫）
@@ -139,7 +140,14 @@ export function AdminUsers() {
       {tab === 'invite' ? (
         <InviteCodesPanel />
       ) : tab === 'ops' ? (
-        <OpsDashboard data={opsQuery.data} loading={opsQuery.isLoading} />
+        <OpsDashboard
+          data={opsQuery.data}
+          loading={opsQuery.isLoading}
+          refreshing={opsQuery.isFetching}
+          onRefresh={() => qc.invalidateQueries({ queryKey: ['admin-ops-summary'] })}
+          onDrill={f => { setQuickFilter(f); setTab('users') }}
+          onGrant={u => { setGrantTarget(u); setGrantDays(30) }}
+        />
       ) : (
       <>
       {/* 配额默认额度（管理员可调, 改完立即对该角色所有账号生效） */}
@@ -147,6 +155,16 @@ export function AdminUsers() {
 
       {/* 角色筛选 */}
       <div className="mx-4 mb-2 flex items-center justify-end gap-2">
+        <select
+          value={quickFilter}
+          onChange={e => setQuickFilter(e.target.value as typeof quickFilter)}
+          title="按活跃度筛选（基于最近访问，非登录时间）"
+          className="h-7 rounded-btn border border-border bg-base px-1.5 text-[11px] text-foreground outline-none focus:border-accent/50"
+        >
+          <option value="all">全部活跃度</option>
+          <option value="active7">近 7 天活跃</option>
+          <option value="silent">沉默（7 天未访问）</option>
+        </select>
         <span className="text-[11px] text-muted">角色筛选</span>
         <select
           value={roleFilter}
@@ -169,6 +187,7 @@ export function AdminUsers() {
               <th className="px-3 py-2 font-normal">角色</th>
               <th className="px-3 py-2 font-normal">状态</th>
               <th className="px-3 py-2 font-normal">专业版到期</th>
+              <th className="px-3 py-2 font-normal">最近活跃</th>
               <th className="px-3 py-2 font-normal">注册时间</th>
               <th className="px-3 py-2 font-normal">配额 (AI / 回测)</th>
               <th className="px-3 py-2 font-normal text-right">操作</th>
@@ -176,10 +195,15 @@ export function AdminUsers() {
           </thead>
           <tbody>
             {users.length === 0 && (
-              <tr><td colSpan={8} className="px-3 py-8 text-center text-muted">暂无用户</td></tr>
+              <tr><td colSpan={9} className="px-3 py-8 text-center text-muted">暂无用户</td></tr>
             )}
             {users
               .filter(u => roleFilter === 'all' || u.role === roleFilter)
+              .filter(u => {
+                if (quickFilter === 'all') return true
+                const active = (u.last_active_at || 0) >= Date.now() / 1000 - 7 * 86400
+                return quickFilter === 'active7' ? active : !active
+              })
               .map(u => (
               <tr key={u.id} className={cn('border-b border-border/60 last:border-0', !u.is_active && 'opacity-50')}>
                 <td className="px-3 py-2 font-mono text-muted">{u.id}</td>
@@ -197,6 +221,7 @@ export function AdminUsers() {
                     : <span className="inline-flex items-center gap-1 text-warning"><Ban className="h-3 w-3" />封禁</span>}
                 </td>
                 <td className="px-3 py-2">{fmtTime(u.subscription_expires_at)}</td>
+                <td className="px-3 py-2">{fmtTime(u.last_active_at || null)}</td>
                 <td className="px-3 py-2">{fmtTime(u.created_at)}</td>
                 <td className="px-3 py-2"><QuotaCell user={u} /></td>
                 <td className="px-3 py-2">
@@ -289,8 +314,9 @@ export function AdminUsers() {
 }
 
 /** 运营看板指标卡片 */
-function StatCard({ icon, label, value, sub, tone }: {
+function StatCard({ icon, label, value, sub, tone, onClick }: {
   icon: ReactNode; label: string; value: string; sub?: string; tone?: 'accent' | 'amber' | 'green'
+  onClick?: () => void
 }) {
   const toneCls = {
     accent: 'text-accent',
@@ -298,7 +324,10 @@ function StatCard({ icon, label, value, sub, tone }: {
     green: 'text-emerald-400',
   }[tone ?? 'accent']
   return (
-    <div className="rounded-card border border-border bg-surface/60 p-3">
+    <div
+      onClick={onClick}
+      className={cn('rounded-card border border-border bg-surface/60 p-3', onClick && 'cursor-pointer transition-colors hover:border-accent/40 hover:bg-accent/5')}
+    >
       <div className="mb-1 flex items-center gap-1.5 text-[11px] text-muted">
         <span className={toneCls}>{icon}</span>{label}
       </div>
@@ -309,7 +338,43 @@ function StatCard({ icon, label, value, sub, tone }: {
 }
 
 /** 运营看板（P2-1）— 聚合用户/活跃/转化/配额消耗/到期预警 */
-function OpsDashboard({ data, loading }: { data?: AdminOpsSummary; loading: boolean }) {
+function MiniBars({ rows, field, cls, unit }: {
+  rows: AdminOpsSummary['daily']
+  field: 'new_users' | 'logins'
+  cls: string
+  unit: string
+}) {
+  const max = Math.max(1, ...rows.map(r => r[field]))
+  const total = rows.reduce((a, r) => a + r[field], 0)
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between text-[10px] text-muted">
+        <span>{unit}</span>
+        <span className="font-mono">30 天合计 {total}</span>
+      </div>
+      <div className="flex h-14 items-end gap-[2px]">
+        {rows.map(r => (
+          <div key={r.date} className="group flex-1" title={`${r.date}：${r[field]}`}>
+            <div className={cn('w-full rounded-t transition-all', cls)} style={{ height: `${Math.max(2, (r[field] / max) * 56)}px` }} />
+          </div>
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-[10px] text-muted/60">
+        <span>{rows[0]?.date.slice(5) ?? ''}</span>
+        <span>{rows[rows.length - 1]?.date.slice(5) ?? ''}</span>
+      </div>
+    </div>
+  )
+}
+
+function OpsDashboard({ data, loading, refreshing, onRefresh, onDrill, onGrant }: {
+  data?: AdminOpsSummary
+  loading: boolean
+  refreshing?: boolean
+  onRefresh: () => void
+  onDrill: (f: 'active7' | 'silent') => void
+  onGrant: (u: { id: number; email: string }) => void
+}) {
   if (loading || !data) {
     return (
       <div className="mx-4 grid min-h-[30vh] place-items-center rounded-card border border-border bg-surface/30">
@@ -317,22 +382,106 @@ function OpsDashboard({ data, loading }: { data?: AdminOpsSummary; loading: bool
       </div>
     )
   }
-  const { role_counts: rc, new_users: nu, quota_usage: qu, expiring_30d: expiring } = data
+  const { role_counts: rc, new_users: nu, quota_usage: qu, expiring_30d: expiring, overdue_pro: overdue } = data
   const aiPct = qu.ai_daily_limit > 0 ? Math.round((qu.ai_daily_used / qu.ai_daily_limit) * 100) : 0
   const btPct = qu.backtest_monthly_limit > 0 ? Math.round((qu.backtest_monthly_used / qu.backtest_monthly_limit) * 100) : 0
+  const funnel = data.invite_funnel
+  const features = data.feature_usage
+  const fresh = data.freshness
+  const fPct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0)
+
   return (
     <div className="mx-4 mb-4 space-y-3">
+      {/* 数据时间 + 刷新 */}
+      <div className="flex items-center justify-between rounded-card border border-border bg-surface/40 px-3 py-1.5 text-[11px] text-muted">
+        <span>
+          数据截至 {new Date(data.generated_at * 1000).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
+          <span className="ml-2 text-muted/60">活跃口径：最近访问（10 分钟节流），非登录时间</span>
+        </span>
+        <button onClick={onRefresh} disabled={refreshing}
+          className="inline-flex h-6 items-center gap-1 rounded-btn border border-border px-2 text-[11px] text-muted transition-colors hover:text-foreground disabled:opacity-50 cursor-pointer">
+          {refreshing ? <Loader2 className="h-3 w-3 animate-spin" /> : <TrendingUp className="h-3 w-3" />}刷新
+        </button>
+      </div>
+
       {/* 核心指标 */}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        <StatCard icon={<Users className="h-3.5 w-3.5" />} label="总用户" value={String(data.total_users)} sub={`管理员 ${rc.admin} · 专业 ${rc.pro} · 免费 ${rc.free}`} tone="accent" />
-        <StatCard icon={<UserPlus className="h-3.5 w-3.5" />} label="新增用户" value={String(nu.month)} sub={`今日 ${nu.today} · 本周 ${nu.week} · 本月 ${nu.month}`} tone="green" />
-        <StatCard icon={<TrendingUp className="h-3.5 w-3.5" />} label="专业版转化率" value={`${(data.pro_ratio * 100).toFixed(1)}%`} sub="专业版 / (专业版+免费)" tone="amber" />
-        <StatCard icon={<Flame className="h-3.5 w-3.5" />} label="7 日活跃" value={String(data.active_7d)} sub="近 7 天登录去重用户" tone="accent" />
+        <StatCard icon={<Users className="h-3.5 w-3.5" />} label="总用户" value={String(data.total_users)}
+          sub={`管理员 ${rc.admin} · 专业 ${rc.pro} · 免费 ${rc.free}`} tone="accent" />
+        <StatCard icon={<UserPlus className="h-3.5 w-3.5" />} label="新增用户" value={String(nu.month)}
+          sub={`今日 ${nu.today} · 本周 ${nu.week} · 本月 ${nu.month}`} tone="green" />
+        <StatCard icon={<Flame className="h-3.5 w-3.5" />} label="近 7 天活跃" value={String(data.active.d7)}
+          sub={`今日 ${data.active.d1} · 30 天 ${data.active.d30} · 点击查看`} tone="accent"
+          onClick={() => onDrill('active7')} />
+        <StatCard icon={<TrendingUp className="h-3.5 w-3.5" />} label="专业版转化率"
+          value={`${(data.pro_ratio * 100).toFixed(1)}%`} sub="专业版 / (专业版+免费)" tone="amber" />
       </div>
-      {/* 配额消耗 */}
+
+      {/* 30 天趋势 */}
       <div className="rounded-card border border-border bg-surface/60 p-3">
         <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-muted">
-          <Activity className="h-3.5 w-3.5 text-accent" />配额消耗总量
+          <Activity className="h-3.5 w-3.5 text-accent" />近 30 天趋势
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <MiniBars rows={data.daily} field="new_users" cls="bg-emerald-400/60" unit="每日新增用户" />
+          <MiniBars rows={data.daily} field="logins" cls="bg-accent/60" unit="每日登录用户（新建会话）" />
+        </div>
+      </div>
+
+      {/* 邀请码漏斗 */}
+      <div className="rounded-card border border-border bg-surface/60 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
+            <Ticket className="h-3.5 w-3.5 text-accent" />邀请码漏斗（仅统计邀请码库）
+          </div>
+          <span className="text-[10px] text-muted/60">旧共享码不计入</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            { label: '已生成', v: funnel.generated, sub: `未使用 ${funnel.available}` },
+            { label: '已被使用', v: funnel.used, sub: '一码一人' },
+            { label: '已注册', v: funnel.registered_users, sub: '码 → 账号' },
+            { label: '7 日激活', v: funnel.activated_7d, sub: `激活率 ${fPct(funnel.activated_7d, funnel.registered_users)}%` },
+          ].map((x, i) => (
+            <div key={x.label} className="rounded-btn border border-border/60 bg-base/40 px-2 py-1.5">
+              <div className="text-[10px] text-muted">{i + 1}. {x.label}</div>
+              <div className="font-mono text-base text-foreground">{x.v}</div>
+              <div className="text-[10px] text-muted/70">{x.sub}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 功能使用 */}
+      <div className="rounded-card border border-border bg-surface/60 p-3">
+        <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-muted">
+          <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />功能使用人数
+        </div>
+        <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-5">
+          {([
+            ['paper', '模拟盘'], ['backtest', '回测'], ['monitor', '监控规则'],
+            ['ai', 'AI 报告'], ['custom_signal', '自定义信号'],
+          ] as const).map(([k, label]) => (
+            <div key={k}>
+              <div className="mb-1 flex justify-between text-muted">
+                <span>{label}</span>
+                <span className="font-mono text-foreground/90">{features[k]}/{data.total_users}</span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-muted/20">
+                <div className="h-full rounded-full bg-accent/70" style={{ width: `${fPct(features[k], data.total_users)}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 配额消耗 */}
+      <div className="rounded-card border border-border bg-surface/60 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
+            <Activity className="h-3.5 w-3.5 text-accent" />配额消耗
+          </div>
+          <span className="text-[10px] text-muted/60">分母仅含 {qu.users_with_quota} 个有额度用户</span>
         </div>
         <div className="grid grid-cols-2 gap-2 text-[11px]">
           <div>
@@ -355,6 +504,45 @@ function OpsDashboard({ data, loading }: { data?: AdminOpsSummary; loading: bool
           </div>
         </div>
       </div>
+
+      {/* 沉默用户 */}
+      <div className="rounded-card border border-border bg-surface/60 p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted">
+            <Ban className="h-3.5 w-3.5 text-warning" />沉默用户（注册满 3 天、近 7 天无访问）· {data.silent_users.length}
+          </div>
+          <button onClick={() => onDrill('silent')}
+            className="text-[11px] text-accent hover:underline cursor-pointer">在用户列表查看</button>
+        </div>
+        {data.silent_users.length === 0 ? (
+          <div className="py-2 text-[11px] text-muted/70">没有沉默用户，内测用户都在用。</div>
+        ) : (
+          <table className="w-full text-left text-[11px]">
+            <thead>
+              <tr className="border-b border-border/60 text-muted">
+                <th className="py-1 font-normal">邮箱</th>
+                <th className="py-1 font-normal text-right">注册时间</th>
+                <th className="py-1 font-normal text-right">多久没来</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.silent_users.slice(0, 10).map(u => (
+                <tr key={u.id} className="border-b border-border/40 last:border-0">
+                  <td className="py-1 text-foreground/90">{u.email}</td>
+                  <td className="py-1 text-right font-mono text-muted">{new Date(u.created_at * 1000).toLocaleDateString('zh-CN')}</td>
+                  <td className="py-1 text-right font-mono text-warning/90">
+                    {u.days_since_active == null ? '从未访问' : `${u.days_since_active} 天`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {data.silent_users.length > 10 && (
+          <div className="mt-1 text-[10px] text-muted/60">仅显示前 10 个，共 {data.silent_users.length} 个</div>
+        )}
+      </div>
+
       {/* 到期预警 */}
       <div className="rounded-card border border-border bg-surface/60 p-3">
         <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-muted">
@@ -368,6 +556,7 @@ function OpsDashboard({ data, loading }: { data?: AdminOpsSummary; loading: bool
               <tr className="border-b border-border/60 text-muted">
                 <th className="py-1 font-normal">邮箱</th>
                 <th className="py-1 font-normal text-right">到期日</th>
+                <th className="py-1 font-normal text-right">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -375,10 +564,47 @@ function OpsDashboard({ data, loading }: { data?: AdminOpsSummary; loading: bool
                 <tr key={e.id} className="border-b border-border/40 last:border-0">
                   <td className="py-1 text-foreground/90">{e.email}</td>
                   <td className="py-1 text-right font-mono text-amber-400/90">{new Date(e.expires_at * 1000).toLocaleDateString('zh-CN')}</td>
+                  <td className="py-1 text-right">
+                    <button onClick={() => onGrant(e)}
+                      className="inline-flex h-6 items-center gap-1 rounded-btn border border-amber-400/30 px-2 text-[10px] text-amber-400 hover:bg-amber-500/10 cursor-pointer">
+                      <Crown className="h-3 w-3" />续 30 天
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        )}
+      </div>
+
+      {/* 已过期仍为专业版 */}
+      {overdue.length > 0 && (
+        <div className="rounded-card border border-warning/30 bg-warning/5 p-3">
+          <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-warning">
+            <AlertTriangle className="h-3.5 w-3.5" />已过期但角色仍是专业版（{overdue.length}）
+          </div>
+          <div className="text-[11px] text-muted">
+            {overdue.map(o => o.email).join('、')}
+            <span className="ml-2 text-muted/70">建议续期或在用户列表改为免费版。</span>
+          </div>
+        </div>
+      )}
+
+      {/* 行情时效 */}
+      <div className="flex items-center justify-between rounded-card border border-border bg-surface/40 px-3 py-2 text-[11px]">
+        <span className="text-muted">行情数据（enriched 日线）</span>
+        {fresh.latest_bar_date ? (
+          <span className={cn('font-mono', (fresh.lag_trading_days ?? 0) > 1 ? 'text-amber-400' : 'text-emerald-400')}>
+            最新 {fresh.latest_bar_date}
+            {fresh.lag_trading_days != null && (
+              <span className="ml-2 text-muted">
+                滞后 {fresh.lag_trading_days} 个交易日
+                {fresh.lag_days != null && fresh.lag_days !== fresh.lag_trading_days && `（自然日 ${fresh.lag_days}）`}
+              </span>
+            )}
+          </span>
+        ) : (
+          <span className="text-muted/70">暂无数据日期</span>
         )}
       </div>
     </div>

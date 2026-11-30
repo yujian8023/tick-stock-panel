@@ -2254,6 +2254,7 @@ export interface AccountUser {
   email_verified: boolean
   subscription_expires_at: number | null
   created_at: number
+  last_active_at: number
   is_admin: boolean
   quotas: {
     ai_daily: { limit: number; used: number; unlimited: boolean }
@@ -2285,18 +2286,45 @@ export interface InviteCodeStats {
 
 /** 管理员运营看板聚合（/api/admin/ops/summary, P2-1） */
 export interface AdminOpsSummary {
+  generated_at: number
   total_users: number
   new_users: { today: number; week: number; month: number }
   role_counts: { admin: number; pro: number; free: number }
   pro_ratio: number
+  active: { d1: number; d7: number; d30: number }
   active_7d: number
   quota_usage: {
     ai_daily_used: number
     ai_daily_limit: number
     backtest_monthly_used: number
     backtest_monthly_limit: number
+    users_with_quota: number
   }
   expiring_30d: { id: number; email: string; expires_at: number }[]
+  overdue_pro: { id: number; email: string; expires_at: number }[]
+  silent_users: {
+    id: number
+    email: string
+    created_at: number
+    last_active_at: number
+    days_since_active: number | null
+  }[]
+  feature_usage: {
+    paper: number
+    backtest: number
+    monitor: number
+    ai: number
+    custom_signal: number
+  }
+  invite_funnel: {
+    generated: number
+    available: number
+    used: number
+    registered_users: number
+    activated_7d: number
+  }
+  daily: { date: string; new_users: number; logins: number }[]
+  freshness: { latest_bar_date: string | null; lag_days: number | null; lag_trading_days: number | null }
 }
 
 export interface CustomSourceConfig {

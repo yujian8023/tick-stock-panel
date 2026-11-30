@@ -187,6 +187,13 @@ def _migrate_schema() -> None:
         cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
         if "email_verified" not in cols:
             conn.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
+        if "last_active_at" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN last_active_at REAL NOT NULL DEFAULT 0")
+            # 历史行用最后一次会话时间回填，避免活跃度全部为 0
+            conn.execute(
+                "UPDATE users SET last_active_at = COALESCE("
+                "(SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = users.id), 0)"
+            )
         scols = {row["name"] for row in conn.execute("PRAGMA table_info(sessions)").fetchall()}
         if "created_at" not in scols:
             conn.execute("ALTER TABLE sessions ADD COLUMN created_at REAL NOT NULL DEFAULT 0")
@@ -377,13 +384,34 @@ def create_session(user_id: int) -> str:
     return token
 
 
-def count_active_users(days: int = 7) -> int:
-    """近 N 天登录过的去重用户数（按 session 创建时间）。"""
+_LAST_TOUCH: dict[int, float] = {}
+
+
+def touch_last_active(user_id: int, interval: float = 600) -> None:
+    """记录用户最近活跃时间；同一用户 interval 秒内直接跳过，避免每请求打库。"""
+    uid = int(user_id)
+    now = time.time()
+    if now - _LAST_TOUCH.get(uid, 0.0) < interval:
+        return
+    _LAST_TOUCH[uid] = now
+    try:
+        with _connect() as conn:
+            conn.execute("UPDATE users SET last_active_at = ? WHERE id = ?", (now, uid))
+    except Exception:  # noqa: BLE001
+        logger.debug("更新 last_active_at 失败 user_id=%s", uid, exc_info=True)
+
+
+def count_active_users(days: int = 7, include_zero: bool = True) -> int:
+    """近 N 天活跃的去重用户数。
+
+    口径：users.last_active_at（中间件按 10 分钟节流刷新），比 sessions.created_at 准确——
+    会话 cookie 有效期 30 天，长期不重新登录但持续使用的用户不会被漏算。
+    """
     _init_schema()
     cutoff = time.time() - days * 86400
     with _connect() as conn:
         row = conn.execute(
-            "SELECT COUNT(DISTINCT user_id) AS n FROM sessions WHERE created_at >= ?",
+            "SELECT COUNT(*) AS n FROM users WHERE last_active_at >= ?",
             (cutoff,),
         ).fetchone()
         return int(row["n"] if row else 0)
@@ -610,6 +638,7 @@ def public_user(user: dict[str, Any]) -> dict[str, Any]:
         "email_verified": bool(user.get("email_verified")),
         "subscription_expires_at": user.get("subscription_expires_at"),
         "created_at": user.get("created_at"),
+        "last_active_at": user.get("last_active_at") or 0,
         "is_admin": effective_role(user) == ROLE_ADMIN,
         "quotas": get_quotas(user),
     }
@@ -755,6 +784,28 @@ def set_invite_code_disabled(code_id: int, disabled: bool = True) -> bool:
     with _connect() as conn:
         cur = conn.execute("UPDATE invite_codes SET disabled=? WHERE id=?", (1 if disabled else 0, int(code_id)))
         return cur.rowcount == 1
+
+
+def daily_activity(days: int = 30) -> list[dict[str, Any]]:
+    """近 N 天每日注册数 / 登录去重用户数（本地时区分桶）。"""
+    _init_schema()
+    days = max(7, min(int(days), 90))
+    t = time.localtime(time.time())
+    today0 = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+    start = today0 - (days - 1) * 86400
+    keys = [time.strftime("%Y-%m-%d", time.localtime(start + i * 86400)) for i in range(days)]
+    created = dict.fromkeys(keys, 0)
+    login: dict[str, set[int]] = {k: set() for k in keys}
+    with _connect() as conn:
+        for r in conn.execute("SELECT created_at FROM users WHERE created_at >= ?", (start,)).fetchall():
+            k = time.strftime("%Y-%m-%d", time.localtime(r["created_at"]))
+            if k in created:
+                created[k] += 1
+        for r in conn.execute("SELECT user_id, created_at FROM sessions WHERE created_at >= ?", (start,)).fetchall():
+            k = time.strftime("%Y-%m-%d", time.localtime(r["created_at"]))
+            if k in login:
+                login[k].add(int(r["user_id"]))
+    return [{"date": k, "new_users": created[k], "logins": len(login[k])} for k in keys]
 
 
 def count_users() -> int:

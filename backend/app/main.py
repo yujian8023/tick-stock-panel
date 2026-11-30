@@ -585,6 +585,8 @@ async def auth_middleware(request: Request, call_next):
         current_user = user_store_service.get_user_by_token(user_token)
         if current_user is not None:
             request.state.user = current_user
+            # 活跃度埋点：按用户 10 分钟节流，用于运营看板（比会话创建时间准）
+            user_store_service.touch_last_active(current_user["id"])
             # 注入租户上下文: 该请求的私有业务数据落盘到用户专属目录
             from app.services import tenant as tenant_service
             tenant_service.set_current_user(current_user["id"])
