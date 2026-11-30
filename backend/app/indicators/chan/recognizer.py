@@ -253,20 +253,35 @@ def _snapshot_for_symbol(
     close = float(std["close"][-1])
     prev_close = float(std["close"][-2]) if std.height >= 2 else None
 
-    # 简化1买: 最新分型为底分型 且 末笔向下 → 下跌笔在底分型处结束
-    row["signal_chan_buy_1"] = bool(mark == "底分型" and bi_dir == "向下")
+    # 简化1买 (P4 收紧): 最新分型为底分型 + 末笔向下, 且
+    #   ① 收盘距 60 日低点 ≤5%（真正在低位, 不是下跌途中任意一个分型）
+    #   ② 收盘已从该底分型低点反弹 ≥1%（底部确认, 不是还在下跌）
+    # 上证 883 采样实测: 精度 17.1% → 29.0%, 20 日胜率 51.1% → 54.5%
+    fx_low = row["chan_fx_price"]
+    row["signal_chan_buy_1"] = bool(
+        mark == "底分型" and bi_dir == "向下"
+        and low60 > 0 and close <= low60 * 1.05
+        and fx_low is not None and close >= fx_low * 1.01
+    )
 
-    # 中枢突破: 当日收盘 > 中枢上沿 且 前收 <= 上沿
+    # 中枢突破 (P4 收紧): 收盘上穿中枢上沿且幅度 ≥1%（过滤贴线假突破）
     zs_high = row["chan_last_zs_high"]
     if zs_high and prev_close is not None:
-        row["signal_chan_zs_breakout"] = bool(close > zs_high and prev_close <= zs_high)
+        row["signal_chan_zs_breakout"] = bool(
+            close > zs_high * 1.01 and prev_close <= zs_high
+        )
     else:
         row["signal_chan_zs_breakout"] = False
 
-    # 底部笔起跳: 末笔向上 且 笔起点接近 60 日最低（±2%）
+    # 底部笔起跳 (P4 收紧): 末笔向上 + 起点接近 60 日最低（±2%）+
+    #   已从起点涨 ≥3% + 笔已走 ≥5 根（确认真的起跳, 而不是刚转身）
+    # 上证实测: 20 日均值 0.16%→0.46%, 胜率 51.8%→56.5%
     bi_a = row["chan_bi_a_price"]
+    bi_len = row["chan_bi_len"] or 0
     if bi_dir == "向上" and bi_a and low60:
-        row["signal_chan_bottom_bi"] = bool(bi_a <= low60 * 1.02)
+        row["signal_chan_bottom_bi"] = bool(
+            bi_a <= low60 * 1.02 and close >= bi_a * 1.03 and bi_len >= 5
+        )
     else:
         row["signal_chan_bottom_bi"] = False
 

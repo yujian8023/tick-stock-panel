@@ -227,9 +227,9 @@ ENRICHED_COLUMNS: dict[str, dict[str, str]] = {
     "chan_last_zs_high":       "缠论最新中枢上沿",
     "chan_last_zs_low":        "缠论最新中枢下沿",
     "chan_low_60d":            "识别窗口60日最低价(底部判定基准)",
-    "signal_chan_buy_1":       "缠论简化1买: 最新分型为底分型且末笔向下",
-    "signal_chan_zs_breakout": "缠论中枢突破: 收盘突破最新中枢上沿",
-    "signal_chan_bottom_bi":   "缠论底部笔起跳: 末笔向上且起点贴近60日最低(±2%)",
+    "signal_chan_buy_1":       "缠论简化1买: 底分型+末笔向下, 且收盘距60日低点≤5%、已从分型低点反弹≥1%",
+    "signal_chan_zs_breakout": "缠论中枢突破: 收盘上穿最新中枢上沿且幅度≥1%",
+    "signal_chan_bottom_bi":   "缠论底部笔起跳: 末笔向上、起点贴近60日最低(±2%)、已涨≥3%且笔长≥5根",
     # ── JOIN 列 (由 repository 从 instruments 表补充) ───
     "name":                    "股票名称 (来自 instruments)",
     "total_shares":            "总股本 (来自 instruments)",
