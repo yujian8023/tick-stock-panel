@@ -61,6 +61,13 @@ tar -xzf backups/state/state-最新.tar.gz -C tsp-data
 docker exec tsp sh -c "kill 1"   # 约 55 秒后恢复
 ```
 
+## 4.5 可用性探测
+
+- 脚本：`tsp-src/scripts/watch_health.sh`，launchd `com.lazhuzai.health`，每 10 分钟一次
+- 同时探测公网 `https://beta.lazhuzai.com/api/accounts/status` 与本机 `127.0.0.1:3018`，结果写 `backups/health.log`
+- 连续 3 次失败弹 macOS 通知（只打断 momentary 抖动，不刷屏）；恢复时记一条 `RECOVERED`
+- 局限：电脑睡眠时脚本不运行，覆盖不到"整机离线"；要覆盖这种情况需外部 uptime 服务（见待办）
+
 ## 5. 部署与容器管理
 
 容器由脚本启动，不再手敲 `docker run`：
@@ -107,7 +114,8 @@ NAME=tsp IMAGE=tsp-secondary:dev-20261130 ./scripts/run_container.sh
 
 - [x] 端口收敛到 127.0.0.1 + 启动参数固化成 `scripts/run_container.sh`
 - [x] 发版流程固化成 `scripts/local_deploy.sh`（含 `--commit` 镜像固化）
-- [ ] 外部可用性探测（uptime 监控 + 掉线通知到邮箱/微信）
+- [x] 本机可用性探测（10 分钟一次 + 连续失败弹通知，`scripts/watch_health.sh`）
+- [ ] 外部 uptime 监控（覆盖整机离线/睡眠，掉线通知到邮箱或微信）
 - [ ] 做T 信号与实时数据的「数据源断供」显式提示
 - [ ] 模拟盘虚拟资金标识常驻
 - [ ] 统一免责声明页脚 / 首次登录弹窗
