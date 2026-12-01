@@ -186,6 +186,24 @@ def get_minute_sync_days() -> int:
     return max(1, min(30, load().get("minute_sync_days", 5)))
 
 
+def get_minute_lab_preheat_enabled() -> bool:
+    """做T实验室样本池的盘后预热开关。默认开：固定 11 只、每天 1 次请求/票。"""
+    return bool(load().get("minute_lab_preheat_enabled", True))
+
+
+def get_minute_lab_universe() -> list[str] | None:
+    """实验室样本池覆盖（可选）。未配置返回 None，由服务层用默认 11 只。"""
+    raw = load().get("minute_lab_universe")
+    if not isinstance(raw, list):
+        return None
+    out: list[str] = []
+    for item in raw:
+        s = str(item or "").strip().upper()
+        if s and s not in out:
+            out.append(s)
+    return out or None
+
+
 def get_minute_sync_segment_days() -> int:
     """分钟 K 拉取的单段大小(交易日)。默认 20,范围 [5, 30]。
 

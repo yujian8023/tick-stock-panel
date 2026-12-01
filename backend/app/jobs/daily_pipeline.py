@@ -709,6 +709,33 @@ def run_now(
     else:
         skipped.append("preheat_minute")
 
+    # Step 2.5c: 做T实验室样本池预热 — 固定池逐日累积，不依赖上面的
+    # 「全市场分钟同步」开关（免费源没有批量能力，那一步恒被跳过）。
+    # 幂等：当日分区已有该票就跳过；漏跑一天由 2 天窗口次日照样补齐。
+    lab_stat: dict = {}
+    if preferences.get_minute_lab_preheat_enabled():
+        try:
+            from app.services import minute_lab_preheat
+
+            lab_stat = minute_lab_preheat.preheat_lab(repo, capset)
+            if lab_stat.get("skipped_reason"):
+                skipped.append("preheat_lab")
+                logger.info("preheat_lab skipped: %s", lab_stat["skipped_reason"])
+            else:
+                emit(
+                    "preheat_lab", 94,
+                    f"做T样本池预热: 新补 {lab_stat['synced']} 只/{lab_stat['rows']} 行"
+                    f", 已齐 {lab_stat['skipped_today']} 只, 分区 {lab_stat['dates']} 天",
+                    skip_log=True,
+                )
+                if lab_stat["rows"]:
+                    _invalidate("minute")
+        except Exception as e:  # noqa: BLE001
+            logger.warning("preheat_lab failed: %s", e)
+            skipped.append("preheat_lab")
+    else:
+        skipped.append("preheat_lab")
+
     # Step 2.6: 市场环境(regime) 增量计算 — enriched 已就绪后聚合环境指标。
     # 双检测(缺口+stale), 自动补算遗漏/被覆写的日。软失败: 不阻断主管道。
     # 默认关闭: regime 是本地聚合计算(非拉取), 首次/regime 表为空时需全量回填
