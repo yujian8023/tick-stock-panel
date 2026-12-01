@@ -369,6 +369,42 @@ export interface TFitProfile {
   }
 }
 
+export type SectorStage = 'seed' | 'ignite' | 'accel' | 'climax' | 'ebb'
+
+export interface SectorLifecycleEvent {
+  date: string
+  type: string
+  label: string
+}
+
+export interface SectorLifecycleRow {
+  sector: string
+  stage: SectorStage
+  stage_label: string
+  days_in_stage: number
+  date: string
+  metrics: {
+    avg_pct: number | null
+    r3: number | null
+    r5: number | null
+    vol_ratio: number | null
+    limit_ups: number
+    count: number
+    amount: number | null
+    ma20_gap_pct: number | null
+  }
+  events: SectorLifecycleEvent[]
+}
+
+export interface SectorLifecycle {
+  date: string
+  kind: 'concept' | 'industry'
+  rows: SectorLifecycleRow[]
+  stats: Record<string, number>
+  note?: string
+  total?: number
+}
+
 export interface TSignalResponse {
   symbol: string
   date: string
@@ -3300,6 +3336,12 @@ export const api = {
     request<TFitProfile>(
       `/api/intraday/t-fit?symbol=${encodeURIComponent(symbol)}${date ? `&trade_date=${date}` : ''}`
         + (autoBackfill ? '' : '&auto_backfill=false'),
+    ),
+  sectorLifecycle: (kind: 'concept' | 'industry', asOf?: string, source?: 'ths' | 'em') =>
+    request<SectorLifecycle>(
+      `/api/sector-lifecycle?kind=${kind}${asOf ? `&as_of=${asOf}` : ''}${
+        source ? `&source=${source}` : ''
+      }`,
     ),
   indexList: (q: string, limit = 60) =>
     request<{ rows: { symbol: string; name: string }[]; count: number; total: number }>(

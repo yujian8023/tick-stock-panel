@@ -18,13 +18,14 @@ import { AnalysisConfigDialog, PresetFetchState, type AnalysisFieldConfig } from
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import { toNavItems, type NavItem } from '@/lib/listNav'
 import { RpsRotationDialog } from '@/components/RpsRotationDialog'
-import { api, type MarketSnapshotRow } from '@/lib/api'
+import { api, type MarketSnapshotRow, type SectorStage, type SectorLifecycleRow } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { storage } from '@/lib/storage'
 import { fmtBigNum, fmtPct, priceColorClass } from '@/lib/format'
 import { cn } from '@/lib/cn'
 import { resolveDimension, type DimensionGroup, type StockRow } from '@/lib/analysis-adapter'
 import { SectorRotationCard } from '@/components/SectorRotationCard'
+import { SectorStageBadge, SectorEventTimeline, StageFilterChips } from '@/components/SectorStageBadge'
 
 const KEYWORDS = ['concept', '概念', 'theme', '题材', '板块']
 const CANDIDATE_FIELDS = ['concept', '概念', 'theme', '题材', '板块', 'concept_name', '概念名称']
@@ -64,6 +65,8 @@ interface ConceptStat {
   leader: EnrichedStock | null
   heatScore: number
   riskScore: number
+  /** 生命周期阶段（P0-2），来自 /api/sector-lifecycle */
+  lc?: SectorLifecycleRow | null
 }
 
 function loadConfig(): AnalysisFieldConfig {
@@ -251,6 +254,19 @@ export function ConceptAnalysis() {
   }, [])
   const [showRps, setShowRps] = useState(false)
 
+  const [stageFilter, setStageFilter] = useState<SectorStage | 'all'>('all')
+
+  // 生命周期阶段（P0-2）：板块日线由当日成分等权合成，2 分钟缓存
+  const lifecycleQuery = useQuery({
+    queryKey: ['sector-lifecycle', 'concept'],
+    queryFn: () => api.sectorLifecycle('concept'),
+    staleTime: 120_000,
+  })
+  const lifecycleMap = useMemo(
+    () => new Map((lifecycleQuery.data?.rows ?? []).map(r => [r.sector, r])),
+    [lifecycleQuery.data?.rows],
+  )
+
   const configsQuery = useQuery({ queryKey: QK.extData, queryFn: api.extDataList })
   const availableConfigs = configsQuery.data?.items ?? []
   // 用户配置的 configId 可能已失效 (扩展数据被删除), 此时回退到自动选择,
@@ -297,13 +313,15 @@ export function ConceptAnalysis() {
     return resolved.groups
       .map(g => calcConceptStat(g, marketMap))
       .filter(s => s.count > 0)
-  }, [resolved.groups, marketMap])
+      .map(s => ({ ...s, lc: lifecycleMap.get(s.key) ?? null }))
+  }, [resolved.groups, marketMap, lifecycleMap])
 
   const filteredStats = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const base = q ? stats.filter(s => s.key.toLowerCase().includes(q)) : stats
-    return [...base].sort(statSort(sortMode))
-  }, [stats, search, sortMode])
+    const bySearch = q ? stats.filter(s => s.key.toLowerCase().includes(q)) : stats
+    const byStage = stageFilter === 'all' ? bySearch : bySearch.filter(s => s.lc?.stage === stageFilter)
+    return [...byStage].sort(statSort(sortMode))
+  }, [stats, search, sortMode, stageFilter])
 
   const selected = filteredStats.find(s => s.key === selectedKey) ?? filteredStats[0] ?? null
   const leading = useMemo(() => [...stats].sort(statSort('heat')).slice(0, 10), [stats])
@@ -414,6 +432,9 @@ export function ConceptAnalysis() {
                 selectedKey={selected?.key ?? null}
                 search={search}
                 sortMode={sortMode}
+                stage={stageFilter}
+                stageStats={lifecycleQuery.data?.stats}
+                onStage={setStageFilter}
                 onSearch={v => { setSearch(v); setSelectedKey(null) }}
                 onSort={setSortMode}
                 onSelect={setSelectedKey}
@@ -638,6 +659,9 @@ function ConceptRail({
   selectedKey,
   search,
   sortMode,
+  stage,
+  stageStats,
+  onStage,
   onSearch,
   onSort,
   onSelect,
@@ -646,6 +670,9 @@ function ConceptRail({
   selectedKey: string | null
   search: string
   sortMode: SortMode
+  stage: SectorStage | 'all'
+  stageStats?: Record<string, number>
+  onStage: (v: SectorStage | 'all') => void
   onSearch: (v: string) => void
   onSort: (v: SortMode) => void
   onSelect: (v: string) => void
@@ -668,6 +695,7 @@ function ConceptRail({
             <button key={key} onClick={() => onSort(key)} className={cn('py-1.5 transition-colors', sortMode === key ? 'bg-accent/15 text-accent' : 'bg-base text-muted hover:text-foreground')}>{label}</button>
           ))}
         </div>
+        <StageFilterChips value={stage} onChange={onStage} stats={stageStats} className="mt-2" />
       </div>
       <div className="max-h-[620px] overflow-auto rounded-lg border border-border/50">
         {stats.map(item => {
@@ -676,6 +704,7 @@ function ConceptRail({
             <button key={item.key} onClick={() => onSelect(item.key)} className={cn('w-full border-b border-border/50 px-2.5 py-2 text-left transition-colors last:border-b-0', active ? 'bg-blue-400/[0.08]' : 'hover:bg-elevated/40')}>
               <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{item.key}</span>
+                <SectorStageBadge row={item.lc} compact />
                 <span className={cn('font-mono text-xs', priceColorClass(item.avgPct))}>{item.avgPct != null ? fmtPct(item.avgPct) : '—'}</span>
               </div>
               <div className="mt-1 flex items-center gap-2 text-[10px] text-muted">
@@ -702,10 +731,28 @@ function ConceptFocus({ stat, onStockClick, activeSymbol }: { stat: ConceptStat 
       <div className="shrink-0 border-b border-border px-5 py-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <h3 className="truncate text-xl font-semibold text-foreground">{stat.key}</h3>
+              <SectorStageBadge row={stat.lc} />
               <span className="rounded-full bg-blue-400/10 px-2 py-0.5 text-[10px] text-blue-300">强度 {stat.heatScore.toFixed(0)}</span>
+              {stat.lc && stat.lc.days_in_stage > 0 && (
+                <span className="text-[10px] text-muted">阶段第 {stat.lc.days_in_stage + 1} 天</span>
+              )}
             </div>
+            {stat.lc && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+                <span>
+                  近3日 <span className="font-mono text-foreground/80">{stat.lc.metrics.r3 != null ? `${stat.lc.metrics.r3.toFixed(1)}%` : '—'}</span>
+                  <span className="mx-1.5 text-muted/40">·</span>
+                  近5日 <span className="font-mono text-foreground/80">{stat.lc.metrics.r5 != null ? `${stat.lc.metrics.r5.toFixed(1)}%` : '—'}</span>
+                  <span className="mx-1.5 text-muted/40">·</span>
+                  量比 <span className="font-mono text-foreground/80">{stat.lc.metrics.vol_ratio != null ? stat.lc.metrics.vol_ratio.toFixed(2) : '—'}</span>
+                  <span className="mx-1.5 text-muted/40">·</span>
+                  涨停 <span className="font-mono text-foreground/80">{stat.lc.metrics.limit_ups}</span>
+                </span>
+                <SectorEventTimeline events={stat.lc.events} />
+              </div>
+            )}
             <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
               <span>{stat.count} 只成分</span>
               <span className={priceColorClass(stat.avgPct)}>平均 {stat.avgPct != null ? fmtPct(stat.avgPct) : '—'}</span>
@@ -714,7 +761,7 @@ function ConceptFocus({ stat, onStockClick, activeSymbol }: { stat: ConceptStat 
               {stat.avgTurnover != null && <span>均换手 {stat.avgTurnover.toFixed(2)}%</span>}
             </div>
           </div>
-          <div className="grid grid-cols-5 gap-2 lg:w-[520px]">
+          <div className="grid shrink-0 grid-cols-5 gap-2 lg:w-[520px]">
             <MiniStat label="均涨" value={stat.avgPct != null ? fmtPct(stat.avgPct) : '—'} cls={priceColorClass(stat.avgPct)} />
             <MiniStat label="中位" value={stat.medianPct != null ? fmtPct(stat.medianPct) : '—'} cls={priceColorClass(stat.medianPct)} />
             <MiniStat label="强势" value={`${stat.strongCount}`} cls="text-bull" />
