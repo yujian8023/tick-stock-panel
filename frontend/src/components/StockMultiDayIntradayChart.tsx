@@ -66,6 +66,7 @@ export function StockMultiDayIntradayChart({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['kline-minute-range', symbol] }),
         queryClient.invalidateQueries({ queryKey: ['kline-minute', symbol] }),
+        queryClient.invalidateQueries({ queryKey: ['intraday-t-fit', symbol] }),
       ])
     },
     onError: (e: Error) => {
@@ -85,10 +86,11 @@ export function StockMultiDayIntradayChart({
   const queryError = sessions.length === 0 ? history.error ?? latest.error : null
   const isIndex = history.data?.asset_type === 'index' || latest.data?.asset_type === 'index'
 
-  // 做T适配度画像: 独立于分时行情的轻量统计, 60s 缓存, 指数不展示
+  // 做T适配度画像: 独立于分时行情的轻量统计, 60s 缓存, 指数不展示。
+  // auto_backfill=false: 本组件下面的 autoSync 已在打开时补齐, 不让画像再排一次重复拉取。
   const tFit = useQuery({
     queryKey: ['intraday-t-fit', symbol],
-    queryFn: () => api.intradayTFit(symbol),
+    queryFn: () => api.intradayTFit(symbol, undefined, false),
     enabled: !!symbol && !isIndex,
     staleTime: 60_000,
   })

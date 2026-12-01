@@ -618,6 +618,19 @@ def _fit_recommend(profile: str, ac1: float, er: float, vol_bps: float,
     return strategies, suggest, notes
 
 
+def invalidate_fit_cache(symbol: str) -> int:
+    """清掉某票所有交易日的画像缓存, 返回清除条数。
+
+    分钟K补齐完成后必须调用: 否则之前算出的 "no_minute_data" 结论会被缓存
+    继续返回最多 60s, 用户会看到 "正在补齐" 却迟迟不出画像。
+    """
+    sym = (symbol or "").strip().upper()
+    keys = [k for k in list(_FIT_CACHE) if k[0].strip().upper() == sym]
+    for k in keys:
+        _FIT_CACHE.pop(k, None)
+    return len(keys)
+
+
 def compute_t_fit(repo, data_dir: Path, symbol: str, trade_date: date,
                   days: int = 5) -> dict:
     """做T适配度画像。样本不足时返回 {insufficient: True, ...}。"""

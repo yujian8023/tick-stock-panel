@@ -20,6 +20,21 @@ from sse_starlette.sse import EventSourceResponse
 router = APIRouter(prefix="/api/intraday", tags=["quotes"])
 
 
+def _fit_with_backfill(fit: dict, symbol: str, repo, capset, reason: str) -> dict:
+    """画像样本不足时顺手排一次分钟补齐 (打开即补齐), 并带上状态给前端。
+
+    compute_t_fit 返回的是缓存里的同一 dict 对象, 这里必须浅拷贝再写 backfill,
+    否则补齐状态会污染 60s 缓存的返回值。
+    """
+    out = dict(fit)
+    # no_minute_data: 完全没落库; not_enough_days: 只有 1-2 天, 补一次 5 日也可能补够
+    if out.get("insufficient") and out.get("reason") in ("no_minute_data", "not_enough_days"):
+        from app.services import minute_backfill
+
+        out["backfill"] = minute_backfill.kick(symbol, repo, capset, reason=reason)
+    return out
+
+
 def _get_quote_service(request: Request):
     """获取全局 QuoteService。"""
     return getattr(request.app.state, "quote_service", None)
@@ -259,7 +274,10 @@ def intraday_t_signals(
         "date": str(d),
         "signals": signals,
         "coefficients": coeffs,
-        "fit": intraday_t_signal.compute_t_fit(repo, data_dir, symbol, d),
+        "fit": _fit_with_backfill(
+            intraday_t_signal.compute_t_fit(repo, data_dir, symbol, d),
+            symbol, repo, capset, "t_signals",
+        ),
         "data_status": data_status,
     }
 
@@ -269,11 +287,13 @@ def intraday_t_fit(
     request: Request,
     symbol: str = Query(..., min_length=1, max_length=32),
     trade_date: date | None = Query(None, description="交易日, 默认今天"),
+    auto_backfill: bool = Query(True, description="样本不足时后台补一次近 5 日分钟K"),
 ):
     """做T适配度画像: 近 5 日分钟特征 (ac1 / 趋势效率 / 分钟波动 / 日均振幅)。
 
     返回是否适合做T、属于哪一类标的、建议的策略方向与粗参数。
     纯只读, 不落盘, 不构成投资建议。
+    auto_backfill=false 供前端已自带补齐流程的页面使用, 避免同一票重复拉取。
     """
     from app.services import intraday_t_signal
 
@@ -282,4 +302,8 @@ def intraday_t_fit(
     if repo is None:
         return {"symbol": symbol, "date": str(d), "insufficient": True,
                 "reason": "repo_unavailable"}
-    return intraday_t_signal.compute_t_fit(repo, repo.store.data_dir, symbol, d)
+    fit = intraday_t_signal.compute_t_fit(repo, repo.store.data_dir, symbol, d)
+    if not auto_backfill:
+        return fit
+    capset = getattr(request.app.state, "capabilities", None)
+    return _fit_with_backfill(fit, symbol, repo, capset, "t_fit")

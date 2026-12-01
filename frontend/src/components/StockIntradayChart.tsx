@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Loader2, WifiOff } from 'lucide-react'
 import { api, type MinuteKlineRow } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { klineMinuteQueryOptions, minuteRefetchInterval } from '@/lib/kline'
 import { EChartsIntraday } from '@/components/EChartsIntraday'
-import { TFitBadge } from '@/components/TFitBadge'
+import { TFitBadge, tFitPollMs } from '@/components/TFitBadge'
 import { cn } from '@/lib/cn'
 import type { DailySummary } from '@/lib/intraday-chart'
 
@@ -72,6 +72,33 @@ export function StockIntradayChart({
     refetchInterval: minuteRefetchInterval(refetchIntervalMs),
   })
 
+  // 打开即补齐: 右栏没有分钟数据时 tSignals 不会发请求, 画像也就无从触发补齐,
+  // 所以这里挂一条独立的 t-fit 查询 (有分钟数据后改由 tSignals 携带, 不重复请求)。
+  const tFit = useQuery({
+    // 'auto' 后缀: 与「分时」tab (MultiDay, auto_backfill=false) 的缓存条目分开,
+    // 否则同一 key 下两个 queryFn 会互相覆盖, 补齐行为不稳定
+    queryKey: ['intraday-t-fit', symbol, 'auto'],
+    queryFn: () => api.intradayTFit(symbol),
+    enabled: !!symbol && !isIndex && minuteRows.length === 0,
+    staleTime: 60_000,
+    refetchInterval: (q) => tFitPollMs(q.state.data, q.state.dataUpdateCount),
+  })
+
+  // 补齐完成 (画像从"样本不足"变为可用) 后拉一次分钟数据与信号, 让分时图自动出现
+  const fitReadyRef = useRef(false)
+  useEffect(() => {
+    const d = tFit.data
+    if (!d) return
+    const ready = !d.insufficient
+    if (ready && !fitReadyRef.current) {
+      fitReadyRef.current = true
+      qc.invalidateQueries({ queryKey: ['kline-minute', symbol] })
+      qc.invalidateQueries({ queryKey: ['t-signals', symbol] })
+    } else if (!ready) {
+      fitReadyRef.current = false
+    }
+  }, [tFit.data, qc, symbol])
+
   useEffect(() => {
     setMinuteDismissed(false)
     onPriceHover?.(null)
@@ -109,7 +136,7 @@ export function StockIntradayChart({
 
   if (!symbol || !date) return null
 
-  const fit = tSignals.data?.fit
+  const fit = tSignals.data?.fit ?? tFit.data
   // 画像卡占约 58px, 有画像时压缩图表高度, 保持与左侧日K大致等高
   const chartHeight = fit ? Math.max(200, height - 58) : height
 

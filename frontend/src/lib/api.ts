@@ -362,6 +362,11 @@ export interface TFitProfile {
   strategies?: TFitStrategy[]
   notes?: string[]
   disclaimer?: string
+  /** 样本不足且已触发后台补齐时返回 (打开即补齐); 不触发时缺省 */
+  backfill?: {
+    status: 'queued' | 'cooldown' | 'busy' | 'unsupported'
+    message: string
+  }
 }
 
 export interface TSignalResponse {
@@ -3291,9 +3296,10 @@ export const api = {
     request<TSignalResponse>(
       `/api/intraday/t-signals?symbol=${encodeURIComponent(symbol)}${date ? `&date=${date}` : ''}`,
     ),
-  intradayTFit: (symbol: string, date?: string) =>
+  intradayTFit: (symbol: string, date?: string, autoBackfill = true) =>
     request<TFitProfile>(
-      `/api/intraday/t-fit?symbol=${encodeURIComponent(symbol)}${date ? `&trade_date=${date}` : ''}`,
+      `/api/intraday/t-fit?symbol=${encodeURIComponent(symbol)}${date ? `&trade_date=${date}` : ''}`
+        + (autoBackfill ? '' : '&auto_backfill=false'),
     ),
   indexList: (q: string, limit = 60) =>
     request<{ rows: { symbol: string; name: string }[]; count: number; total: number }>(

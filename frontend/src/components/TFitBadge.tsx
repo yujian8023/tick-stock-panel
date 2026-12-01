@@ -1,4 +1,4 @@
-import { Activity, Info } from 'lucide-react'
+import { Activity, Info, Loader2 } from 'lucide-react'
 import type { TFitProfile } from '@/lib/api'
 import { cn } from '@/lib/cn'
 
@@ -50,10 +50,34 @@ function Metric({
   )
 }
 
+/**
+ * 补齐期轮询间隔: 只在"样本不足且已排队补分钟K"时返回 12s, 最多 10 次(约 2 分钟),
+ * 补够一次后自动停; 用于打开即补齐的"补齐后自动出现"。
+ */
+export function tFitPollMs(
+  fit?: TFitProfile | null,
+  updateCount = 0,
+): number | false {
+  if (!fit?.insufficient) return false
+  const st = fit.backfill?.status
+  if (st !== 'queued' && st !== 'cooldown' && st !== 'busy') return false
+  return updateCount < 10 ? 12_000 : false
+}
+
 export function TFitBadge({ fit, className }: { fit?: TFitProfile | null; className?: string }) {
   if (!fit) return null
 
   if (fit.insufficient) {
+    // 打开即补齐: 后端在该票样本不足时自动排一次分钟补齐, 前端按 backfill 状态
+    // 区分"排队/补齐中"、"数据源不支持"和"补齐也没补够"，并配合轮询自动刷新。
+    const bf = fit.backfill
+    const syncing =
+      bf?.status === 'queued' || bf?.status === 'cooldown' || bf?.status === 'busy'
+    const text = syncing
+      ? '正在补齐近 5 日分钟K，补齐后自动生成'
+      : bf?.status === 'unsupported'
+        ? bf.message
+        : REASON_TEXT[fit.reason ?? ''] ?? '分钟样本不足'
     return (
       <div
         className={cn(
@@ -61,8 +85,12 @@ export function TFitBadge({ fit, className }: { fit?: TFitProfile | null; classN
           className,
         )}
       >
-        <Info className="h-3 w-3 shrink-0" />
-        <span>做T画像：{REASON_TEXT[fit.reason ?? ''] ?? '分钟样本不足'}</span>
+        {syncing ? (
+          <Loader2 className="h-3 w-3 shrink-0 animate-spin text-primary" />
+        ) : (
+          <Info className="h-3 w-3 shrink-0" />
+        )}
+        <span>做T画像：{text}</span>
       </div>
     )
   }

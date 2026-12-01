@@ -680,6 +680,35 @@ def run_now(
         else:
             logger.info("sync_minute skipped: user disabled")
 
+    # Step 2.5b: 自选股分钟预热 — 不要求 kline.minute.batch 能力, 只认"分钟源是否可拉"
+    # (默认内置 stocksdk 免费源即可)。全市场批量在这一步之上, 免费源环境永远被跳过,
+    # 预热保证每个用户的自选票第二天打开就有做T画像。限量+超时, 软失败不阻断管道。
+    preheat_stat: dict = {}
+    if preferences.get_minute_sync_enabled():
+        try:
+            from app.services import minute_preheat
+
+            preheat_stat = minute_preheat.preheat(
+                repo, capset, days=5, total=minute_preheat.MAX_TOTAL,
+            )
+            if preheat_stat.get("skipped") == -1:
+                skipped.append("preheat_minute")
+                logger.info("preheat_minute skipped: minute source unavailable")
+            else:
+                emit(
+                    "preheat_minute", 94,
+                    f"自选分钟预热: 缺口 {preheat_stat['need']} 只, 成功 {preheat_stat['synced']} 只"
+                    f"/{preheat_stat['rows']} 行",
+                    skip_log=True,
+                )
+                if preheat_stat["rows"]:
+                    _invalidate("minute")
+        except Exception as e:  # noqa: BLE001
+            logger.warning("preheat_minute failed: %s", e)
+            skipped.append("preheat_minute")
+    else:
+        skipped.append("preheat_minute")
+
     # Step 2.6: 市场环境(regime) 增量计算 — enriched 已就绪后聚合环境指标。
     # 双检测(缺口+stale), 自动补算遗漏/被覆写的日。软失败: 不阻断主管道。
     # 默认关闭: regime 是本地聚合计算(非拉取), 首次/regime 表为空时需全量回填
