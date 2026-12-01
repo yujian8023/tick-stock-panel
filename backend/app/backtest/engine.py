@@ -44,6 +44,10 @@ def _matrix_entry_score(matrix: MarketMatrix, time_id: int, asset_id: int) -> fl
 # 数据结构
 # ================================================================
 
+# 单票模式(逐票百分比记账)使用的名义仓位(元): 仅用于折算成本占比。
+SINGLE_SYMBOL_NOTIONAL = 100_000.0
+
+
 @dataclass
 class MatcherConfig:
     # matching 为向后兼容入口: 仅传 matching 时, entry_fill/exit_fill 都取 matching 的值。
@@ -91,34 +95,42 @@ class MatcherConfig:
         # commission_pct 显式给出时优先, 否则回退 fees_pct (向后兼容双边佣金)。
         return self.commission_pct if self.commission_pct is not None else self.fees_pct
 
+    def _stamp_pct(self) -> float:
+        # ETF 免印花税 (A 股基金交易不收); 股票按配置, None=关闭。
+        if self.asset_type == "etf":
+            return 0.0
+        return self.stamp_tax_pct if self.stamp_tax_pct is not None else 0.0
+
+    def _transfer_pct(self) -> float:
+        # ETF 免过户费; 股票按配置。
+        return 0.0 if self.asset_type == "etf" else self.transfer_fee_pct
+
     def buy_cost_pct(self) -> float:
         # 比例近似(不含最低佣金/过户费): 仅用于份额反推等无法拿到金额的地方。
         # 真实记账请用 entry_value / exit_value。
         return self._commission_pct() + self.slippage_bps / 10000.0
 
     def sell_cost_pct(self) -> float:
-        stamp = self.stamp_tax_pct if self.stamp_tax_pct is not None else 0.0
-        return self._commission_pct() + stamp + self.slippage_bps / 10000.0
+        return self._commission_pct() + self._stamp_pct() + self.slippage_bps / 10000.0
 
     def commission_amount(self, amount: float) -> float:
         """单笔佣金(元): 按比例收, 但不低于 min_commission。"""
         return max(amount * self._commission_pct(), self.min_commission)
 
     def buy_cost(self, amount: float) -> float:
-        """买入总成本(元): 佣金(含最低) + 过户费 + 滑点。"""
+        """买入总成本(元): 佣金(含最低) + 过户费(ETF 免) + 滑点。"""
         return (
             self.commission_amount(amount)
-            + amount * self.transfer_fee_pct
+            + amount * self._transfer_pct()
             + amount * self.slippage_bps / 10000.0
         )
 
     def sell_cost(self, amount: float) -> float:
-        """卖出总成本(元): 佣金(含最低) + 印花税 + 过户费 + 滑点。"""
-        stamp = self.stamp_tax_pct if self.stamp_tax_pct is not None else 0.0
+        """卖出总成本(元): 佣金(含最低) + 印花税(ETF 免) + 过户费(ETF 免) + 滑点。"""
         return (
             self.commission_amount(amount)
-            + amount * stamp
-            + amount * self.transfer_fee_pct
+            + amount * self._stamp_pct()
+            + amount * self._transfer_pct()
             + amount * self.slippage_bps / 10000.0
         )
 
@@ -824,10 +836,14 @@ class BacktestEngine:
                     if exit_triggered:
                         exit_price = float(sym_exit_prices[i])
                         pnl_pct = (exit_price - entry_price) / entry_price if entry_price > 0 else 0.0
-                        # 单票模式只记百分比, 以 100 股(一手)名义额折算最低佣金
-                        _notional = entry_price * 100.0
+                        # 单票模式只记百分比, 按固定名义仓位折算成本。
+                        # 用 100 股(一手)会把 5 元最低佣金摊成 0.25%~1%, 严重虚高;
+                        # 10 万接近 A 股短线/做T 单笔常见规模, 与真实成本量级一致。
+                        _notional = min(SINGLE_SYMBOL_NOTIONAL, config.initial_capital)
+                        # 卖出额按同一名义仓位随价格变动缩放, 买卖两侧共用同一份额基数
+                        _exit_notional = _notional * (exit_price / entry_price) if entry_price > 0 else _notional
                         fee_cost = (
-                            config.buy_cost(_notional) + config.sell_cost(exit_price * 100.0)
+                            config.buy_cost(_notional) + config.sell_cost(_exit_notional)
                         ) / _notional
                         pnl_pct -= fee_cost
 

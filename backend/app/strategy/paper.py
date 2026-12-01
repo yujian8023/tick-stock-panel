@@ -319,20 +319,23 @@ def apply_slippage(price: float, side: str, slippage_bps: float) -> float:
 
 
 def buy_fee(qty: int, price: float, commission_pct: float,
-            transfer_fee_pct: float = DEFAULT_TRANSFER_FEE_PCT) -> float:
-    """买入费用 = max(成交额×佣金率, 5元) + 成交额×过户费率。"""
+            transfer_fee_pct: float = DEFAULT_TRANSFER_FEE_PCT,
+            asset_type: str = "stock") -> float:
+    """买入费用 = max(成交额×佣金率, 5元) + 过户费(ETF 免)。"""
     amt = qty * price
-    return round(max(amt * commission_pct, MIN_COMMISSION) + amt * transfer_fee_pct, 2)
+    transfer = 0.0 if asset_type == "etf" else amt * transfer_fee_pct
+    return round(max(amt * commission_pct, MIN_COMMISSION) + transfer, 2)
 
 
 def sell_fee(qty: int, price: float, commission_pct: float, stamp_tax_pct: float,
-             transfer_fee_pct: float = DEFAULT_TRANSFER_FEE_PCT) -> float:
-    """卖出费用 = max(成交额×佣金率, 5元) + 成交额×印花税率 + 成交额×过户费率。"""
+             transfer_fee_pct: float = DEFAULT_TRANSFER_FEE_PCT,
+             asset_type: str = "stock") -> float:
+    """卖出费用 = max(成交额×佣金率, 5元) + 印花税(ETF 免) + 过户费(ETF 免)。"""
     amt = qty * price
-    return round(
-        max(amt * commission_pct, MIN_COMMISSION) + amt * stamp_tax_pct + amt * transfer_fee_pct,
-        2,
-    )
+    is_etf = asset_type == "etf"
+    stamp = 0.0 if is_etf else amt * stamp_tax_pct
+    transfer = 0.0 if is_etf else amt * transfer_fee_pct
+    return round(max(amt * commission_pct, MIN_COMMISSION) + stamp + transfer, 2)
 
 
 # ── 涨跌停 (纯函数, 金融口径须测试) ─────────────────────
@@ -452,7 +455,7 @@ def create_order(
         if side == "buy":
             # 买入资金预检 (按参考价上界估算, 撮合时二次校验)
             est_price = float(ref_price) if ref_price else 0.0
-            if est_price > 0 and qty * est_price * (1 + acc["slippage_bps"] / 10000) + buy_fee(qty, est_price, acc["commission_pct"]) > acc_cash:
+            if est_price > 0 and qty * est_price * (1 + acc["slippage_bps"] / 10000) + buy_fee(qty, est_price, acc["commission_pct"], asset_type=asset_type) > acc_cash:
                 return None, f"可用资金不足 (需约 {qty * est_price:.0f}, 可用 {acc_cash:.0f})"
         else:
             pos = load_positions(data_dir, account_id).get(symbol)
@@ -709,7 +712,11 @@ def _fill_order(data_dir: Path, order: dict, raw_price: float, day: str, account
             _queue_or_expire(data_dir, order, acc, f"触及跌停 {down} 卖不出 (模拟)", account_id)
             return None
 
-    fee = buy_fee(qty, price, acc["commission_pct"]) if side == "buy" else sell_fee(qty, price, acc["commission_pct"], acc["stamp_tax_pct"])
+    fee = (
+        buy_fee(qty, price, acc["commission_pct"], asset_type=asset_type)
+        if side == "buy"
+        else sell_fee(qty, price, acc["commission_pct"], acc["stamp_tax_pct"], asset_type=asset_type)
+    )
     gross = qty * price
     if side == "buy":
         if gross + fee > float(acc["cash"]) + 1e-6:

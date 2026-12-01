@@ -188,7 +188,7 @@ function RequestSummaryLine({ result }: { result: MiningResult }) {
     ['区间', `${request.start || '—'} → ${request.end || '—'}`],
     ['因子', String(request.factor_count)],
     ['对照策略', String(request.strategy_count)],
-    ['成本', `佣金 ${formatBps(request.commission_pct)} / 印花 ${formatBps(request.stamp_tax_pct)} / 滑点 ${typeof request.slippage_bps === 'number' && Number.isFinite(request.slippage_bps) ? `${request.slippage_bps.toFixed(1)}bp` : '—'}`],
+    ['成本', `佣金 ${formatBps(request.commission_pct)} / 印花 ${formatBps(request.stamp_tax_pct)} / 滑点 ${typeof request.slippage_bps === 'number' && Number.isFinite(request.slippage_bps) ? `${request.slippage_bps.toFixed(1)}bp` : '—'}（比例近似，未计每笔最低佣金与过户费）`],
     ['相关阈值', request.correlation_threshold == null ? '—' : request.correlation_threshold.toFixed(2)],
   ]
   return (
