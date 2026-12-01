@@ -5,6 +5,7 @@ import { api, type MinuteKlineSession } from '@/lib/api'
 import { klineMinuteQueryOptions, klineMinuteRangeQueryOptions, minuteRefetchInterval } from '@/lib/kline'
 import { toast } from '@/components/Toast'
 import { EChartsMultiDayIntraday } from '@/components/EChartsMultiDayIntraday'
+import { TFitBadge } from '@/components/TFitBadge'
 
 interface Props {
   symbol: string
@@ -83,6 +84,17 @@ export function StockMultiDayIntradayChart({
   const loading = sessions.length === 0 && (history.isLoading || latest.isLoading)
   const queryError = sessions.length === 0 ? history.error ?? latest.error : null
   const isIndex = history.data?.asset_type === 'index' || latest.data?.asset_type === 'index'
+
+  // 做T适配度画像: 独立于分时行情的轻量统计, 60s 缓存, 指数不展示
+  const tFit = useQuery({
+    queryKey: ['intraday-t-fit', symbol],
+    queryFn: () => api.intradayTFit(symbol),
+    enabled: !!symbol && !isIndex,
+    staleTime: 60_000,
+  })
+  const fit = isIndex ? undefined : tFit.data
+  // 画像卡: 正常态三行约 92px, 样本不足时只有一行提示
+  const fitHeight = !fit ? 0 : fit.insufficient ? 34 : 92
   // 缺口只按本地落库的历史 session 数计算: 当日实时 (latest, 盘中不落盘) 只合并进
   // sessions 供绘图, 若参与计数会把缺口撑成 0, 提示条与自动补齐将永不触发 (issue #305)
   const localSessionCount = history.data?.sessions?.length ?? 0
@@ -106,7 +118,7 @@ export function StockMultiDayIntradayChart({
     syncMinute.mutate()
   }, [symbol, days, localSessionCount, loading, isIndex, history.error, history.isPlaceholderData, syncMinute.isPending])
 
-  const chartHeight = Math.max(260, height - (showCoverage || syncMinute.isPending ? 32 : 0))
+  const chartHeight = Math.max(220, height - (showCoverage || syncMinute.isPending ? 32 : 0) - fitHeight)
 
   if (loading) {
     return (
@@ -135,28 +147,32 @@ export function StockMultiDayIntradayChart({
 
   if (sessions.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 text-xs" style={{ height }}>
-        {syncMinute.isPending ? (
-          <>
-            <Loader2 className="h-5 w-5 animate-spin text-accent" />
-            <span className="text-secondary">正在获取近 {days} 日分钟 K…</span>
-          </>
-        ) : (
-          <>
-            <span className="text-muted">{isIndex ? '指数暂无分钟数据' : '本地暂无可展示的分钟数据'}</span>
-            {!isIndex && (
-              <button
-                type="button"
-                onClick={() => syncMinute.mutate()}
-                className="inline-flex items-center gap-1.5 rounded-btn bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent/90"
-              >
-                <Download className="h-3.5 w-3.5" />
-                获取近 {days} 日
-              </button>
-            )}
-          </>
-        )}
-        {syncMinute.isError && <span className="max-w-md text-center text-danger">{errorMessage(syncMinute.error)}</span>}
+      <div className="flex flex-col" style={{ height }}>
+        {/* 空态也要给出画像状态, 否则用户只看到 "暂无分钟数据" 却不知做T画像为何缺失 */}
+        {fit && <TFitBadge fit={fit} className="mb-2 mx-3" />}
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-xs">
+          {syncMinute.isPending ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin text-accent" />
+              <span className="text-secondary">正在获取近 {days} 日分钟 K…</span>
+            </>
+          ) : (
+            <>
+              <span className="text-muted">{isIndex ? '指数暂无分钟数据' : '本地暂无可展示的分钟数据'}</span>
+              {!isIndex && (
+                <button
+                  type="button"
+                  onClick={() => syncMinute.mutate()}
+                  className="inline-flex items-center gap-1.5 rounded-btn bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent/90"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  获取近 {days} 日
+                </button>
+              )}
+            </>
+          )}
+          {syncMinute.isError && <span className="max-w-md text-center text-danger">{errorMessage(syncMinute.error)}</span>}
+        </div>
       </div>
     )
   }
@@ -190,6 +206,7 @@ export function StockMultiDayIntradayChart({
           )}
         </div>
       )}
+      {fit && <TFitBadge fit={fit} className="mb-2 mx-3" />}
       <EChartsMultiDayIntraday
         sessions={sessions}
         height={chartHeight}

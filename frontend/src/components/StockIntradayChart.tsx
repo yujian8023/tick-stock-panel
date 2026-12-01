@@ -5,6 +5,7 @@ import { api, type MinuteKlineRow } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { klineMinuteQueryOptions, minuteRefetchInterval } from '@/lib/kline'
 import { EChartsIntraday } from '@/components/EChartsIntraday'
+import { TFitBadge } from '@/components/TFitBadge'
 import { cn } from '@/lib/cn'
 import type { DailySummary } from '@/lib/intraday-chart'
 
@@ -108,6 +109,10 @@ export function StockIntradayChart({
 
   if (!symbol || !date) return null
 
+  const fit = tSignals.data?.fit
+  // 画像卡占约 58px, 有画像时压缩图表高度, 保持与左侧日K大致等高
+  const chartHeight = fit ? Math.max(200, height - 58) : height
+
   return (
     <div className={className} style={{ height, flexShrink: 0 }}>
       {minute.isLoading && <div className="text-xs text-muted py-2">分时加载中…</div>}
@@ -181,9 +186,10 @@ export function StockIntradayChart({
               <span>{dataHint.text}</span>
             </div>
           )}
+          {fit && <TFitBadge fit={fit} className="mb-2" />}
           <EChartsIntraday
             data={minuteRows}
-            height={height}
+            height={chartHeight}
             prevClose={minute.data?.prev_close ?? prevClose}
             dailySummary={dailySummary}
             date={date}

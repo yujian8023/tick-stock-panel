@@ -259,5 +259,27 @@ def intraday_t_signals(
         "date": str(d),
         "signals": signals,
         "coefficients": coeffs,
+        "fit": intraday_t_signal.compute_t_fit(repo, data_dir, symbol, d),
         "data_status": data_status,
     }
+
+
+@router.get("/t-fit")
+def intraday_t_fit(
+    request: Request,
+    symbol: str = Query(..., min_length=1, max_length=32),
+    trade_date: date | None = Query(None, description="交易日, 默认今天"),
+):
+    """做T适配度画像: 近 5 日分钟特征 (ac1 / 趋势效率 / 分钟波动 / 日均振幅)。
+
+    返回是否适合做T、属于哪一类标的、建议的策略方向与粗参数。
+    纯只读, 不落盘, 不构成投资建议。
+    """
+    from app.services import intraday_t_signal
+
+    repo = getattr(request.app.state, "repo", None)
+    d = trade_date or date.today()
+    if repo is None:
+        return {"symbol": symbol, "date": str(d), "insufficient": True,
+                "reason": "repo_unavailable"}
+    return intraday_t_signal.compute_t_fit(repo, repo.store.data_dir, symbol, d)

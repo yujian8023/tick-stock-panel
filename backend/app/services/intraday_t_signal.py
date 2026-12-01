@@ -447,3 +447,265 @@ def compute_t_signals(repo, data_dir: Path, symbol: str, trade_date: date, capse
                     pending_sell = None
 
     return signals, snapshot
+
+
+# ───────────────────── 做T适配度画像 (P0-1) ─────────────────────
+#
+# 目标: 回答"这只票适不适合做T、适合哪一类做T", 而不只是标两个点。
+# 口径 (全部来自近 5 个交易日 1 分钟数据, 分日计算不跨夜):
+#   ac1        一阶自相关 (1 分钟收益 lag-1 Pearson)。负值越大越均值回归;
+#              典型 A 股分钟收益 ac1 略负 (买卖价差反弹), 阈值取 -0.06 起算。
+#   er         Kaufman 趋势效率 = |收盘-开盘| / Σ|逐分钟变动|。越接近 1 越单边。
+#   vol_bps    分钟收益标准差 (bp)。<1bp 无波动无价差; 3-15bp 是做T甜区。
+#   avg_range  近 5 日日均振幅% (日线口径, 复用 _recent_amplitude_pct)。
+#
+# 结论分档: >=70 适合 / 50-70 可做 / <50 不建议。分数为可解释加权, 非黑箱。
+# 只输出研究结论与阈值建议, 不预测收益, 不构成投资建议。
+
+_FIT_TTL_S = 60.0
+_FIT_CACHE: dict[tuple[str, str], tuple[float, dict]] = {}
+_FIT_MIN_BARS_PER_DAY = 40
+_FIT_MIN_DAYS = 3
+
+_FIT_DISCLAIMER = "画像仅基于近 5 个交易日分钟数据统计，不构成投资建议"
+
+_FIT_STRATEGY_LIB = {
+    "grid": "网格做T",
+    "bias": "乖离率BIAS回归",
+    "boll": "布林带反转",
+    "vwap": "VWAP均价回归",
+    "open_rev": "开盘价回归",
+    "rsi": "RSI超买超卖",
+    "mom": "动量突破",
+    "ma_cross": "双均线金叉",
+    "late": "尾盘均值回归",
+}
+
+
+def _fit_minute_frame(repo, symbol: str, trade_date: date, days: int = 5) -> pl.DataFrame | None:
+    """取近 N 个交易日分钟数据 (含当日已落库部分), 只保留连续竞价时段。"""
+    start = trade_date - timedelta(days=days * 2 + 6)
+    try:
+        df = repo.get_minute_range([symbol], start, trade_date, asset_type="stock")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("做T画像分钟读取失败 %s: %s", symbol, e)
+        return None
+    if df is None or df.is_empty() or "datetime" not in df.columns:
+        return None
+    df = df.with_columns(pl.col("datetime").dt.date().alias("_day")).sort("datetime")
+    hhmm = pl.col("datetime").dt.strftime("%H:%M")
+    df = df.filter((hhmm >= "09:30") & (hhmm <= "15:00"))
+    if df.is_empty():
+        return None
+    day_list = sorted(df["_day"].unique().to_list())[-days:]
+    return df.filter(pl.col("_day").is_in(day_list))
+
+
+def _fit_day_stats(df_day: pl.DataFrame) -> dict | None:
+    """单日: 收益序列 / ac1 分子分母 / ER / 波动率。"""
+    closes = [float(x) for x in df_day["close"].to_list() if x is not None and float(x) > 0]
+    if len(closes) < _FIT_MIN_BARS_PER_DAY:
+        return None
+    rets: list[float] = []
+    for i in range(1, len(closes)):
+        prev = closes[i - 1]
+        r = closes[i] / prev - 1.0
+        # 1 分钟内超过 ±8% 视为数据错误 (A 股分钟不可能), 丢弃
+        if abs(r) > 0.08:
+            continue
+        rets.append(r)
+    if len(rets) < _FIT_MIN_BARS_PER_DAY - 1:
+        return None
+    mean = sum(rets) / len(rets)
+    dev = [r - mean for r in rets]
+    var = sum(d * d for d in dev) / len(dev)
+    std = var ** 0.5
+
+    # lag-1 协方差 (仅本日内相邻分钟, 不跨夜)
+    cov = sum(ret_i * ret_i1 for ret_i, ret_i1 in zip(rets[1:], rets[:-1]))
+    lag_var = sum(ret_i1 * ret_i1 for ret_i1 in rets[:-1])
+    ac1 = cov / lag_var if lag_var > 0 else 0.0
+
+    # Kaufman 趋势效率
+    path = sum(abs(closes[i] - closes[i - 1]) for i in range(1, len(closes)))
+    net = abs(closes[-1] - closes[0])
+    er = net / path if path > 0 else 0.0
+
+    return {
+        "bars": len(closes),
+        "ac1": ac1,
+        "er": er,
+        "vol_bps": std * 10000.0,
+        "intraday_range_pct": (max(closes) - min(closes)) / closes[0] * 100.0 if closes[0] else 0.0,
+    }
+
+
+def _fit_grade(score: float) -> tuple[str, str]:
+    if score >= 70:
+        return "good", "适合做T"
+    if score >= 50:
+        return "fair", "可做，需控制次数与止损"
+    return "poor", "不建议做T"
+
+
+def _fit_profile_label(profile: str) -> str:
+    return {"mean_revert": "均值回归型", "trend": "趋势型", "mixed": "混合型"}.get(profile, "混合型")
+
+
+def _fit_score(ac1: float, er: float, vol_bps: float, range_pct: float) -> tuple[float, dict]:
+    """可解释加权: 回归性 35% + 震荡性 30% + 波动充足 20% + 振幅适中 15%。"""
+    reg = _clamp(-ac1 / 0.12, 0.0, 1.0)          # ac1 <= -0.12 满分
+    osc = _clamp((0.55 - er) / 0.45, 0.0, 1.0)   # er <= 0.10 满分, >= 0.55 归零
+
+    if vol_bps <= 1.0:
+        vol_s = 0.0
+    elif vol_bps < 3.0:
+        vol_s = (vol_bps - 1.0) / 2.0
+    elif vol_bps <= 15.0:
+        vol_s = 1.0
+    elif vol_bps <= 25.0:
+        vol_s = 1.0 - (vol_bps - 15.0) / 10.0 * 0.5
+    else:
+        vol_s = 0.5
+
+    if range_pct <= 0:
+        rng = 0.0
+    elif range_pct < 1.5:
+        rng = range_pct / 1.5 * 0.6
+    elif range_pct <= 6.0:
+        rng = 0.6 + (range_pct - 1.5) / 4.5 * 0.4
+    elif range_pct <= 9.0:
+        rng = 1.0 - (range_pct - 6.0) / 3.0 * 0.35
+    else:
+        rng = 0.55
+
+    parts = {"reversion": round(reg, 3), "oscillation": round(osc, 3),
+             "volatility": round(vol_s, 3), "range": round(rng, 3)}
+    return 100.0 * (0.35 * reg + 0.30 * osc + 0.20 * vol_s + 0.15 * rng), parts
+
+
+def _fit_recommend(profile: str, ac1: float, er: float, vol_bps: float,
+                   range_pct: float, score: float) -> tuple[list[dict], dict, list[str]]:
+    """按画像给策略方向与参数建议 (只给类型与粗参数, 不给收益承诺)。"""
+    grid_pct = round(_clamp(range_pct * 0.2, 0.4, 2.0), 1)
+    threshold_pct = round(_clamp(range_pct * 0.6, 0.8, 4.0), 1)
+    suggest = {"grid_pct": grid_pct, "threshold_pct": threshold_pct}
+    notes: list[str] = []
+
+    if profile == "mean_revert":
+        picks = [("grid", 0.88), ("bias", 0.84)]
+        if er <= 0.25:
+            picks.append(("boll", 0.80))
+    elif profile == "trend":
+        picks = [("mom", 0.62), ("ma_cross", 0.56)]
+        notes.append("趋势型标的做逆势T容易被单边行情打穿，建议只顺势做、单日不超过 2 次")
+    else:
+        picks = [("vwap", 0.78), ("open_rev", 0.74)]
+        if ac1 <= -0.04:
+            picks.append(("rsi", 0.70))
+
+    if vol_bps < 2.0:
+        notes.append("分钟波动过小（<2bp），价差可能覆盖不了双边成本，做T性价比低")
+    if range_pct >= 9.0:
+        notes.append("日均振幅超过 9%，突破/跌停风险偏高，建议降低单笔仓位")
+    if score < 50:
+        notes.append("综合得分不足，若仍要做T建议只做尾盘回归、控制单日 1 次")
+
+    strategies = [
+        {"id": sid, "name": _FIT_STRATEGY_LIB[sid], "fit": fit}
+        for sid, fit in picks[:3]
+    ]
+    return strategies, suggest, notes
+
+
+def compute_t_fit(repo, data_dir: Path, symbol: str, trade_date: date,
+                  days: int = 5) -> dict:
+    """做T适配度画像。样本不足时返回 {insufficient: True, ...}。"""
+    cache_key = (symbol, str(trade_date))
+    now = datetime.now().timestamp()
+    hit = _FIT_CACHE.get(cache_key)
+    if hit and now - hit[0] < _FIT_TTL_S:
+        return hit[1]
+
+    result: dict = {
+        "symbol": symbol,
+        "date": str(trade_date),
+        "days": days,
+        "disclaimer": _FIT_DISCLAIMER,
+    }
+
+    df = _fit_minute_frame(repo, symbol, trade_date, days)
+    if df is None or df.is_empty():
+        result.update({"insufficient": True, "reason": "no_minute_data"})
+        _FIT_CACHE[cache_key] = (now, result)
+        return result
+
+    per_day: list[dict] = []
+    last_day = None
+    for day in sorted(df["_day"].unique().to_list()):
+        stats = _fit_day_stats(df.filter(pl.col("_day") == day))
+        if stats:
+            per_day.append(stats)
+            last_day = day
+
+    if len(per_day) < _FIT_MIN_DAYS:
+        result.update({"insufficient": True, "reason": "not_enough_days",
+                       "metrics": {"days": len(per_day)}})
+        _FIT_CACHE[cache_key] = (now, result)
+        return result
+
+    n = len(per_day)
+    ac1 = sum(d["ac1"] for d in per_day) / n
+    er = sum(d["er"] for d in per_day) / n
+    vol_bps = sum(d["vol_bps"] for d in per_day) / n
+    bars = sum(d["bars"] for d in per_day)
+    # 振幅必须与画像同一窗口 (分钟数据覆盖的那 N 天), 不能改用日线最新 N 日,
+    # 否则窗口外的行情会让 score 与阈值随查看日期漂移, 与 "近 5 个交易日" 标签不符。
+    ranges = [d["intraday_range_pct"] for d in per_day if d.get("intraday_range_pct")]
+    range_pct = sum(ranges) / len(ranges) if ranges else 0.0
+
+    score, parts = _fit_score(ac1, er, vol_bps, range_pct)
+    grade, verdict = _fit_grade(score)
+
+    # 判定口径: ER 极低本身就是强震荡证据, 不必强求 ac1 同时低于 -0.06
+    if (ac1 <= -0.04 and er <= 0.35) or er <= 0.15:
+        profile = "mean_revert"
+    elif er >= 0.55 and ac1 >= -0.02:
+        profile = "trend"
+    else:
+        profile = "mixed"
+
+    strategies, suggest, notes = _fit_recommend(profile, ac1, er, vol_bps, range_pct, score)
+    if score >= 70 and profile == "mean_revert":
+        notes.insert(0, f"分钟收益回归性较好（ac1 {ac1:+.2f}），适合以均价/均线为锚做低吸高抛")
+    if er >= 0.55:
+        notes.insert(0, f"日内趋势效率 {er:.2f}，单边行情居多，逆势做T的止损压力大")
+
+    stale_days = (trade_date - last_day).days if last_day else 0
+    if stale_days > 5:
+        notes.insert(0, f"分钟数据截至 {last_day}（{stale_days} 天前），画像可能滞后")
+
+    result.update({
+        "insufficient": False,
+        "score": round(score, 1),
+        "grade": grade,
+        "verdict": verdict,
+        "profile": profile,
+        "profile_label": _fit_profile_label(profile),
+        "data_as_of": str(last_day) if last_day else None,
+        "stale_days": stale_days,
+        "metrics": {
+            "ac1": round(ac1, 4),
+            "er": round(er, 4),
+            "vol_bps": round(vol_bps, 2),
+            "avg_range_pct": round(range_pct, 2),
+            "days": n,
+            "bars": bars,
+        },
+        "score_parts": parts,
+        "suggest": suggest,
+        "strategies": strategies,
+        "notes": notes[:3],
+    })
+    _FIT_CACHE[cache_key] = (now, result)
+    return result

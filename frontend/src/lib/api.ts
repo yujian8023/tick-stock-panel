@@ -330,11 +330,46 @@ export interface TSignalDataStatus {
   market_phase?: string | null
 }
 
+export interface TFitStrategy {
+  id: string
+  name: string
+  fit: number
+}
+
+export interface TFitProfile {
+  symbol: string
+  date: string
+  days: number
+  insufficient?: boolean
+  reason?: string
+  score?: number
+  grade?: 'good' | 'fair' | 'poor'
+  verdict?: string
+  profile?: 'mean_revert' | 'trend' | 'mixed'
+  profile_label?: string
+  metrics?: {
+    ac1: number
+    er: number
+    vol_bps: number
+    avg_range_pct: number
+    days: number
+    bars: number
+  }
+  score_parts?: Record<string, number>
+  data_as_of?: string | null
+  stale_days?: number
+  suggest?: { grid_pct: number; threshold_pct: number }
+  strategies?: TFitStrategy[]
+  notes?: string[]
+  disclaimer?: string
+}
+
 export interface TSignalResponse {
   symbol: string
   date: string
   signals: TSignalRow[]
   coefficients: TSignalCoefficients
+  fit?: TFitProfile
   data_status?: TSignalDataStatus
 }
 
@@ -3255,6 +3290,10 @@ export const api = {
   intradayTSignals: (symbol: string, date?: string) =>
     request<TSignalResponse>(
       `/api/intraday/t-signals?symbol=${encodeURIComponent(symbol)}${date ? `&date=${date}` : ''}`,
+    ),
+  intradayTFit: (symbol: string, date?: string) =>
+    request<TFitProfile>(
+      `/api/intraday/t-fit?symbol=${encodeURIComponent(symbol)}${date ? `&trade_date=${date}` : ''}`,
     ),
   indexList: (q: string, limit = 60) =>
     request<{ rows: { symbol: string; name: string }[]; count: number; total: number }>(
