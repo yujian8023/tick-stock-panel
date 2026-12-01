@@ -307,3 +307,52 @@ def intraday_t_fit(
         return fit
     capset = getattr(request.app.state, "capabilities", None)
     return _fit_with_backfill(fit, symbol, repo, capset, "t_fit")
+
+
+@router.get("/t-strategy-lab")
+def intraday_t_strategy_lab(
+    request: Request,
+    symbol: str | None = Query(None, max_length=32, description="可选：单票视图"),
+    asset_type: str = Query("stock", description="stock | etf"),
+):
+    """做T策略族离线评价矩阵（16 套策略 × 画像桶）+ 可选单票 Top2。
+
+    口径：底仓名义 10 万、每轮 T 仓 2 万、单日最多 3 轮、A 股 T+1（先卖后买）；
+    成本 = 佣金万2且每笔最低 5 元 + 印花 0.05%（卖出）+ 过户 0.001% + 滑点 5bp。
+
+    覆盖度完全取决于本地分钟分区：内置免费源只有近 5 交易日，因此
+    独立交易日 < 10 时 confidence=low，矩阵只作相对排序参考，不构成投资建议。
+    """
+    from app.services import t_strategy_lab
+
+    repo = getattr(request.app.state, "repo", None)
+    if repo is None:
+        return {"ok": False, "reason": "repo_unavailable"}
+    at = "etf" if (asset_type or "").lower() == "etf" else "stock"
+    res = t_strategy_lab.compute_lab(repo.store.data_dir, at)
+
+    matrix: dict[str, dict] = {}
+    keep = ("name", "family", "dates", "rounds", "signals", "blocked_t1",
+            "win_rate", "avg_pnl_bps", "avg_cost", "max_dd_pct", "confidence")
+    for sid, row in res["matrix"].items():
+        matrix[sid] = {b: {k: m[k] for k in keep if k in m} for b, m in row.items()}
+
+    cov = res["availability"]
+    out = {
+        "ok": True,
+        "asset_type": at,
+        "coverage": {
+            "symbols": cov["symbols"],
+            "dates": cov["dates"],
+            "dates_covered": cov.get("dates_covered", []),
+            "days_per_symbol": cov["days_per_symbol"],
+            "low_confidence": cov["dates"] < t_strategy_lab.MIN_BUCKET_DATES,
+        },
+        "constraints": res["meta"]["constraints"],
+        "cost": res["meta"]["cost"],
+        "buckets": res["buckets"],
+        "matrix": matrix,
+    }
+    if symbol:
+        out["symbol"] = t_strategy_lab.lab_for_symbol(res, symbol)
+    return out

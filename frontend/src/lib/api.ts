@@ -369,6 +369,49 @@ export interface TFitProfile {
   }
 }
 
+export type TStrategyBucket = 'low_vol' | 'mean_revert' | 'trend' | 'mixed'
+
+export interface TStrategyLabItem {
+  strategy: string
+  name: string
+  family: 'revert' | 'momentum'
+  days: number
+  rounds: number
+  win_rate: number
+  avg_pnl_bps: number
+  avg_cost: number
+  max_dd_pct: number
+}
+
+export interface TStrategyLabResponse {
+  ok: boolean
+  reason?: string
+  asset_type?: 'stock' | 'etf'
+  coverage?: {
+    symbols: number
+    dates: number
+    dates_covered: string[]
+    days_per_symbol: Record<string, number>
+    low_confidence: boolean
+  }
+  constraints?: { base_notional: number; step_notional: number; max_rounds: number; t1: boolean }
+  cost?: Record<string, number>
+  buckets?: Record<string, { symbols: string[]; symbol_days: number; profile_avg: Record<string, number> }>
+  matrix?: Record<
+    string,
+    Record<string, TStrategyLabItem & { signals: number; blocked_t1: number; dates: number; confidence: string }>
+  >
+  symbol?: {
+    symbol: string
+    available: boolean
+    reason?: string
+    bucket?: TStrategyBucket
+    profile?: Record<string, number>
+    top?: TStrategyLabItem[]
+    peer?: Record<string, unknown>
+  }
+}
+
 export type SectorStage = 'seed' | 'ignite' | 'accel' | 'climax' | 'ebb'
 
 export interface SectorLifecycleEvent {
@@ -3336,6 +3379,10 @@ export const api = {
     request<TFitProfile>(
       `/api/intraday/t-fit?symbol=${encodeURIComponent(symbol)}${date ? `&trade_date=${date}` : ''}`
         + (autoBackfill ? '' : '&auto_backfill=false'),
+    ),
+  intradayTStrategyLab: (symbol?: string, assetType: 'stock' | 'etf' = 'stock') =>
+    request<TStrategyLabResponse>(
+      `/api/intraday/t-strategy-lab?asset_type=${assetType}${symbol ? `&symbol=${encodeURIComponent(symbol)}` : ''}`,
     ),
   sectorLifecycle: (kind: 'concept' | 'industry', asOf?: string, source?: 'ths' | 'em') =>
     request<SectorLifecycle>(

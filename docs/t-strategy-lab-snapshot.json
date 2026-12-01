@@ -1,0 +1,1308 @@
+{
+ "meta": {
+  "task": "P1-1 做T策略族离线评价",
+  "constraints": {
+   "base_notional": 100000.0,
+   "step_notional": 20000.0,
+   "max_rounds": 3,
+   "t1": true,
+   "open_fallback": "分钟源无 open 列，用首根 close 代开盘价"
+  },
+  "cost": {
+   "commission_pct": 0.0002,
+   "min_commission": 5.0,
+   "stamp_tax_pct": 0.0005,
+   "transfer_fee_pct": 1e-05,
+   "slippage_bps": 5.0
+  },
+  "asset_type": "stock"
+ },
+ "coverage": {
+  "symbols": 11,
+  "dates": 5,
+  "days_per_symbol": {
+   "000798.SZ": 5,
+   "000858.SZ": 5,
+   "002121.SZ": 5,
+   "002594.SZ": 5,
+   "300750.SZ": 5,
+   "301141.SZ": 5,
+   "510310.SH": 5,
+   "600737.SH": 5,
+   "600745.SH": 5,
+   "601318.SH": 5,
+   "688400.SH": 5
+  }
+ },
+ "dates_covered": [
+  "2026-11-25",
+  "2026-11-26",
+  "2026-11-27",
+  "2026-11-30",
+  "2026-12-01"
+ ],
+ "buckets": {
+  "low_vol": {
+   "symbols": [
+    "000858.SZ",
+    "002594.SZ",
+    "300750.SZ",
+    "510310.SH",
+    "601318.SH"
+   ],
+   "symbol_days": 25,
+   "profile_avg": {
+    "ac1": -0.0132,
+    "er": 0.0778,
+    "vol_bps": 11.2311,
+    "range": 0.029
+   }
+  },
+  "mean_revert": {
+   "symbols": [
+    "002121.SZ",
+    "301141.SZ",
+    "600737.SH",
+    "600745.SH"
+   ],
+   "symbol_days": 20,
+   "profile_avg": {
+    "ac1": -0.1097,
+    "er": 0.097,
+    "vol_bps": 26.3905,
+    "range": 0.0655
+   }
+  },
+  "mixed": {
+   "symbols": [
+    "000798.SZ",
+    "688400.SH"
+   ],
+   "symbol_days": 10,
+   "profile_avg": {
+    "ac1": 0.0523,
+    "er": 0.1817,
+    "vol_bps": 34.6512,
+    "range": 0.0998
+   }
+  }
+ },
+ "matrix": {
+  "grid": {
+   "mixed": {
+    "strategy": "grid",
+    "name": "网格",
+    "family": "revert",
+    "days": 10,
+    "rounds": 8,
+    "win_rate": 0.3,
+    "avg_pnl_pct": -0.005743,
+    "avg_pnl_bps": -57.4,
+    "avg_cost": 15.97,
+    "max_dd_pct": -0.013288,
+    "bucket": "mixed",
+    "signals": 2122,
+    "blocked_t1": 0,
+    "avg_gross": -15.59,
+    "exec_rate": 0.0038,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "grid",
+    "name": "网格",
+    "family": "revert",
+    "days": 25,
+    "rounds": 20,
+    "win_rate": 0.24,
+    "avg_pnl_pct": -0.001105,
+    "avg_pnl_bps": -11.1,
+    "avg_cost": 15.25,
+    "max_dd_pct": -0.006748,
+    "bucket": "low_vol",
+    "signals": 4209,
+    "blocked_t1": 0,
+    "avg_gross": -13.98,
+    "exec_rate": 0.0048,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "grid",
+    "name": "网格",
+    "family": "revert",
+    "days": 20,
+    "rounds": 18,
+    "win_rate": 0.25,
+    "avg_pnl_pct": -0.003819,
+    "avg_pnl_bps": -38.2,
+    "avg_cost": 18.14,
+    "max_dd_pct": -0.011001,
+    "bucket": "mean_revert",
+    "signals": 3723,
+    "blocked_t1": 0,
+    "avg_gross": -17.74,
+    "exec_rate": 0.0048,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "ma_dev": {
+   "mixed": {
+    "strategy": "ma_dev",
+    "name": "均线偏离",
+    "family": "revert",
+    "days": 10,
+    "rounds": 20,
+    "win_rate": 0.4,
+    "avg_pnl_pct": -0.002328,
+    "avg_pnl_bps": -23.3,
+    "avg_cost": 39.88,
+    "max_dd_pct": -0.020796,
+    "bucket": "mixed",
+    "signals": 372,
+    "blocked_t1": 0,
+    "avg_gross": -38.33,
+    "exec_rate": 0.0538,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "ma_dev",
+    "name": "均线偏离",
+    "family": "revert",
+    "days": 25,
+    "rounds": 40,
+    "win_rate": 0.32,
+    "avg_pnl_pct": -0.001598,
+    "avg_pnl_bps": -16.0,
+    "avg_cost": 30.42,
+    "max_dd_pct": -0.007737,
+    "bucket": "low_vol",
+    "signals": 742,
+    "blocked_t1": 0,
+    "avg_gross": -27.79,
+    "exec_rate": 0.0539,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "ma_dev",
+    "name": "均线偏离",
+    "family": "revert",
+    "days": 20,
+    "rounds": 33,
+    "win_rate": 0.5,
+    "avg_pnl_pct": -0.003114,
+    "avg_pnl_bps": -31.1,
+    "avg_cost": 33.16,
+    "max_dd_pct": -0.011001,
+    "bucket": "mean_revert",
+    "signals": 574,
+    "blocked_t1": 0,
+    "avg_gross": -32.17,
+    "exec_rate": 0.0575,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "boll": {
+   "mixed": {
+    "strategy": "boll",
+    "name": "BOLL回归",
+    "family": "revert",
+    "days": 10,
+    "rounds": 22,
+    "win_rate": 0.3,
+    "avg_pnl_pct": -0.003838,
+    "avg_pnl_bps": -38.4,
+    "avg_cost": 43.89,
+    "max_dd_pct": -0.020796,
+    "bucket": "mixed",
+    "signals": 431,
+    "blocked_t1": 0,
+    "avg_gross": -42.26,
+    "exec_rate": 0.051,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "boll",
+    "name": "BOLL回归",
+    "family": "revert",
+    "days": 25,
+    "rounds": 58,
+    "win_rate": 0.2,
+    "avg_pnl_pct": -0.002182,
+    "avg_pnl_bps": -21.8,
+    "avg_cost": 43.99,
+    "max_dd_pct": -0.017367,
+    "bucket": "low_vol",
+    "signals": 632,
+    "blocked_t1": 0,
+    "avg_gross": -40.05,
+    "exec_rate": 0.0918,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "boll",
+    "name": "BOLL回归",
+    "family": "revert",
+    "days": 20,
+    "rounds": 44,
+    "win_rate": 0.4,
+    "avg_pnl_pct": -0.003009,
+    "avg_pnl_bps": -30.1,
+    "avg_cost": 44.34,
+    "max_dd_pct": -0.007035,
+    "bucket": "mean_revert",
+    "signals": 487,
+    "blocked_t1": 0,
+    "avg_gross": -43.09,
+    "exec_rate": 0.0903,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "rsi": {
+   "mixed": {
+    "strategy": "rsi",
+    "name": "RSI超买超卖",
+    "family": "revert",
+    "days": 10,
+    "rounds": 23,
+    "win_rate": 0.3,
+    "avg_pnl_pct": -0.003925,
+    "avg_pnl_bps": -39.3,
+    "avg_cost": 45.93,
+    "max_dd_pct": -0.020796,
+    "bucket": "mixed",
+    "signals": 529,
+    "blocked_t1": 0,
+    "avg_gross": -44.26,
+    "exec_rate": 0.0435,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "rsi",
+    "name": "RSI超买超卖",
+    "family": "revert",
+    "days": 25,
+    "rounds": 59,
+    "win_rate": 0.24,
+    "avg_pnl_pct": -0.001988,
+    "avg_pnl_bps": -19.9,
+    "avg_cost": 44.98,
+    "max_dd_pct": -0.017367,
+    "bucket": "low_vol",
+    "signals": 1245,
+    "blocked_t1": 0,
+    "avg_gross": -41.17,
+    "exec_rate": 0.0474,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "rsi",
+    "name": "RSI超买超卖",
+    "family": "revert",
+    "days": 20,
+    "rounds": 45,
+    "win_rate": 0.45,
+    "avg_pnl_pct": -0.001146,
+    "avg_pnl_bps": -11.5,
+    "avg_cost": 45.44,
+    "max_dd_pct": -0.010592,
+    "bucket": "mean_revert",
+    "signals": 932,
+    "blocked_t1": 0,
+    "avg_gross": -44.15,
+    "exec_rate": 0.0483,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "vwap": {
+   "mixed": {
+    "strategy": "vwap",
+    "name": "VWAP偏离",
+    "family": "revert",
+    "days": 10,
+    "rounds": 12,
+    "win_rate": 0.5,
+    "avg_pnl_pct": -0.005541,
+    "avg_pnl_bps": -55.4,
+    "avg_cost": 24.05,
+    "max_dd_pct": -0.020796,
+    "bucket": "mixed",
+    "signals": 1891,
+    "blocked_t1": 0,
+    "avg_gross": -23.42,
+    "exec_rate": 0.0063,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "vwap",
+    "name": "VWAP偏离",
+    "family": "revert",
+    "days": 25,
+    "rounds": 32,
+    "win_rate": 0.32,
+    "avg_pnl_pct": -0.001688,
+    "avg_pnl_bps": -16.9,
+    "avg_cost": 24.34,
+    "max_dd_pct": -0.006748,
+    "bucket": "low_vol",
+    "signals": 3206,
+    "blocked_t1": 0,
+    "avg_gross": -22.26,
+    "exec_rate": 0.01,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "vwap",
+    "name": "VWAP偏离",
+    "family": "revert",
+    "days": 20,
+    "rounds": 26,
+    "win_rate": 0.45,
+    "avg_pnl_pct": -0.003223,
+    "avg_pnl_bps": -32.2,
+    "avg_cost": 26.16,
+    "max_dd_pct": -0.011001,
+    "bucket": "mean_revert",
+    "signals": 2992,
+    "blocked_t1": 0,
+    "avg_gross": -25.44,
+    "exec_rate": 0.0087,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "momentum_break": {
+   "mixed": {
+    "strategy": "momentum_break",
+    "name": "动量突破",
+    "family": "momentum",
+    "days": 10,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mixed",
+    "signals": 257,
+    "blocked_t1": 257,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "momentum_break",
+    "name": "动量突破",
+    "family": "momentum",
+    "days": 25,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "low_vol",
+    "signals": 715,
+    "blocked_t1": 715,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "momentum_break",
+    "name": "动量突破",
+    "family": "momentum",
+    "days": 20,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mean_revert",
+    "signals": 421,
+    "blocked_t1": 421,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "orb": {
+   "mixed": {
+    "strategy": "orb",
+    "name": "ORB开盘区间",
+    "family": "momentum",
+    "days": 10,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mixed",
+    "signals": 665,
+    "blocked_t1": 665,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "orb",
+    "name": "ORB开盘区间",
+    "family": "momentum",
+    "days": 25,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "low_vol",
+    "signals": 1959,
+    "blocked_t1": 1959,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "orb",
+    "name": "ORB开盘区间",
+    "family": "momentum",
+    "days": 20,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mean_revert",
+    "signals": 1596,
+    "blocked_t1": 1596,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "volume_price_div": {
+   "mixed": {
+    "strategy": "volume_price_div",
+    "name": "量价背离",
+    "family": "revert",
+    "days": 10,
+    "rounds": 26,
+    "win_rate": 0.2,
+    "avg_pnl_pct": -0.002683,
+    "avg_pnl_bps": -26.8,
+    "avg_cost": 52.09,
+    "max_dd_pct": -0.020796,
+    "bucket": "mixed",
+    "signals": 215,
+    "blocked_t1": 0,
+    "avg_gross": -50.28,
+    "exec_rate": 0.1209,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "volume_price_div",
+    "name": "量价背离",
+    "family": "revert",
+    "days": 25,
+    "rounds": 59,
+    "win_rate": 0.2,
+    "avg_pnl_pct": -0.000654,
+    "avg_pnl_bps": -6.5,
+    "avg_cost": 44.84,
+    "max_dd_pct": -0.017367,
+    "bucket": "low_vol",
+    "signals": 472,
+    "blocked_t1": 0,
+    "avg_gross": -40.85,
+    "exec_rate": 0.125,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "volume_price_div",
+    "name": "量价背离",
+    "family": "revert",
+    "days": 20,
+    "rounds": 59,
+    "win_rate": 0.3,
+    "avg_pnl_pct": -0.001878,
+    "avg_pnl_bps": -18.8,
+    "avg_cost": 59.3,
+    "max_dd_pct": -0.006421,
+    "bucket": "mean_revert",
+    "signals": 625,
+    "blocked_t1": 0,
+    "avg_gross": -57.37,
+    "exec_rate": 0.0944,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "tail_reversion": {
+   "mixed": {
+    "strategy": "tail_reversion",
+    "name": "尾盘回归",
+    "family": "revert",
+    "days": 10,
+    "rounds": 5,
+    "win_rate": 0.3,
+    "avg_pnl_pct": -8.2e-05,
+    "avg_pnl_bps": -0.8,
+    "avg_cost": 10.27,
+    "max_dd_pct": -0.020796,
+    "bucket": "mixed",
+    "signals": 300,
+    "blocked_t1": 0,
+    "avg_gross": -10.13,
+    "exec_rate": 0.0167,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "tail_reversion",
+    "name": "尾盘回归",
+    "family": "revert",
+    "days": 25,
+    "rounds": 14,
+    "win_rate": 0.08,
+    "avg_pnl_pct": -0.00028,
+    "avg_pnl_bps": -2.8,
+    "avg_cost": 10.64,
+    "max_dd_pct": -0.006748,
+    "bucket": "low_vol",
+    "signals": 432,
+    "blocked_t1": 0,
+    "avg_gross": -9.69,
+    "exec_rate": 0.0324,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "tail_reversion",
+    "name": "尾盘回归",
+    "family": "revert",
+    "days": 20,
+    "rounds": 9,
+    "win_rate": 0.05,
+    "avg_pnl_pct": -0.000487,
+    "avg_pnl_bps": -4.9,
+    "avg_cost": 9.3,
+    "max_dd_pct": -0.011001,
+    "bucket": "mean_revert",
+    "signals": 483,
+    "blocked_t1": 0,
+    "avg_gross": -9.24,
+    "exec_rate": 0.0186,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "dual_ma": {
+   "mixed": {
+    "strategy": "dual_ma",
+    "name": "双均线",
+    "family": "momentum",
+    "days": 10,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mixed",
+    "signals": 126,
+    "blocked_t1": 126,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "dual_ma",
+    "name": "双均线",
+    "family": "momentum",
+    "days": 25,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "low_vol",
+    "signals": 395,
+    "blocked_t1": 395,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "dual_ma",
+    "name": "双均线",
+    "family": "momentum",
+    "days": 20,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mean_revert",
+    "signals": 264,
+    "blocked_t1": 264,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "open_reversion": {
+   "mixed": {
+    "strategy": "open_reversion",
+    "name": "开盘价回归",
+    "family": "revert",
+    "days": 10,
+    "rounds": 8,
+    "win_rate": 0.3,
+    "avg_pnl_pct": -0.00491,
+    "avg_pnl_bps": -49.1,
+    "avg_cost": 16.01,
+    "max_dd_pct": -0.013288,
+    "bucket": "mixed",
+    "signals": 2063,
+    "blocked_t1": 0,
+    "avg_gross": -15.63,
+    "exec_rate": 0.0039,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "open_reversion",
+    "name": "开盘价回归",
+    "family": "revert",
+    "days": 25,
+    "rounds": 14,
+    "win_rate": 0.08,
+    "avg_pnl_pct": -0.001382,
+    "avg_pnl_bps": -13.8,
+    "avg_cost": 10.66,
+    "max_dd_pct": -0.006748,
+    "bucket": "low_vol",
+    "signals": 3884,
+    "blocked_t1": 0,
+    "avg_gross": -9.8,
+    "exec_rate": 0.0036,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "open_reversion",
+    "name": "开盘价回归",
+    "family": "revert",
+    "days": 20,
+    "rounds": 17,
+    "win_rate": 0.25,
+    "avg_pnl_pct": -0.003635,
+    "avg_pnl_bps": -36.4,
+    "avg_cost": 17.13,
+    "max_dd_pct": -0.011001,
+    "bucket": "mean_revert",
+    "signals": 3508,
+    "blocked_t1": 0,
+    "avg_gross": -16.76,
+    "exec_rate": 0.0048,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "volume_breakout": {
+   "mixed": {
+    "strategy": "volume_breakout",
+    "name": "放量突破",
+    "family": "momentum",
+    "days": 10,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mixed",
+    "signals": 125,
+    "blocked_t1": 125,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "volume_breakout",
+    "name": "放量突破",
+    "family": "momentum",
+    "days": 25,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "low_vol",
+    "signals": 333,
+    "blocked_t1": 333,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "volume_breakout",
+    "name": "放量突破",
+    "family": "momentum",
+    "days": 20,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mean_revert",
+    "signals": 360,
+    "blocked_t1": 360,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "roc": {
+   "mixed": {
+    "strategy": "roc",
+    "name": "ROC动量",
+    "family": "momentum",
+    "days": 10,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mixed",
+    "signals": 157,
+    "blocked_t1": 157,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "roc",
+    "name": "ROC动量",
+    "family": "momentum",
+    "days": 25,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "low_vol",
+    "signals": 324,
+    "blocked_t1": 324,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "roc",
+    "name": "ROC动量",
+    "family": "momentum",
+    "days": 20,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mean_revert",
+    "signals": 281,
+    "blocked_t1": 281,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "kdj": {
+   "mixed": {
+    "strategy": "kdj",
+    "name": "KDJ超买超卖",
+    "family": "revert",
+    "days": 10,
+    "rounds": 26,
+    "win_rate": 0.4,
+    "avg_pnl_pct": -0.001921,
+    "avg_pnl_bps": -19.2,
+    "avg_cost": 51.79,
+    "max_dd_pct": -0.013288,
+    "bucket": "mixed",
+    "signals": 756,
+    "blocked_t1": 0,
+    "avg_gross": -49.66,
+    "exec_rate": 0.0344,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "kdj",
+    "name": "KDJ超买超卖",
+    "family": "revert",
+    "days": 25,
+    "rounds": 73,
+    "win_rate": 0.24,
+    "avg_pnl_pct": -0.001356,
+    "avg_pnl_bps": -13.6,
+    "avg_cost": 55.57,
+    "max_dd_pct": -0.003395,
+    "bucket": "low_vol",
+    "signals": 1852,
+    "blocked_t1": 0,
+    "avg_gross": -50.74,
+    "exec_rate": 0.0394,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "kdj",
+    "name": "KDJ超买超卖",
+    "family": "revert",
+    "days": 20,
+    "rounds": 56,
+    "win_rate": 0.25,
+    "avg_pnl_pct": -0.001735,
+    "avg_pnl_bps": -17.3,
+    "avg_cost": 56.44,
+    "max_dd_pct": -0.010592,
+    "bucket": "mean_revert",
+    "signals": 1447,
+    "blocked_t1": 0,
+    "avg_gross": -54.75,
+    "exec_rate": 0.0387,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "bias": {
+   "mixed": {
+    "strategy": "bias",
+    "name": "BIAS偏离",
+    "family": "revert",
+    "days": 10,
+    "rounds": 8,
+    "win_rate": 0.3,
+    "avg_pnl_pct": -0.00137,
+    "avg_pnl_bps": -13.7,
+    "avg_cost": 16.23,
+    "max_dd_pct": -0.020796,
+    "bucket": "mixed",
+    "signals": 30,
+    "blocked_t1": 0,
+    "avg_gross": -15.88,
+    "exec_rate": 0.2667,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "bias",
+    "name": "BIAS偏离",
+    "family": "revert",
+    "days": 25,
+    "rounds": 15,
+    "win_rate": 0.16,
+    "avg_pnl_pct": -0.001361,
+    "avg_pnl_bps": -13.6,
+    "avg_cost": 11.5,
+    "max_dd_pct": -0.006748,
+    "bucket": "low_vol",
+    "signals": 50,
+    "blocked_t1": 0,
+    "avg_gross": -10.62,
+    "exec_rate": 0.3,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "bias",
+    "name": "BIAS偏离",
+    "family": "revert",
+    "days": 20,
+    "rounds": 11,
+    "win_rate": 0.1,
+    "avg_pnl_pct": -0.002659,
+    "avg_pnl_bps": -26.6,
+    "avg_cost": 11.16,
+    "max_dd_pct": -0.011825,
+    "bucket": "mean_revert",
+    "signals": 54,
+    "blocked_t1": 0,
+    "avg_gross": -11.01,
+    "exec_rate": 0.2037,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  },
+  "atr_break": {
+   "mixed": {
+    "strategy": "atr_break",
+    "name": "ATR通道突破",
+    "family": "momentum",
+    "days": 10,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mixed",
+    "signals": 2094,
+    "blocked_t1": 2094,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000798.SZ",
+     "688400.SH"
+    ]
+   },
+   "low_vol": {
+    "strategy": "atr_break",
+    "name": "ATR通道突破",
+    "family": "momentum",
+    "days": 25,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "low_vol",
+    "signals": 4767,
+    "blocked_t1": 4767,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "000858.SZ",
+     "002594.SZ",
+     "300750.SZ",
+     "510310.SH",
+     "601318.SH"
+    ]
+   },
+   "mean_revert": {
+    "strategy": "atr_break",
+    "name": "ATR通道突破",
+    "family": "momentum",
+    "days": 20,
+    "rounds": 0,
+    "win_rate": 0.0,
+    "avg_pnl_pct": 0.0,
+    "avg_pnl_bps": 0.0,
+    "avg_cost": 0.0,
+    "max_dd_pct": 0.0,
+    "bucket": "mean_revert",
+    "signals": 3818,
+    "blocked_t1": 3818,
+    "avg_gross": 0.0,
+    "exec_rate": 0.0,
+    "dates": 5,
+    "confidence": "low",
+    "symbols": [
+     "002121.SZ",
+     "301141.SZ",
+     "600737.SH",
+     "600745.SH"
+    ]
+   }
+  }
+ }
+}

@@ -6,6 +6,7 @@ import { QK } from '@/lib/queryKeys'
 import { klineMinuteQueryOptions, minuteRefetchInterval } from '@/lib/kline'
 import { EChartsIntraday } from '@/components/EChartsIntraday'
 import { TFitBadge, tFitPollMs } from '@/components/TFitBadge'
+import { TStrategyLabRow } from '@/components/TStrategyLabRow'
 import { cn } from '@/lib/cn'
 import type { DailySummary } from '@/lib/intraday-chart'
 
@@ -214,6 +215,7 @@ export function StockIntradayChart({
             </div>
           )}
           {fit && <TFitBadge fit={fit} className="mb-2" />}
+          <TStrategyLabRow symbol={symbol} />
           <EChartsIntraday
             data={minuteRows}
             height={chartHeight}

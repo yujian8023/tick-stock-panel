@@ -6,6 +6,7 @@ import { klineMinuteQueryOptions, klineMinuteRangeQueryOptions, minuteRefetchInt
 import { toast } from '@/components/Toast'
 import { EChartsMultiDayIntraday } from '@/components/EChartsMultiDayIntraday'
 import { TFitBadge } from '@/components/TFitBadge'
+import { TStrategyLabRow } from '@/components/TStrategyLabRow'
 
 interface Props {
   symbol: string
@@ -152,6 +153,7 @@ export function StockMultiDayIntradayChart({
       <div className="flex flex-col" style={{ height }}>
         {/* 空态也要给出画像状态, 否则用户只看到 "暂无分钟数据" 却不知做T画像为何缺失 */}
         {fit && <TFitBadge fit={fit} className="mb-2 mx-3" />}
+      <TStrategyLabRow symbol={symbol} className="mx-3" />
         <div className="flex flex-1 flex-col items-center justify-center gap-3 text-xs">
           {syncMinute.isPending ? (
             <>
