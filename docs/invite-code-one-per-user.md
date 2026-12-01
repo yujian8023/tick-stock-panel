@@ -41,6 +41,12 @@
 
 ## 前端
 
+注册表单在提交前做本地校验，避免空码/错码直接打到后端：
+
+- 邀请码必填（库内无用户的首个账号除外，与后端免码规则一致）；
+- 去空白后长度 6–32、仅允许字母/数字/连字符，形如 `LZZ-XXXX-XXXX`（区分大小写）；
+- 空码或格式不符时提交按钮禁用，并在输入框下给出提示；`handleSubmit` 再做一层兜底拦截。
+
 - `frontend/src/lib/api.ts`：新增 `adminListInviteCodes` / `adminCreateInviteCodes` / `adminUpdateInviteCode` / `adminDisableLegacyInviteCode` 与 `InviteCodeRow` / `InviteCodeStats` 类型。
 - `frontend/src/pages/AdminUsers.tsx`：新增「邀请码」tab，包含统计卡、生成表单（数量 / 备注 / 一码一人或不限次）、生成结果一键复制、共享母码告警条、列表（状态 / 使用账号 / 停用恢复 / 复制）。
 

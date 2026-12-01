@@ -28,6 +28,7 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [inviteCode, setInviteCode] = useState('')
+  const INVITE_CODE_RE = /^[A-Za-z0-9-]{6,32}$/
   const [code, setCode] = useState('')
   const [showPwd, setShowPwd] = useState(false)
   const [localError, setLocalError] = useState('')
@@ -162,6 +163,11 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
     }
   }
 
+  // 内测邀请码：首个账号（库内无用户）免码，其余必填
+  const inviteRequired = mode === 'register' && status?.initialized !== false
+  const inviteCodeClean = inviteCode.trim()
+  const inviteFormatOk = INVITE_CODE_RE.test(inviteCodeClean)
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     setLocalError('')
@@ -173,6 +179,13 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
     if (mode === 'register' || mode === 'reset') {
       if (password.length < 6) { setLocalError('密码至少 6 位'); return }
       if (password !== confirmPassword) { setLocalError('两次密码不一致'); return }
+    }
+    if (mode === 'register' && inviteRequired) {
+      if (!inviteCodeClean) { setLocalError('请填写内测邀请码'); return }
+      if (!INVITE_CODE_RE.test(inviteCodeClean)) {
+        setLocalError('邀请码格式不正确，应形如 LZZ-XXXX-XXXX（区分大小写）')
+        return
+      }
     }
     if (mode === 'verify' && !code.trim()) { setLocalError('请输入验证码'); return }
     if (mode === 'reset' && !code.trim()) { setLocalError('请输入验证码'); return }
@@ -308,16 +321,32 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
               />
             )}
 
-            {/* 邀请码(内测) */}
+            {/* 邀请码(内测) — 一码一人，注册成功即失效 */}
             {mode === 'register' && (
-              <input
-                type="text"
-                value={inviteCode}
-                onChange={e => setInviteCode(e.target.value)}
-                placeholder="内测邀请码"
-                autoComplete="off"
-                className="h-10 w-full rounded-btn border border-border bg-base px-3 text-sm text-foreground outline-none transition-colors focus:border-accent/50"
-              />
+              <>
+                <input
+                  type="text"
+                  value={inviteCode}
+                  onChange={e => setInviteCode(e.target.value.replace(/\s/g, ''))}
+                  placeholder={inviteRequired ? '内测邀请码（必填）' : '内测邀请码（首个账号可留空）'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={cn(
+                    'h-10 w-full rounded-btn border bg-base px-3 text-sm text-foreground outline-none transition-colors focus:border-accent/50',
+                    inviteCodeClean && !inviteFormatOk ? 'border-danger/60' : 'border-border',
+                  )}
+                />
+                {inviteRequired && !inviteCodeClean && (
+                  <div className="-mt-1 text-[11px] text-muted/70">
+                    内测期不开放公开注册，请向管理员索取邀请码
+                  </div>
+                )}
+                {inviteCodeClean && !inviteFormatOk && (
+                  <div className="-mt-1 text-[11px] text-danger">
+                    邀请码格式不正确，应形如 LZZ-XXXX-XXXX（区分大小写）
+                  </div>
+                )}
+              </>
             )}
 
             {/* 开发模式验证码 / 提示 */}
@@ -344,7 +373,13 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
 
             <button
               type="submit"
-              disabled={submitMut.isPending || (isAccounts && mode !== 'verify' && mode !== 'forgot' && !email) || (mode === 'verify' && !code) || (mode === 'reset' && (!code || !password))}
+              disabled={
+                submitMut.isPending
+                || (isAccounts && mode !== 'verify' && mode !== 'forgot' && !email)
+                || (mode === 'verify' && !code)
+                || (mode === 'reset' && (!code || !password))
+                || (mode === 'register' && inviteRequired && !inviteFormatOk)
+              }
               className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-btn bg-accent text-sm font-medium text-white transition-colors hover:bg-accent/90 disabled:opacity-50"
             >
               {submitMut.isPending ? (
