@@ -341,8 +341,10 @@ class StrategyBacktestRequest(BaseModel):
     exit_fill: Literal["close_t", "open_t+1", "signal_next_minute"] | None = None
     fees_pct: float = 0.0002
     commission_pct: float | None = None
-    stamp_tax_pct: float | None = None
+    stamp_tax_pct: float | None = 0.0005
     slippage_bps: float = 5.0
+    min_commission: float = 5.0
+    transfer_fee_pct: float = 0.00001
     max_positions: int = 10
     max_exposure_pct: float = 1.0
     initial_capital: float = 1_000_000.0
@@ -410,6 +412,8 @@ def strategy_run(req: StrategyBacktestRequest, request: Request):
         commission_pct=req.commission_pct,
         stamp_tax_pct=req.stamp_tax_pct,
         slippage_bps=req.slippage_bps,
+        min_commission=req.min_commission,
+        transfer_fee_pct=req.transfer_fee_pct,
         max_positions=req.max_positions,
         max_exposure_pct=req.max_exposure_pct,
         initial_capital=req.initial_capital,
@@ -490,12 +494,13 @@ def _make_job_key(
     params: str | None, overrides: str | None,
     mode: str = "position", holding_days: int = 5,
     commission_pct: float | None = None, stamp_tax_pct: float | None = None,
+    min_commission: float = 5.0, transfer_fee_pct: float = 0.00001,
     asset_type: str = "stock",
     minute_fill: bool = False,
     regime_filter: str | None = None,
     uid: int | None = None,
 ) -> str:
-    raw = f"{strategy_id}|{symbols}|{start}|{end}|{matching}|{entry_fill}|{exit_fill}|{fees_pct}|{slippage_bps}|{max_positions}|{max_exposure_pct}|{initial_capital}|{position_sizing}|{params}|{overrides}|{mode}|{holding_days}|{commission_pct}|{stamp_tax_pct}|{asset_type}|{minute_fill}|{regime_filter}|{uid}"
+    raw = f"{strategy_id}|{symbols}|{start}|{end}|{matching}|{entry_fill}|{exit_fill}|{fees_pct}|{slippage_bps}|{max_positions}|{max_exposure_pct}|{initial_capital}|{position_sizing}|{params}|{overrides}|{mode}|{holding_days}|{commission_pct}|{stamp_tax_pct}|{min_commission}|{transfer_fee_pct}|{asset_type}|{minute_fill}|{regime_filter}|{uid}"
     return hashlib.md5(raw.encode()).hexdigest()[:12]
 
 
@@ -511,8 +516,10 @@ async def strategy_stream(
     exit_fill: str | None = None,
     fees_pct: float = 0.0002,
     commission_pct: float | None = None,
-    stamp_tax_pct: float | None = None,
+    stamp_tax_pct: float | None = 0.0005,
     slippage_bps: float = 5.0,
+    min_commission: float = 5.0,
+    transfer_fee_pct: float = 0.00001,
     max_positions: int = 10,
     max_exposure_pct: float = 1.0,
     initial_capital: float = 1_000_000.0,
@@ -563,7 +570,7 @@ async def strategy_stream(
         fees_pct, slippage_bps, max_positions, max_exposure_pct, initial_capital, position_sizing,
         params, overrides,
         mode, holding_days,
-        commission_pct, stamp_tax_pct,
+        commission_pct, stamp_tax_pct, min_commission, transfer_fee_pct,
         asset_type=asset_type,
         minute_fill=minute_fill,
         regime_filter=regime_filter,
@@ -625,6 +632,8 @@ async def strategy_stream(
                 commission_pct=commission_pct,
                 stamp_tax_pct=stamp_tax_pct,
                 slippage_bps=slippage_bps,
+                min_commission=float(min_commission),
+                transfer_fee_pct=float(transfer_fee_pct),
                 max_positions=int(max_positions),
                 max_exposure_pct=float(max_exposure_pct),
                 initial_capital=float(initial_capital),
@@ -747,6 +756,8 @@ async def strategy_cancel(request: Request):
         int(_get("holding_days", "5")),
         commission_pct=_get_opt_float("commission_pct"),
         stamp_tax_pct=_get_opt_float("stamp_tax_pct"),
+        min_commission=float(_get("min_commission", "5")),
+        transfer_fee_pct=float(_get("transfer_fee_pct", "0.00001")),
         asset_type=_get("asset_type", "stock"),
         uid=tenant.current_user_id(),
     )
@@ -841,7 +852,7 @@ async def optimize_stream(
     matching: str = "open_t+1",
     fees_pct: float = 0.0002,
     commission_pct: float | None = None,
-    stamp_tax_pct: float | None = None,
+    stamp_tax_pct: float | None = 0.0005,
     slippage_bps: float = 5.0,
     max_positions: int = 10,
     max_exposure_pct: float = 1.0,
@@ -1068,7 +1079,7 @@ async def walkforward_stream(
     matching: str = "open_t+1",
     fees_pct: float = 0.0002,
     commission_pct: float | None = None,
-    stamp_tax_pct: float | None = None,
+    stamp_tax_pct: float | None = 0.0005,
     slippage_bps: float = 5.0,
     max_positions: int = 10,
     max_exposure_pct: float = 1.0,

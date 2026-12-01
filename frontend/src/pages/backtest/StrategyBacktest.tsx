@@ -967,7 +967,10 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed }: {
     saved ? (saved.exitFill ?? saved.matching ?? 'close_t') : 'open_t+1',
   )
   const [fees, setFees] = useState(saved?.fees ?? '2')
-  const [stampTax, setStampTax] = useState(saved?.stampTax ?? '1')
+  // 印花税 0.5‰ = 0.05%; 佣金最低 5 元/笔; 过户费 0.01‰ = 0.001%
+  const [stampTax, setStampTax] = useState(saved?.stampTax ?? '0.5')
+  const [minCommission, setMinCommission] = useState(saved?.minCommission ?? '5')
+  const [transferFee, setTransferFee] = useState(saved?.transferFee ?? '0.01')
   const [slippage, setSlippage] = useState(saved?.slippage ?? '5')
   const [maxPositions, setMaxPositions] = useState(saved?.maxPositions ?? '10')
   const [maxExposure, setMaxExposure] = useState(saved?.maxExposure ?? '100')
@@ -1018,6 +1021,8 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed }: {
     }
     if (cfg.commission_pct != null) setFees(String(Math.round(Number(cfg.commission_pct) * 10000)))
     if (cfg.stamp_tax_pct != null) setStampTax(String(Number(cfg.stamp_tax_pct) * 1000))
+    if (cfg.min_commission != null) setMinCommission(String(cfg.min_commission))
+    if (cfg.transfer_fee_pct != null) setTransferFee(String(Number(cfg.transfer_fee_pct) * 100000))
     if (cfg.slippage_bps != null) setSlippage(String(cfg.slippage_bps))
     if (cfg.max_positions != null) setMaxPositions(String(cfg.max_positions))
     if (cfg.max_exposure_pct != null) setMaxExposure(String(Math.round(Number(cfg.max_exposure_pct) * 100)))
@@ -1186,6 +1191,8 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed }: {
         exitFill,
         fees,
         stampTax,
+        minCommission,
+        transferFee,
         slippage,
         maxPositions,
         maxExposure,
@@ -1222,6 +1229,8 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed }: {
       exit_fill: exitFill,
       commission_pct: Number(fees) / 10000,
       stamp_tax_pct: Number(stampTax) / 1000,
+      min_commission: Number(minCommission) || 5,
+      transfer_fee_pct: Number(transferFee) / 100000,
       slippage_bps: Number(slippage),
       max_positions: Number(maxPositions),
       max_exposure_pct: Number(maxExposure) / 100,
@@ -1962,6 +1971,14 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed }: {
           <div>
             <label className="text-[10px] font-medium text-secondary block mb-1">滑点 ‱</label>
             <input type="number" min={0} value={slippage} onChange={e => setSlippage(e.target.value)} className={INPUT_CLS} />
+          </div>
+          <div>
+            <label className="text-[10px] font-medium text-secondary block mb-1">佣金最低(元)</label>
+            <input type="number" min={0} value={minCommission} onChange={e => setMinCommission(e.target.value)} className={INPUT_CLS} />
+          </div>
+          <div>
+            <label className="text-[10px] font-medium text-secondary block mb-1">过户费 ‰</label>
+            <input type="number" min={0} step={0.001} value={transferFee} onChange={e => setTransferFee(e.target.value)} className={INPUT_CLS} />
           </div>
         </div>
         )}

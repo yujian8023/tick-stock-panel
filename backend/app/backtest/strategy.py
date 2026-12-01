@@ -560,8 +560,11 @@ class StrategyBacktestConfig:
     exit_fill: Literal["close_t", "open_t+1", "signal_next_minute"] | None = None
     fees_pct: float = 0.0002
     commission_pct: float | None = None
-    stamp_tax_pct: float | None = None
+    # 与 engine.MatcherConfig 同口径: 印花税默认 0.05% (仅卖出), 佣金每笔最低 5 元, 过户费 0.001% 双边
+    stamp_tax_pct: float | None = 0.0005
     slippage_bps: float = 5.0
+    min_commission: float = 5.0
+    transfer_fee_pct: float = 0.00001
     max_positions: int = 10
     max_exposure_pct: float = 1.0
     initial_capital: float = 1_000_000.0
@@ -1324,6 +1327,8 @@ class StrategyBacktestService:
             commission_pct=config.commission_pct,
             stamp_tax_pct=config.stamp_tax_pct,
             slippage_bps=config.slippage_bps,
+            min_commission=config.min_commission,
+            transfer_fee_pct=config.transfer_fee_pct,
             stop_loss_pct=stop_loss,
             take_profit_pct=take_profit,
             trailing_stop_pct=trailing_stop,
@@ -1913,6 +1918,8 @@ class StrategyBacktestService:
             commission_pct=config.commission_pct,
             stamp_tax_pct=config.stamp_tax_pct,
             slippage_bps=config.slippage_bps,
+            min_commission=config.min_commission,
+            transfer_fee_pct=config.transfer_fee_pct,
             stop_loss_pct=stop_loss,
             take_profit_pct=take_profit,
             trailing_stop_pct=trailing_stop,
@@ -2525,6 +2532,8 @@ class StrategyBacktestService:
             "commission_pct": c.commission_pct,
             "stamp_tax_pct": c.stamp_tax_pct,
             "slippage_bps": c.slippage_bps,
+            "min_commission": c.min_commission,
+            "transfer_fee_pct": c.transfer_fee_pct,
             "max_positions": c.max_positions,
             "max_exposure_pct": c.max_exposure_pct,
             "initial_capital": c.initial_capital,

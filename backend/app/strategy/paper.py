@@ -49,10 +49,11 @@ logger = logging.getLogger(__name__)
 # 单进程内全部写操作互斥 (API 下单 / 行情钩子撮合 / 盘后结算共用一把锁)
 PAPER_LOCK = threading.RLock()
 
-# 费用默认值 — 与回测 engine.py 一致
-DEFAULT_COMMISSION_PCT = 0.00025   # 双边佣金 万2.5
-MIN_COMMISSION = 5.0               # 佣金最低 5 元
-DEFAULT_STAMP_TAX_PCT = 0.001      # 印花税, 仅卖出
+# 费用默认值 — 与回测 engine.py / MatcherConfig 同口径 (2026-12 统一)
+DEFAULT_COMMISSION_PCT = 0.0002    # 双边佣金 万2
+MIN_COMMISSION = 5.0               # 佣金每笔最低 5 元
+DEFAULT_STAMP_TAX_PCT = 0.0005     # 印花税 0.05%, 仅卖出
+DEFAULT_TRANSFER_FEE_PCT = 0.00001 # 过户费 0.001%, 双边
 DEFAULT_SLIPPAGE_BPS = 5.0         # 滑点 (bps, 万分之5)
 
 MAX_POSTPONE_DAYS = 3             # 顺延上限: 连续 N 个交易日无法成交自动过期
@@ -317,12 +318,21 @@ def apply_slippage(price: float, side: str, slippage_bps: float) -> float:
     return round(max(adj, 0.01), 4)
 
 
-def buy_fee(qty: int, price: float, commission_pct: float) -> float:
-    return round(max(qty * price * commission_pct, MIN_COMMISSION), 2)
+def buy_fee(qty: int, price: float, commission_pct: float,
+            transfer_fee_pct: float = DEFAULT_TRANSFER_FEE_PCT) -> float:
+    """买入费用 = max(成交额×佣金率, 5元) + 成交额×过户费率。"""
+    amt = qty * price
+    return round(max(amt * commission_pct, MIN_COMMISSION) + amt * transfer_fee_pct, 2)
 
 
-def sell_fee(qty: int, price: float, commission_pct: float, stamp_tax_pct: float) -> float:
-    return round(max(qty * price * commission_pct, MIN_COMMISSION) + qty * price * stamp_tax_pct, 2)
+def sell_fee(qty: int, price: float, commission_pct: float, stamp_tax_pct: float,
+             transfer_fee_pct: float = DEFAULT_TRANSFER_FEE_PCT) -> float:
+    """卖出费用 = max(成交额×佣金率, 5元) + 成交额×印花税率 + 成交额×过户费率。"""
+    amt = qty * price
+    return round(
+        max(amt * commission_pct, MIN_COMMISSION) + amt * stamp_tax_pct + amt * transfer_fee_pct,
+        2,
+    )
 
 
 # ── 涨跌停 (纯函数, 金融口径须测试) ─────────────────────

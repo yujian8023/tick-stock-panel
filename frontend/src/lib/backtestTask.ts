@@ -191,6 +191,8 @@ export function startBacktest(params: {
   commission_pct?: number
   stamp_tax_pct?: number
   slippage_bps?: number
+  min_commission?: number
+  transfer_fee_pct?: number
   max_positions?: number
   max_exposure_pct?: number
   initial_capital?: number
@@ -225,6 +227,8 @@ export function startBacktest(params: {
     commission_pct: params.commission_pct,
     stamp_tax_pct: params.stamp_tax_pct,
     slippage_bps: params.slippage_bps,
+    min_commission: params.min_commission,
+    transfer_fee_pct: params.transfer_fee_pct,
     max_positions: params.max_positions,
     max_exposure_pct: params.max_exposure_pct,
     initial_capital: params.initial_capital,

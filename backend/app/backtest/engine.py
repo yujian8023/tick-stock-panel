@@ -55,8 +55,13 @@ class MatcherConfig:
     # 未设 commission_pct 时回退到 fees_pct 作为双边佣金 (向后兼容, 无印花税)。
     fees_pct: float = 0.0002
     commission_pct: float | None = None
-    stamp_tax_pct: float | None = None
+    # 印花税: 现行 0.05% (2023-08-28 减半后), 仅卖出; 显式传 None 视为关闭。
+    stamp_tax_pct: float | None = 0.0005
     slippage_bps: float = 5.0
+    # 单笔佣金下限(元): 券商普遍 5 元起收。做T/小额单必须计入, 否则回测系统性虚高。
+    min_commission: float = 5.0
+    # 过户费: 沪深 A 股 0.001%, 买卖双边各收一次。
+    transfer_fee_pct: float = 0.00001
     stop_loss_pct: float | None = None
     take_profit_pct: float | None = None
     trailing_stop_pct: float | None = None
@@ -87,13 +92,54 @@ class MatcherConfig:
         return self.commission_pct if self.commission_pct is not None else self.fees_pct
 
     def buy_cost_pct(self) -> float:
-        # 买入腿: 佣金 + 滑点。
+        # 比例近似(不含最低佣金/过户费): 仅用于份额反推等无法拿到金额的地方。
+        # 真实记账请用 entry_value / exit_value。
         return self._commission_pct() + self.slippage_bps / 10000.0
 
     def sell_cost_pct(self) -> float:
-        # 卖出腿: 佣金 + 印花税 + 滑点。印花税未设时为 0 (向后兼容)。
         stamp = self.stamp_tax_pct if self.stamp_tax_pct is not None else 0.0
         return self._commission_pct() + stamp + self.slippage_bps / 10000.0
+
+    def commission_amount(self, amount: float) -> float:
+        """单笔佣金(元): 按比例收, 但不低于 min_commission。"""
+        return max(amount * self._commission_pct(), self.min_commission)
+
+    def buy_cost(self, amount: float) -> float:
+        """买入总成本(元): 佣金(含最低) + 过户费 + 滑点。"""
+        return (
+            self.commission_amount(amount)
+            + amount * self.transfer_fee_pct
+            + amount * self.slippage_bps / 10000.0
+        )
+
+    def sell_cost(self, amount: float) -> float:
+        """卖出总成本(元): 佣金(含最低) + 印花税 + 过户费 + 滑点。"""
+        stamp = self.stamp_tax_pct if self.stamp_tax_pct is not None else 0.0
+        return (
+            self.commission_amount(amount)
+            + amount * stamp
+            + amount * self.transfer_fee_pct
+            + amount * self.slippage_bps / 10000.0
+        )
+
+    def entry_value(self, price: float, shares: float) -> float:
+        """建仓实际占用资金(元): 成交额 + 买入成本。"""
+        amount = float(price) * float(shares)
+        return amount + self.buy_cost(amount)
+
+    def exit_value(self, price: float, shares: float) -> float:
+        """清仓实际回收资金(元): 成交额 - 卖出成本。"""
+        amount = float(price) * float(shares)
+        return amount - self.sell_cost(amount)
+
+    def max_shares_for(self, budget: float, price: float, lot: float = 100.0) -> float:
+        """预算内可买手数: 先按比例估, 再按含最低佣金的真实成本逐手回退。"""
+        if price <= 0 or budget <= 0:
+            return 0.0
+        shares = np.floor(budget / (price * (1 + self.buy_cost_pct())) / lot) * lot
+        while shares > 0 and self.entry_value(price, shares) > budget + 1e-6:
+            shares -= lot
+        return max(float(shares), 0.0)
 
 
 @dataclass
@@ -778,7 +824,11 @@ class BacktestEngine:
                     if exit_triggered:
                         exit_price = float(sym_exit_prices[i])
                         pnl_pct = (exit_price - entry_price) / entry_price if entry_price > 0 else 0.0
-                        fee_cost = config.buy_cost_pct() + config.sell_cost_pct()
+                        # 单票模式只记百分比, 以 100 股(一手)名义额折算最低佣金
+                        _notional = entry_price * 100.0
+                        fee_cost = (
+                            config.buy_cost(_notional) + config.sell_cost(exit_price * 100.0)
+                        ) / _notional
                         pnl_pct -= fee_cost
 
                         e_date = sym_dates[entry_idx]
@@ -866,8 +916,6 @@ class BacktestEngine:
         options = options or SimulationOptions()
         entry_prices = self._resolve_entry_prices(matrix, config)
         exit_prices = matrix.open if config.exit_fill == "open_t+1" else matrix.close
-        buy_cost_pct = config.buy_cost_pct()
-        sell_cost_pct = config.sell_cost_pct()
         trades: list[TradeRecord] = []
         execution_stats = {
             "buy_invalid_price": 0,
@@ -1063,8 +1111,8 @@ class BacktestEngine:
                 time_id, asset_id, "sell", float(exit_prices[time_id, asset_id])
             )
             shares = 100.0
-            entry_value = shares * pos["entry_price"] * (1 + buy_cost_pct)
-            exit_value = shares * exit_price * (1 - sell_cost_pct)
+            entry_value = config.entry_value(pos["entry_price"], shares)
+            exit_value = config.exit_value(exit_price, shares)
             pnl_amount = exit_value - entry_value
             trades.append(TradeRecord(
                 symbol=matrix.symbols[asset_id],
@@ -1333,8 +1381,6 @@ class BacktestEngine:
             row_pos_in_symbol[i] = len(rows)
             rows.append(i)
 
-        buy_cost_pct = config.buy_cost_pct()
-        sell_cost_pct = config.sell_cost_pct()
         score_min = getattr(config, "score_min", None)
         score_max = getattr(config, "score_max", None)
         trades: list[TradeRecord] = []
@@ -1489,8 +1535,8 @@ class BacktestEngine:
             else:
                 exit_price = _refill_price(idx, "sell", float(exit_prices[idx]))
             shares = 100.0
-            entry_value = shares * float(pos["entry_price"]) * (1 + buy_cost_pct)
-            exit_value = shares * exit_price * (1 - sell_cost_pct)
+            entry_value = config.entry_value(float(pos["entry_price"]), shares)
+            exit_value = config.exit_value(exit_price, shares)
             pnl_amount = exit_value - entry_value
             pnl_pct = pnl_amount / entry_value if entry_value > 0 else 0.0
             trades.append(TradeRecord(
@@ -1818,8 +1864,6 @@ class BacktestEngine:
         time_count, asset_count = matrix.shape
         entry_prices = self._resolve_entry_prices(matrix, config)
         exit_prices = matrix.open if config.exit_fill == "open_t+1" else matrix.close
-        buy_cost_pct = config.buy_cost_pct()
-        sell_cost_pct = config.sell_cost_pct()
         cash = float(config.initial_capital)
         peak = cash
         max_positions = max(int(config.max_positions), 0)
@@ -1976,7 +2020,7 @@ class BacktestEngine:
             exit_price = float(override) if override is not None else _refill_price(
                 time_id, asset_id, "sell", float(exit_prices[time_id, asset_id])
             )
-            exit_value = pos["shares"] * exit_price * (1 - sell_cost_pct)
+            exit_value = config.exit_value(exit_price, pos["shares"])
             cash += exit_value
             pnl_amount = exit_value - pos["entry_value"]
             pnl_pct = pnl_amount / pos["entry_value"] if pos["entry_value"] > 0 else 0.0
@@ -2178,8 +2222,8 @@ class BacktestEngine:
                             entry_price = _refill_price(
                                 time_id, asset_id, "buy", float(entry_prices[time_id, asset_id])
                             )
-                            shares = np.floor(allocation / (entry_price * (1 + buy_cost_pct)) / 100) * 100
-                            entry_value = shares * entry_price * (1 + buy_cost_pct)
+                            shares = config.max_shares_for(allocation, entry_price)
+                            entry_value = config.entry_value(entry_price, shares)
                             if shares <= 0:
                                 _count("buy_lot_size")
                                 continue
@@ -2362,8 +2406,6 @@ class BacktestEngine:
         if not all_dates:
             return self._empty_result()
 
-        buy_cost_pct = config.buy_cost_pct()
-        sell_cost_pct = config.sell_cost_pct()
         cash = float(config.initial_capital)
         peak = cash
         max_positions = max(int(config.max_positions), 0)
@@ -2538,7 +2580,7 @@ class BacktestEngine:
                 exit_price = float(exit_price_override)
             else:
                 exit_price = _refill_price(idx, "sell", float(exit_prices[idx]))
-            exit_value = pos["shares"] * exit_price * (1 - sell_cost_pct)
+            exit_value = config.exit_value(exit_price, pos["shares"])
             cash += exit_value
             pnl_amount = exit_value - pos["entry_value"]
             pnl_pct = (exit_value - pos["entry_value"]) / pos["entry_value"] if pos["entry_value"] > 0 else 0.0
@@ -2741,8 +2783,8 @@ class BacktestEngine:
                     _count("buy_exposure")
                     continue
                 entry_price = _refill_price(idx, "buy", float(entry_prices[idx]))
-                shares = np.floor(allocation / (entry_price * (1 + buy_cost_pct)) / 100) * 100
-                entry_value = shares * entry_price * (1 + buy_cost_pct)
+                shares = config.max_shares_for(allocation, entry_price)
+                entry_value = config.entry_value(entry_price, shares)
                 if shares <= 0:
                     _count("buy_lot_size")
                     continue
