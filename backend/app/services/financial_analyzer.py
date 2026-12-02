@@ -7,8 +7,11 @@
 """
 from __future__ import annotations
 
+import datetime
+import decimal
 import json
 import logging
+import math
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -25,7 +28,8 @@ _MAX_PERIODS = 4
 def _load_stock_financials(data_dir: Path, symbol: str) -> dict[str, list[dict]]:
     """读取该标的财务数据,返回 {table: [records...]}(按 period_end 降序,截取最新 N 期)。
 
-    数值统一做 NaN/Inf → null 清洗,保证 JSON 序列化不报错。
+    数值统一做 NaN/Inf → null 清洗,date/datetime/Decimal 转 JSON 原生类型,
+    保证 json.dumps 不报 TypeError。
     """
     result: dict[str, list[dict]] = {}
     for table in FINANCIAL_TABLES:
@@ -48,8 +52,11 @@ def _load_stock_financials(data_dir: Path, symbol: str) -> dict[str, list[dict]]
                 if k == "symbol":
                     continue  # 不需要重复回传 symbol
                 if isinstance(v, float):
-                    import math
                     clean[k] = None if not math.isfinite(v) else v
+                elif isinstance(v, (datetime.date, datetime.datetime)):
+                    clean[k] = v.isoformat()
+                elif isinstance(v, decimal.Decimal):
+                    clean[k] = float(v)
                 else:
                     clean[k] = v
             rows.append(clean)
