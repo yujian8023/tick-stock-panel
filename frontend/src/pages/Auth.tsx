@@ -235,7 +235,7 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
             className="h-24 w-24 object-contain drop-shadow-[0_10px_24px_rgba(216,57,46,0.35)]"
           />
           <div className="flex items-center gap-2">
-            <h1 className="text-lg font-semibold tracking-tight text-foreground">蜡烛仔 AI</h1>
+            <h1 className="text-lg font-semibold tracking-tight text-foreground">蜡烛仔</h1>
             <span className="rounded-[5px] bg-[#D8392E] px-1.5 pb-[1px] pt-[2px] text-[10px] font-bold leading-none text-white">
               AI
             </span>
