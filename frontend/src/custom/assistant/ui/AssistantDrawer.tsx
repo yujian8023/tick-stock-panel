@@ -497,7 +497,7 @@ function InputArea({ sending, blocked }: { sending: boolean; blocked: boolean })
 
   return (
     <div className="shrink-0 border-t border-border bg-surface px-4 pb-3 pt-2.5">
-      <div className="flex items-end gap-2 rounded-card border border-border bg-base focus-within:border-accent/50">
+      <div className="flex items-end gap-2 overflow-hidden rounded-card border border-border bg-base focus-within:border-accent/50">
         <textarea
           ref={textareaRef}
           value={text}
@@ -506,7 +506,7 @@ function InputArea({ sending, blocked }: { sending: boolean; blocked: boolean })
           placeholder={blocked ? '请先在设置页配置 AI' : '提问, Enter 发送 / Shift+Enter 换行'}
           onChange={e => { setText(e.target.value); autoGrow() }}
           onKeyDown={onKeyDown}
-          className="max-h-36 min-h-[38px] flex-1 resize-none bg-transparent px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted disabled:cursor-not-allowed"
+          className="max-h-36 min-h-[38px] min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted disabled:cursor-not-allowed"
         />
         {sending ? (
           <button
@@ -514,7 +514,7 @@ function InputArea({ sending, blocked }: { sending: boolean; blocked: boolean })
             onClick={stopSending}
             title="停止生成"
             aria-label="停止生成"
-            className="mr-1.5 mb-1.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-btn bg-elevated text-secondary transition-colors duration-150 ease-smooth hover:text-foreground"
+            className="mr-1.5 mb-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-btn bg-elevated text-secondary transition-colors duration-150 ease-smooth hover:text-foreground"
           >
             <Square className="h-3.5 w-3.5 fill-current" />
           </button>
@@ -525,7 +525,7 @@ function InputArea({ sending, blocked }: { sending: boolean; blocked: boolean })
             disabled={!canSend}
             title="发送"
             aria-label="发送"
-            className="mr-1.5 mb-1.5 flex h-8 w-8 cursor-pointer items-center justify-center rounded-btn bg-accent text-white transition-all duration-150 ease-smooth hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="mr-1.5 mb-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-btn bg-accent text-white transition-all duration-150 ease-smooth hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <SendHorizontal className="h-4 w-4" />
           </button>
