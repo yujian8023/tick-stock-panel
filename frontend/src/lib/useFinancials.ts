@@ -79,6 +79,19 @@ export function useFinancialRedflags(symbol?: string) {
   })
 }
 
+export function useFinancialSharesBackfill() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ symbol, force }: { symbol: string; force?: boolean }) =>
+      api.financialSharesBackfill(symbol, force),
+    onSuccess: (_r, vars) => {
+      qc.invalidateQueries({ queryKey: FINANCIAL_QK.shares(vars.symbol) })
+      qc.invalidateQueries({ queryKey: FINANCIAL_QK.status })
+      qc.invalidateQueries({ queryKey: ['financials'] })
+    },
+  })
+}
+
 export function useFinancialSync() {
   const qc = useQueryClient()
   return useMutation({

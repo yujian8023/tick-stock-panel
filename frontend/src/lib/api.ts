@@ -4249,6 +4249,19 @@ export const api = {
       `/api/financials/shares${symbol ? `?symbol=${encodeURIComponent(symbol)}` : ''}`,
     ),
 
+  /** 按需补齐单只标的股本历史(免费源, 仅管理员) */
+  financialSharesBackfill: (symbol: string, force = false) =>
+    request<{
+      ok: boolean
+      symbol: string
+      rows?: number
+      total_rows?: number
+      cached?: boolean
+      reason?: string
+    }>(`/api/financials/shares/backfill?symbol=${encodeURIComponent(symbol)}${force ? '&force=true' : ''}`, {
+      method: 'POST',
+    }),
+
   /** 财务质量红旗预筛(纯规则计算, 不调用 LLM) */
   financialRedflags: (symbol: string) =>
     request<FinancialRedflags>(

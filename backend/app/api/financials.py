@@ -182,6 +182,22 @@ class AnalyzeRequest(BaseModel):
     focus: str = ""  # 可选:用户追加的分析关注点
 
 
+@router.post("/shares/backfill")
+def backfill_shares(request: Request, symbol: str, force: bool = False,
+                    _: dict = Depends(require_admin)):
+    """按需补齐单只标的股本历史(免费源 东方财富)。
+
+    仅管理员: 全局数据维护动作。命中 7 天缓存时直接返回 cached=True, 不发请求。
+    上游失败时保留旧数据, ok=False + reason。
+    """
+    from app.services.share_capital_em import ensure_symbol_shares
+
+    data_dir = request.app.state.repo.store.data_dir
+    if not symbol or "." not in symbol:
+        raise HTTPException(400, "symbol 需带交易所后缀, 如 600737.SH")
+    return ensure_symbol_shares(data_dir, symbol, force=force)
+
+
 @router.post("/analyze")
 async def analyze_financials(request: Request, req: AnalyzeRequest):
     """AI 财务分析 — SSE 流式返回。

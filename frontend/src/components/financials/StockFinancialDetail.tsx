@@ -7,8 +7,10 @@ import {
   useFinancialBalanceSheet,
   useFinancialCashFlow,
   useFinancialShares,
+  useFinancialSharesBackfill,
   useFinancialRedflags,
 } from '@/lib/useFinancials'
+import { useIsAdmin } from '@/lib/useSharedQueries'
 import { fmtPrice, fmtBigNum, fmtDate } from '@/lib/format'
 import { Skeleton } from '@/components/data/Skeleton'
 import { startAnalysis, findLatestHistoryReport, openHistoryReport } from '@/lib/aiReportStore'
@@ -157,6 +159,8 @@ export function StockFinancialDetail({ symbol, name }: Props) {
   const cashFlow = useFinancialCashFlow(symbol)
   const shares = useFinancialShares(symbol)
   const redflags = useFinancialRedflags(symbol)
+  const isAdmin = useIsAdmin()
+  const backfillShares = useFinancialSharesBackfill()
   const [showFlags, setShowFlags] = useState(false)
 
   const queryMap = {
@@ -305,9 +309,38 @@ export function StockFinancialDetail({ symbol, name }: Props) {
             ))}
           </div>
         ) : rows.length === 0 ? (
-          <div className="py-10 text-center text-xs text-muted">
-            暂无{TABS.find(t => t.key === tab)?.label}数据 — 可点击顶部「全部同步」拉取
-          </div>
+          tab === 'shares' ? (
+            <div className="py-10 text-center text-xs text-muted">
+              {isAdmin === true ? (
+                <>
+                  <p className="mb-3 text-secondary">暂无股本数据。可从免费源按需补齐该股的股本变动历史。</p>
+                  <button
+                    onClick={() =>
+                      backfillShares.mutate({ symbol }, {
+                        onSuccess: r => {
+                          if (r.ok) toast(r.cached ? `已命中缓存（${r.rows ?? 0} 条）` : `已补齐 ${r.rows ?? 0} 条股本记录`, 'success')
+                          else toast(r.reason ?? '补齐失败', 'error')
+                        },
+                        onError: () => toast('补齐失败，请稍后重试', 'error'),
+                      })
+                    }
+                    disabled={backfillShares.isPending}
+                    className="inline-flex items-center gap-1.5 rounded-btn bg-accent/90 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-accent transition-colors disabled:opacity-60"
+                  >
+                    {backfillShares.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
+                    {backfillShares.isPending ? '正在补齐…' : '补齐股本历史（免费源）'}
+                  </button>
+                  <p className="mt-2 text-[10px] text-muted">来源：东方财富 F10 股本结构 · 单只约 0.2 秒 · 7 天内不重复请求</p>
+                </>
+              ) : (
+                <p>暂无股本数据 · 股本历史由管理员统一维护</p>
+              )}
+            </div>
+          ) : (
+            <div className="py-10 text-center text-xs text-muted">
+              暂无{TABS.find(t => t.key === tab)?.label}数据 — 可点击顶部「全部同步」拉取
+            </div>
+          )
         ) : (
           <div className="space-y-5">
             {/* 多期时为每期渲染一组;单期时只有一组 */}

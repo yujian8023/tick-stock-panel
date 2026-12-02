@@ -86,3 +86,34 @@ ETF（510310）返回空——ETF 无「股本」概念，应走本地 `etf_shar
 - 抓取频率过高可能触发限流/IP 封禁，务必限速并只拉需要的标的。
 - 数据为「变动事件」序列，不是逐日股本；对逐日口径需 forward-fill（现有 `apply_historical_float_shares` 已是该语义）。
 - 使用条款未逐条核对；仅内测自用，不对外分发原始数据。
+
+## 7. 实施（2026-12-02，按需补齐最小闭环）
+
+已落地「单只按需补齐」，未做全市场批量。
+
+### 7.1 后端
+
+`backend/app/services/share_capital_em.py`：
+
+- `ensure_symbol_shares(data_dir, symbol, ttl_seconds=7d, force=False)`：命中缓存直接返回；否则请求东财 → 映射 → 与已有 shares 合并写入（复用 `financial_sync._merge_report_history` / `_write_table`）。
+- 新增列 `change_reason` / `source`；按 `(symbol, period_end)` 去重，不覆盖 TickFlow 存量。
+- 缓存元数据 `financials/shares/_em_meta.json`（symbol → 最近成功时间/条数），7 天内不重复请求。
+- 失败降级：上游异常或无记录时保留旧数据，返回 `ok=false + reason`；ETF 直接返回原因，不写股本表。
+- 接口 `POST /api/financials/shares/backfill?symbol=600737.SH[&force=true]`，`Depends(require_admin)`（全局数据维护仍归管理员）。
+
+### 7.2 前端
+
+- `api.financialSharesBackfill` + `useFinancialSharesBackfill`（成功后失效 shares/status 查询）。
+- 个股财务「股本」Tab 空态：管理员显示「补齐股本历史（免费源）」按钮与来源说明；普通用户显示「暂无股本数据 · 股本历史由管理员统一维护」，不出现按钮。
+
+### 7.3 实测
+
+- 接口：管理员 `002121.SZ` → 200，141 条，累计 163 行；重复调用命中缓存；普通用户 → 403 `无管理员权限`；`510310.SH` → `ok=false`（ETF 不写）。
+- 页面：管理员搜索 `300750.SZ` → 股本 Tab → 点补齐 → 表格出现 85 条多期记录，卡片变 248 行 / 3 只标的；普通用户 `601318.SH` → 只读提示、无按钮。
+- 口径：`total_shares / float_shares` 与 `instruments` 当前值逐只一致（见 §4.2）。
+
+### 7.4 未做/后续
+
+1. 批量刷新（LAB 11 票 + 自选 + 持仓，收盘后串行）尚未接入管道；当前按需触发。
+2. ETF 股本表仍空：份额在 `etf_share/shares.parquet`，如需在财务页展示「份额」需单独改口径与标签。
+3. 非官方接口无 SLA，后续若字段变更需按 §5.3 降级逻辑兜底；建议加失败计数监控。
