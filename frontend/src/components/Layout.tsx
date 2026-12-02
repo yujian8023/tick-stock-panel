@@ -147,6 +147,15 @@ const ROLE_CLASS: Record<string, string> = {
   free: 'bg-muted/20 text-muted',
 }
 
+/** 侧边栏只展示脱敏邮箱,完整地址放在 title 悬浮提示里。 */
+function maskEmail(email: string): string {
+  const at = email.indexOf('@')
+  if (at <= 0) return email.length > 8 ? `${email.slice(0, 6)}…` : email
+  const local = email.slice(0, at)
+  const hidden = local.length <= 3 ? `${local.slice(0, 1)}***` : `${local.slice(0, 3)}***`
+  return `${hidden}${email.slice(at)}`
+}
+
 function UserBlock({ railMode }: { railMode: boolean }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -196,7 +205,7 @@ function UserBlock({ railMode }: { railMode: boolean }) {
         {data.email.slice(0, 1).toUpperCase()}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[11px] text-foreground/85">{data.email}</div>
+        <div className="truncate text-[11px] text-foreground/85">{maskEmail(data.email)}</div>
         <div className="flex items-center gap-1">
           <span className={cn('rounded px-1 py-px text-[9px] font-medium', ROLE_CLASS[data.role] ?? ROLE_CLASS.free)}>
             {ROLE_LABEL[data.role] ?? data.role}
