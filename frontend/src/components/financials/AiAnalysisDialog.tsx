@@ -172,7 +172,7 @@ export function AiAnalysisDialog({ task, mode, minimized }: Props) {
                   <Loader2 className="absolute -inset-1 h-12 w-12 text-purple-400/40 animate-spin" style={{ animationDuration: '3s' }} />
                 </div>
                 <div className="text-xs text-secondary">AI 正在分析财务数据…</div>
-                <div className="text-[10px] text-muted">读取利润表 / 资负表 / 现金流 / 核心指标,生成专业报告</div>
+                <div className="text-[10px] text-muted">读取利润表 / 资负表 / 现金流 / 核心指标 / 股本 / 股东,生成专业报告</div>
               </div>
             )}
 
