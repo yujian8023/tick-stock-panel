@@ -1,6 +1,7 @@
 # 分时回放剧场（P1-2）
 
 > 落地：2026-12-02 ｜ 页面 `/t-replay`（量化策略组）｜ 后端 `GET /api/intraday/t-replay`
+> 可见范围：**仅管理员**（导航项对非管理员隐藏 + 页面守卫 + 接口 `require_admin` 403）
 > 规划出处：`docs/open-source-integration-plan.md` P1-2
 
 ## 一、做了什么
@@ -36,7 +37,7 @@ A 档默认阈值（base 2.0 × 波动/市场/竞价系数）在免费源样本�
 ```
 GET /api/intraday/t-replay
   symbol=002121.SZ        必填
-  trade_date=2026-12-01   可选，缺省取最近分钟分区
+  trade_date=2026-12-01   可选，缺省取「该标的」最近有分钟数据的交易日
   mode=strategy|a_grade   默认 a_grade
   strategy_id=boll        仅 strategy 模式
   base_pct=0.2            仅 a_grade，范围 0.05–10.0
@@ -66,7 +67,18 @@ blocked_t1 / overnight_shares`，回撤只按「做T超额权益」（已平轮�
 浏览器验收（管理员登录态）已确认：播放推进、倍速、进度条、日志按时间逐笔出现、
 图与日志条数一致（6/6 笔）、切标的/切日/切模式均重新拉取。
 
-## 五、数据边界
+## 五、可见范围
+
+回放剧场当前只在管理员界面展示，三层收口：
+
+1. 左侧导航：非管理员不渲染「回放剧场」项（`Layout.tsx` 与 `/data` 同款过滤）。
+2. 页面守卫：`TReplay.tsx` 读 `/api/accounts/me`，非 `admin` 显示「无管理员权限」并可返回看板。
+3. 接口：`GET /api/intraday/t-replay` 依赖 `admin_users.require_admin`，非管理员 403、未登录 401。
+
+默认交易日按**该标的自身**最近分区取，不用全局最新分区——盘中实时拉取会在当天生成只含
+自选的 `date=当天` 分区，用全局最新会把多数标的误判为「无分钟数据」。
+
+## 六、数据边界
 
 - 分钟分区当前 23 个交易日（2026-10-28 → 12-01），免费源只回补近 5 交易日，**缺分区
   不回退最近分区**，页面显式提示「该标的当日没有本地分钟分区」。
@@ -74,7 +86,7 @@ blocked_t1 / overnight_shares`，回撤只按「做T超额权益」（已平轮�
   12-17 达 18 日；样本到 60 日再谈策略结论（规划第 201 行）。
 - 分钟 `volume` 单位为手，VWAP 走 `amount/(volume*100)`（自适应单位探测，`meta.vwap_unit_factor`）。
 
-## 六、遗留
+## 七、遗留
 
 1. P1-1 矩阵的「动量型 100% 阻断」在真实账户（有底仓可先买后卖）下并不成立，矩阵口径偏严；
    P1-2 的 A 档模式已暴露该差异，是否修正矩阵口径待定。
@@ -82,7 +94,7 @@ blocked_t1 / overnight_shares`，回撤只按「做T超额权益」（已平轮�
 3. `StockMultiDayIntradayChart` 正常分支未挂 `TStrategyLabRow`（只在空态挂），与 P1-1 验收
    截图的呈现不一致，待核。
 
-## 七、验证命令
+## 八、验证命令
 
 ```bash
 # 接口（需登录态，浏览器同源直接打开）

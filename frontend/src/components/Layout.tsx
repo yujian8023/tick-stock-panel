@@ -694,7 +694,7 @@ export function Layout() {
   }))
 
   const allNav: NavItem[] = [
-    ...(me?.role === 'admin' ? nav : nav.filter(n => n.to !== '/data')),
+    ...(me?.role === 'admin' ? nav : nav.filter(n => n.to !== '/data' && n.to !== '/t-replay')),
     ...analysisNav,
     ...extensionNav,
     ...(me?.role === 'admin' ? [{ to: '/admin/users', label: '用户管理', icon: Users, group: '系统管理' as NavGroup }] : []),

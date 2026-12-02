@@ -14,8 +14,10 @@ import json
 import time
 from datetime import date
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sse_starlette.sse import EventSourceResponse
+
+from app.api.admin_users import require_admin
 
 router = APIRouter(prefix="/api/intraday", tags=["quotes"])
 
@@ -296,6 +298,7 @@ def intraday_t_replay(
     mode: str = Query("a_grade", description="a_grade 做T信号 / strategy 策略族"),
     strategy_id: str | None = Query(None, description="mode=strategy 时的策略 id"),
     base_pct: float | None = Query(None, ge=0.05, le=10.0, description="A档阈值覆盖(仅回放)"),
+    _: dict = Depends(require_admin),
 ):
     """分时回放剧场: 分钟 bar + 信号 + 逐笔成交流水, 纯只读, 不触发实时拉取。"""
     from app.services import t_replay
@@ -312,7 +315,11 @@ def intraday_t_replay(
     )
     d = trade_date
     if d is None:
-        d = date.fromisoformat(dates[0]) if dates else date.today()
+        # 默认取「该标的本身」最近有分钟数据的交易日：当天分区可能只含盘中实时拉过的自选，
+        # 直接取最新全局分区会把大多数标的显示成"无数据"。
+        d = repo.latest_minute_date(symbol) or (
+            date.fromisoformat(dates[0]) if dates else date.today()
+        )
 
     key = (symbol, str(d), mode, strategy_id or "", base_pct)
     now = time.time()

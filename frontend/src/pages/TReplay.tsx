@@ -9,9 +9,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import * as echarts from 'echarts'
 import type { EChartsOption } from 'echarts'
-import { Loader2, Pause, Play, RotateCcw, Info } from 'lucide-react'
+import { Loader2, Pause, Play, RotateCcw, Info, UserCog } from 'lucide-react'
 import { api, type TReplayTrade } from '@/lib/api'
 import { PageHeader } from '@/components/PageHeader'
 import { useChartTheme } from '@/lib/theme'
@@ -202,7 +203,35 @@ function ReplayChart({
   return <div ref={elRef} className="h-[420px] w-full" />
 }
 
+/** 无权限提示（回放剧场仅管理员可见） */
+function Denied({ navigate }: { navigate: (p: string) => void }) {
+  return (
+    <div className="grid min-h-[50vh] place-items-center">
+      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+        <div className="grid h-12 w-12 place-items-center rounded-full bg-danger/10 text-danger">
+          <UserCog className="h-6 w-6" />
+        </div>
+        <div className="text-sm font-medium text-foreground">无管理员权限</div>
+        <p className="text-xs text-muted">分时回放剧场当前仅对管理员开放，后续验证稳定后再对内测用户开放。</p>
+        <button
+          onClick={() => navigate('/')}
+          className="inline-flex h-8 items-center rounded-btn bg-accent px-3 text-xs font-medium text-white transition-colors hover:bg-accent/90"
+        >
+          返回看板
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function TReplay() {
+  const navigate = useNavigate()
+  const meQuery = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
   const [symbol, setSymbol] = useState('002121.SZ')
   const [day, setDay] = useState<string | undefined>(undefined)
   const [mode, setMode] = useState<'a_grade' | 'strategy'>('strategy')
@@ -212,11 +241,13 @@ export function TReplay() {
   const [cursor, setCursor] = useState(0)
   const logRef = useRef<HTMLDivElement>(null)
 
+  const isAllowed = meQuery.data?.role === 'admin'
   const q = useQuery({
     queryKey: ['t-replay', symbol, day, mode, strategyId],
     queryFn: () => api.intradayTReplay(symbol, { date: day, mode, strategyId }),
     staleTime: 60_000,
     retry: false,
+    enabled: isAllowed,
   })
 
   const data = q.data
@@ -263,6 +294,16 @@ export function TReplay() {
   const universe = data?.coverage?.universe ?? []
   const strategies = data?.strategies ?? []
   const pctUsed = data?.signal_meta?.base_pct_used
+
+  if (meQuery.isLoading) {
+    return (
+      <div className="grid min-h-[50vh] place-items-center">
+        <Loader2 className="h-5 w-5 animate-spin text-muted" />
+      </div>
+    )
+  }
+  if (!isAllowed) return <Denied navigate={navigate} />
+
 
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 p-4 md:p-6">
