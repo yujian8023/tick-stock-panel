@@ -230,9 +230,9 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
         {/* 品牌区：蜡烛仔招手 + 名字 + 宗旨 */}
         <div className="mb-6 flex flex-col items-center gap-3">
           <img
-            src="/mascot/hello.png"
+            src="/mascot/hello-transparent.png"
             alt="蜡烛仔"
-            className="h-24 w-24 rounded-2xl object-contain shadow-[0_10px_30px_rgba(216,57,46,0.35)]"
+            className="h-24 w-24 object-contain drop-shadow-[0_10px_24px_rgba(216,57,46,0.35)]"
           />
           <div className="flex items-center gap-2">
             <h1 className="text-lg font-semibold tracking-tight text-foreground">蜡烛仔 AI</h1>
