@@ -497,7 +497,7 @@ function InputArea({ sending, blocked }: { sending: boolean; blocked: boolean })
 
   return (
     <div className="shrink-0 border-t border-border bg-surface px-4 pb-3 pt-2.5">
-      <div className="flex items-end gap-2 overflow-hidden rounded-card border border-border bg-base focus-within:border-accent/50">
+      <div className="flex items-center gap-2 overflow-hidden rounded-card border border-border bg-base focus-within:border-accent/50">
         <textarea
           ref={textareaRef}
           value={text}
@@ -514,7 +514,7 @@ function InputArea({ sending, blocked }: { sending: boolean; blocked: boolean })
             onClick={stopSending}
             title="停止生成"
             aria-label="停止生成"
-            className="mr-1.5 mb-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-btn bg-elevated text-secondary transition-colors duration-150 ease-smooth hover:text-foreground"
+            className="mr-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-btn bg-elevated text-secondary transition-colors duration-150 ease-smooth hover:text-foreground"
           >
             <Square className="h-3.5 w-3.5 fill-current" />
           </button>
@@ -525,7 +525,7 @@ function InputArea({ sending, blocked }: { sending: boolean; blocked: boolean })
             disabled={!canSend}
             title="发送"
             aria-label="发送"
-            className="mr-1.5 mb-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-btn bg-accent text-white transition-all duration-150 ease-smooth hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="mr-1.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-btn bg-accent text-white transition-all duration-150 ease-smooth hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <SendHorizontal className="h-4 w-4" />
           </button>
