@@ -117,3 +117,47 @@ ETF（510310）返回空——ETF 无「股本」概念，应走本地 `etf_shar
 1. 批量刷新（LAB 11 票 + 自选 + 持仓，收盘后串行）尚未接入管道；当前按需触发。
 2. ETF 股本表仍空：份额在 `etf_share/shares.parquet`，如需在财务页展示「份额」需单独改口径与标签。
 3. 非官方接口无 SLA，后续若字段变更需按 §5.3 降级逻辑兜底；建议加失败计数监控。
+
+## 8. 扩展字段与明细表（2026-12-02）
+
+用户反馈「股本信息太简单」，在原有总股本/流通股本基础上补充限售与变动明细。
+
+### 8.1 后端字段
+
+`share_capital_em._fetch_em_frame` 新增映射（schema 同步加列）：
+
+| 字段 | 来源 | 语义 | 11 票 534 行填充率 |
+|---|---|---|---|
+| `listing_date` | `LISTING_DATE` | 该次变动股份的上市日（非公司 IPO 日） | 100% |
+| `limited_shares` | `LIMITED_SHARES` | 限售股本 | 82% |
+| `total_shares_change` | `TOTAL_SHARES_CHANGE` | 本期总股本增减（股） | 56% |
+| `float_shares_change` | `UNLIMITED_SHARES_CHANGE` | 本期流通股本增减（股） | 89% |
+
+未取股本细分类（国家股/国有法人/境内自然人/外资等）：填充率仅 1%–58%，不适合做一等列。
+`listing_date` 语义已实测确认：002121 首发期 `period_end=2007-02-12`、`LISTING_DATE=2007-03-06`，即新股份上市日；300750 多数行与 `period_end` 相同，不能当作公司上市日使用。
+
+### 8.2 存量刷新
+
+7 天缓存会让旧标的继续缺新列，需管理员对已入库标的强制刷新一次：
+
+```
+POST /api/financials/shares/backfill?symbol=600737.SH&force=true
+```
+
+接口成功后调用 `financial_scheduler._record_sync("shares")`，`/api/financials/status` 的 `last_sync.shares` 与财务页卡片时间同步更新（此前按需补齐不会刷新该时间戳）。
+
+### 8.3 前端
+
+`StockFinancialDetail` 股本 Tab 改为横向明细表（仅股本 Tab）：
+
+- 列：报告期 / 总股本 / 流通股本 / 限售股本 / 流通占比（`float/total` 现算）/ 流通变动 / 总股本变动 / 变动原因 / 公告日期。
+- 数量统一显示为「亿股 / 万股 / 股」；报告期悬停显示该期「股份上市日」。
+- 股本为变动事件序列，最长 141 期，只渲染最近 24 期并显示「共 N 期，显示最近 24 期」。
+- 空态与补齐按钮逻辑不变（管理员可补齐，普通用户只读）。
+
+### 8.4 实测
+
+- 强制刷新 `600737.SH`(22) / `002121.SZ`(141) / `300750.SZ`(85)，累计 248 行 / 3 只；接口返回含 `limited_shares/total_shares_change/float_shares_change/listing_date`。
+- 页面 300750：85 期、最近 24 期，2026-04-30「配售H股上市」流通变动 6238.50万股、限售 1.51亿股、流通占比 96.73%。
+- 卡片「股本表」时间戳由 12/02 11:07 更新为 15:04。
+- `npx tsc --noEmit` 通过；`./scripts/local_deploy.sh` 健康检查就绪。

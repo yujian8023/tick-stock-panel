@@ -33,8 +33,8 @@ const TABS: { key: TabKey; label: string; icon: typeof TrendingUp }[] = [
 
 // 字段定义:键 → (中文名, 格式化类型)
 // pct=百分点(存的是 12.3 表示 12.3%); amount=金额(元,转亿/万亿); perShare=每股; num=普通数值(保留2位)
-type FmtType = 'pct' | 'amount' | 'perShare' | 'num'
-type FieldDef = { label: string; fmt: FmtType; group?: string }
+type FmtType = 'pct' | 'amount' | 'perShare' | 'num' | 'text' | 'date' | 'share'
+type FieldDef = { label: string; fmt: FmtType; group?: string; get?: (row: any) => any }
 
 const FIELD_DEFS: Record<TabKey, FieldDef[]> = {
   metrics: [
@@ -102,12 +102,68 @@ const FIELD_DEFS: Record<TabKey, FieldDef[]> = {
   shares: [
     { label: '总股本', fmt: 'amount', key: 'total_shares' } as any,
     { label: '流通股本', fmt: 'amount', key: 'float_shares' } as any,
+    { label: '限售股本', fmt: 'amount', key: 'limited_shares' } as any,
+    {
+      label: '流通占比',
+      fmt: 'pct',
+      key: 'float_ratio',
+      get: (row: any) =>
+        row?.total_shares > 0 && row?.float_shares != null
+          ? (row.float_shares / row.total_shares) * 100
+          : null,
+    } as any,
+    { label: '总股本变动', fmt: 'amount', key: 'total_shares_change' } as any,
+    { label: '流通股本变动', fmt: 'amount', key: 'float_shares_change' } as any,
+    { label: '变动原因', fmt: 'text', key: 'change_reason' } as any,
+    { label: '公告日期', fmt: 'date', key: 'announce_date' } as any,
+    { label: '上市日期', fmt: 'date', key: 'listing_date' } as any,
   ],
 }
 
-function formatValue(v: number | null | undefined, fmt: FmtType): string {
-  if (v == null || Number.isNaN(v)) return '—'
+type ShareCol = { key: string; label: string; fmt: FmtType; align?: 'right'; get?: (row: any) => any; title?: (row: any) => string }
+
+const SHARE_COLS: ShareCol[] = [
+  {
+    key: 'period_end',
+    label: '报告期',
+    fmt: 'date',
+    title: (row: any) => (row?.listing_date ? `股份上市日：${row.listing_date}` : ''),
+  },
+  { key: 'total_shares', label: '总股本', fmt: 'share', align: 'right' },
+  { key: 'float_shares', label: '流通股本', fmt: 'share', align: 'right' },
+  { key: 'limited_shares', label: '限售股本', fmt: 'share', align: 'right' },
+  {
+    key: 'float_ratio',
+    label: '流通占比',
+    fmt: 'pct',
+    align: 'right',
+    get: (row: any) =>
+      row?.total_shares > 0 && row?.float_shares != null
+        ? (row.float_shares / row.total_shares) * 100
+        : null,
+  },
+  { key: 'float_shares_change', label: '流通变动', fmt: 'share', align: 'right' },
+  { key: 'total_shares_change', label: '总股本变动', fmt: 'share', align: 'right' },
+  { key: 'change_reason', label: '变动原因', fmt: 'text' },
+  { key: 'announce_date', label: '公告日期', fmt: 'date' },
+]
+
+function formatValue(v: any, fmt: FmtType): string {
+  if (v == null || v === '') return '—'
   switch (fmt) {
+    case 'share': {
+      const n = Number(v)
+      if (Number.isNaN(n)) return '—'
+      const abs = Math.abs(n)
+      if (abs >= 1e8) return `${(n / 1e8).toFixed(2)}亿股`
+      if (abs >= 1e4) return `${(n / 1e4).toFixed(2)}万股`
+      return `${Math.round(n)}股`
+    }
+    case 'text':
+      return String(v)
+    case 'date':
+      return fmtDate(String(v).slice(0, 10))
+
     case 'pct':
       // 存储的是百分点(12.3 表示 12.3%),直接保留2位 + %
       return `${v.toFixed(2)}%`
@@ -118,7 +174,7 @@ function formatValue(v: number | null | undefined, fmt: FmtType): string {
       return fmtPrice(v, 2)
     case 'num':
     default:
-      return v.toFixed(2)
+      return Number.isNaN(v) ? '—' : v.toFixed(2)
   }
 }
 
@@ -173,9 +229,12 @@ export function StockFinancialDetail({ symbol, name }: Props) {
 
   const current = queryMap[tab]
   // 按 period_end 降序(最新在前);同步默认 latest_only,通常只有1期
-  const rows = (current.data?.data ?? []).slice().sort((a, b) =>
+  const allRows = (current.data?.data ?? []).slice().sort((a, b) =>
     (b.period_end ?? '').localeCompare(a.period_end ?? '')
   )
+  // 股本为「变动事件」序列, 可能上百期; 只渲染最近 24 期避免页面过长
+  const SHARE_ROWS_LIMIT = 24
+  const rows = tab === 'shares' ? allRows.slice(0, SHARE_ROWS_LIMIT) : allRows
   const fieldDefs = FIELD_DEFS[tab]
 
   // 头部报告期信息取最新一期(优先用当前 tab,兜底用 metrics)
@@ -343,8 +402,43 @@ export function StockFinancialDetail({ symbol, name }: Props) {
           )
         ) : (
           <div className="space-y-5">
-            {/* 多期时为每期渲染一组;单期时只有一组 */}
-            {rows.map((row, ri) => (
+            {tab === 'shares' ? (
+              <div className="space-y-2">
+                <div className="text-[11px] text-muted flex flex-wrap items-center gap-x-2">
+                  <span>共 {allRows.length} 期股本变动，显示最近 {rows.length} 期</span>
+                  <span>· 悬停报告期可查看该次变动股份的上市日</span>
+                  <span>· 数据源 东方财富 F10</span>
+                </div>
+                <div className="overflow-x-auto pr-10">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-border text-muted">
+                        {SHARE_COLS.map(c => (
+                          <th key={c.key} className={`py-1.5 px-1.5 text-[11px] font-medium whitespace-nowrap ${c.align === 'right' ? 'text-right' : 'text-left'}`}>
+                            {c.label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row, ri) => (
+                        <tr key={row.period_end ?? ri} className="border-b border-border/40">
+                          {SHARE_COLS.map(c => (
+                            <td
+                              key={c.key}
+                              title={c.title ? c.title(row) : undefined}
+                              className={`py-1.5 px-1.5 text-[11px] whitespace-nowrap ${c.align === 'right' ? 'text-right font-mono tabular-nums' : 'text-left font-mono'}`}
+                            >
+                              {formatValue(c.get ? c.get(row) : row[c.key], c.fmt)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : rows.map((row, ri) => (
               <div key={row.period_end ?? ri}>
                 {rows.length > 1 && (
                   <div className="text-[11px] text-muted mb-2 flex items-center gap-1.5">
@@ -354,7 +448,7 @@ export function StockFinancialDetail({ symbol, name }: Props) {
                 )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-0">
                   {fieldDefs.map((def: any) => {
-                    const val = row[def.key]
+                    const val = def.get ? def.get(row) : row[def.key]
                     return (
                       <div
                         key={def.key}

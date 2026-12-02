@@ -195,7 +195,15 @@ def backfill_shares(request: Request, symbol: str, force: bool = False,
     data_dir = request.app.state.repo.store.data_dir
     if not symbol or "." not in symbol:
         raise HTTPException(400, "symbol 需带交易所后缀, 如 600737.SH")
-    return ensure_symbol_shares(data_dir, symbol, force=force)
+    result = ensure_symbol_shares(data_dir, symbol, force=force)
+    if result.get("ok"):
+        fs = getattr(request.app.state, "financial_scheduler", None)
+        if fs is not None:
+            try:
+                fs._record_sync("shares")  # noqa: SLF001 - 统一刷新 /status 时间戳
+            except Exception:  # noqa: BLE001
+                pass
+    return result
 
 
 @router.post("/analyze")

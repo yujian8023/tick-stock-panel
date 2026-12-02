@@ -60,6 +60,13 @@ def _save_meta(data_dir: Path, meta: dict) -> None:
     tmp.replace(path)
 
 
+def _opt_float(value) -> float | None:
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _code_of(symbol: str) -> str:
     return symbol.split(".")[0]
 
@@ -108,12 +115,21 @@ def _fetch_em_frame(symbol: str) -> pl.DataFrame:
             announce_date = date.fromisoformat(notice) if notice else None
         except ValueError:
             announce_date = None
+        listing = (r.get("LISTING_DATE") or "")[:10]
+        try:
+            listing_date = date.fromisoformat(listing) if listing else None
+        except ValueError:
+            listing_date = None
         rows.append({
             "symbol": symbol,
             "period_end": period_end,
             "announce_date": announce_date,
+            "listing_date": listing_date,
             "total_shares": float(total),
             "float_shares": float(float_shares) if float_shares is not None else None,
+            "limited_shares": _opt_float(r.get("LIMITED_SHARES")),
+            "total_shares_change": _opt_float(r.get("TOTAL_SHARES_CHANGE")),
+            "float_shares_change": _opt_float(r.get("UNLIMITED_SHARES_CHANGE")),
             "change_reason": r.get("CHANGE_REASON"),
             "source": "eastmoney",
         })
@@ -126,8 +142,12 @@ def _fetch_em_frame(symbol: str) -> pl.DataFrame:
             "symbol": pl.String,
             "period_end": pl.Date,
             "announce_date": pl.Date,
+            "listing_date": pl.Date,
             "total_shares": pl.Float64,
             "float_shares": pl.Float64,
+            "limited_shares": pl.Float64,
+            "total_shares_change": pl.Float64,
+            "float_shares_change": pl.Float64,
             "change_reason": pl.String,
             "source": pl.String,
         })
