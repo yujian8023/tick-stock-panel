@@ -8,6 +8,7 @@ export const FINANCIAL_QK = {
   balanceSheet: (symbol?: string) => ['financials', 'balance-sheet', symbol],
   cashFlow: (symbol?: string) => ['financials', 'cash-flow', symbol],
   shares: (symbol?: string) => ['financials', 'shares', symbol],
+  holders: (symbol?: string, board?: 'total' | 'float') => ['financials', 'holders', symbol, board],
   redflags: (symbol?: string) => ['financials', 'redflags', symbol],
 }
 
@@ -66,6 +67,27 @@ export function useFinancialShares(symbol?: string) {
     queryFn: () => api.financialShares(symbol),
     enabled: !!symbol,
     staleTime: 300_000,
+  })
+}
+
+export function useFinancialHolders(symbol?: string, board: 'total' | 'float' = 'total') {
+  return useQuery({
+    queryKey: FINANCIAL_QK.holders(symbol, board),
+    queryFn: () => api.financialHolders(symbol, board),
+    enabled: !!symbol,
+    staleTime: 300_000,
+  })
+}
+
+export function useFinancialHoldersBackfill() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ symbol, force }: { symbol: string; force?: boolean }) =>
+      api.financialHoldersBackfill(symbol, force),
+    onSuccess: (_r, vars) => {
+      qc.invalidateQueries({ queryKey: ['financials', 'holders', vars.symbol] })
+      qc.invalidateQueries({ queryKey: ['financials'] })
+    },
   })
 }
 

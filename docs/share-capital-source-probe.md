@@ -161,3 +161,50 @@ POST /api/financials/shares/backfill?symbol=600737.SH&force=true
 - 页面 300750：85 期、最近 24 期，2026-04-30「配售H股上市」流通变动 6238.50万股、限售 1.51亿股、流通占比 96.73%。
 - 卡片「股本表」时间戳由 12/02 11:07 更新为 15:04。
 - `npx tsc --noEmit` 通过；`./scripts/local_deploy.sh` 健康检查就绪。
+
+## 9. 十大股东 / 十大流通股东（2026-12-02）
+
+在股本明细之外补齐股东结构。数据源仍为东方财富 F10 免费接口，沿用「管理员按需补齐 + 普通用户只读」模式。
+
+### 9.1 数据源与字段
+
+| board | 东财 reportName | 占比口径 |
+|---|---|---|
+| `total` | `RPT_F10_EH_HOLDERS` | `HOLD_NUM_RATIO`，占总股本 |
+| `float` | `RPT_F10_EH_FREEHOLDERS` | `FREE_HOLDNUM_RATIO`，占流通股本 |
+
+- 单次请求 `pageSize=200` 可拿到约 20 期 × 10 名；`columns` 必须传 `ALL`，传字段子集上游返回 `result=null`。
+- 落库 13 列：`symbol / board / period_end / rank / holder_name / holder_type / shares / ratio / change_text / change_ratio / market_cap / notice_date / source`。
+- `change_text` 为上游文本（`不变 / 新进 / ±N股`），`change_ratio` 为变动比例，`notice_date` 仅流通股东接口提供（`NOTICE_DATE`），十大股东接口无公告日期。
+- 北交所（如 `430047.BJ`）与 ETF（如 `510310.SH`）返回空：ETF 由 `is_etf_symbol` 直接拒绝并返回 `reason`。
+
+### 9.2 后端
+
+- `services/share_holders_em.py`：`ensure_symbol_holders(data_dir, symbol, ttl=7d, force=False)`，缓存元数据 `financials/holders/_em_meta.json`，写 `financials/holders/part.parquet`。
+- 写入策略为「同一 symbol 整体替换」：两个 board 共 400 行一次落库，不复用 `_merge_report_history`（其按 `(symbol, period_end)` 合并会把 total/float 同期记录压成一份）。
+- API：
+  - `GET /api/financials/holders?symbol=&board=`：开放给所有登录用户；按 `period_end desc, rank asc` 返回。
+  - `POST /api/financials/holders/backfill?symbol=&force=`：`require_admin`；`symbol` 必须带交易所后缀，否则 400。
+- holders 未并入 `FINANCIAL_TABLES` / `_record_sync`，因此 `/api/financials/status` 不会出现未知表。
+
+### 9.3 前端
+
+- 个股财务新增主 Tab「十大股东」，内部按钮切换「十大股东 / 十大流通股东」。
+- 表格 7 列：排名 / 股东名称 / 持股数 / 占比 / 较上期 / 类型 / 持仓市值；名称过长截断并 `title` 悬浮；数量按「亿股 / 万股 / 股」格式化。
+- 默认展示最新一期 10 名，按钮「展开历史 N 期」按报告期分区展示全部期数；页头披露日期在股东 Tab 改用该期 `notice_date`，避免显示核心指标的报告披露日。
+- 空态：管理员显示「补齐十大股东（免费源）」；普通用户显示「暂无股东数据 · 股东历史由管理员统一维护」，无按钮。
+
+### 9.4 实测（2026-12-02）
+
+- 落库 1600 行 / 4 只（300750、600737、002121、601318），每只 total/float 各 200 行；300750 十大股东 23 期、流通股东 20 期，002121 十大股东 24 期。
+- 300750 最新期 2026-09-30：厦门瑞庭 10.20 亿股 / 22.04%（十大股东口径）、22.77%（流通股本口径）；香港中央结算 8.01 亿股 / 17.30%，较上期 -7376.62 万股。
+- 601318 页面点「补齐十大股东」→ 20 期流通股东出现，公告 2026-10-29，首位香港中央结算(代理人) 65.10 亿股 / 35.95%。
+- 普通用户 `600519.SH` 股东 Tab 显示只读提示、无补齐按钮、无 403 toast；管理员 `601318.SH` 空态按钮正常。
+- `npx tsc --noEmit` 通过；前后端已部署到 beta。
+
+### 9.5 已知限制
+
+1. 仅管理员逐只触发，尚未接入 LAB / 自选 / 持仓批量刷新管道。
+2. 十大股东接口无公告日期，股东 Tab 页头披露日期在该 board 下为空。
+3. 财务页顶部摘要卡仍只有 5 张表，股东表未计入行数/标的数统计。
+4. 非官方接口无 SLA；上游字段变化时按 §9.1 映射兜底并需重新探测。

@@ -151,6 +151,31 @@ def get_shares(request: Request, symbol: str | None = None):
     return {"data": df.to_dicts()}
 
 
+@router.get("/holders")
+def get_holders(request: Request, symbol: str | None = None, board: str | None = None):
+    """查询十大股东(总股本口径) / 十大流通股东(流通口径)。"""
+    capset = request.app.state.capabilities
+    _require_financial(capset)
+
+    path = request.app.state.repo.store.data_dir / "financials" / "holders" / "part.parquet"
+    if not path.exists():
+        return {"data": []}
+    try:
+        df = pl.read_parquet(path)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("读取 holders 表失败: %s", e)
+        return {"data": []}
+    if df.is_empty():
+        return {"data": []}
+    if symbol:
+        df = df.filter(pl.col("symbol") == symbol)
+    if board in ("total", "float"):
+        df = df.filter(pl.col("board") == board)
+    if {"period_end", "rank"} <= set(df.columns):
+        df = df.sort(["period_end", "rank"], descending=[True, False])
+    return {"data": df.to_dicts()}
+
+
 @router.post("/sync/{table}")
 def sync_table(request: Request, table: str, _: dict = Depends(require_admin)):
     """手动触发同步(立即返回,后台异步执行)。
@@ -204,6 +229,18 @@ def backfill_shares(request: Request, symbol: str, force: bool = False,
             except Exception:  # noqa: BLE001
                 pass
     return result
+
+
+@router.post("/holders/backfill")
+def backfill_holders(request: Request, symbol: str, force: bool = False,
+                     _: dict = Depends(require_admin)):
+    """按需补齐单只标的十大股东 + 十大流通股东(免费源 东方财富), 仅管理员。"""
+    from app.services.share_holders_em import ensure_symbol_holders
+
+    data_dir = request.app.state.repo.store.data_dir
+    if not symbol or "." not in symbol:
+        raise HTTPException(400, "symbol 需带交易所后缀, 如 300750.SZ")
+    return ensure_symbol_holders(data_dir, symbol, force=force)
 
 
 @router.post("/analyze")

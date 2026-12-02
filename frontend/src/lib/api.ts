@@ -188,6 +188,22 @@ export interface FinancialSharesRecord {
   [key: string]: any
 }
 
+export interface FinancialHolderRecord {
+  symbol?: string
+  board: 'total' | 'float'
+  period_end: string
+  rank: number
+  holder_name: string
+  holder_type?: string | null
+  shares?: number | null
+  ratio?: number | null
+  change_text?: string | null
+  change_ratio?: number | null
+  market_cap?: number | null
+  notice_date?: string | null
+  [key: string]: any
+}
+
 /** 财务质量红旗预筛结果 */
 export type RedflagLevel = 'low' | 'medium' | 'high' | 'loss' | 'unknown'
 
@@ -4259,6 +4275,30 @@ export const api = {
       cached?: boolean
       reason?: string
     }>(`/api/financials/shares/backfill?symbol=${encodeURIComponent(symbol)}${force ? '&force=true' : ''}`, {
+      method: 'POST',
+    }),
+
+  financialHolders: (symbol?: string, board?: 'total' | 'float') => {
+    const params = new URLSearchParams()
+    if (symbol) params.set('symbol', symbol)
+    if (board) params.set('board', board)
+    const qs = params.toString()
+    return request<{ data: FinancialHolderRecord[] }>(
+      `/api/financials/holders${qs ? `?${qs}` : ''}`,
+    )
+  },
+
+  /** 按需补齐单只标的十大股东/十大流通股东(免费源, 仅管理员) */
+  financialHoldersBackfill: (symbol: string, force = false) =>
+    request<{
+      ok: boolean
+      symbol: string
+      rows?: number
+      periods?: number
+      total_rows?: number
+      cached?: boolean
+      reason?: string
+    }>(`/api/financials/holders/backfill?symbol=${encodeURIComponent(symbol)}${force ? '&force=true' : ''}`, {
       method: 'POST',
     }),
 

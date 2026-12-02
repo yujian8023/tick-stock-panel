@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { CalendarDays, TrendingUp, FileText, Wallet, Activity, Sparkles, AlertTriangle, Loader2, ChartPie } from 'lucide-react'
+import { CalendarDays, TrendingUp, FileText, Wallet, Activity, Sparkles, AlertTriangle, Loader2, ChartPie, Users } from 'lucide-react'
 import {
   useFinancialMetrics,
   useFinancialIncome,
@@ -8,6 +8,8 @@ import {
   useFinancialCashFlow,
   useFinancialShares,
   useFinancialSharesBackfill,
+  useFinancialHolders,
+  useFinancialHoldersBackfill,
   useFinancialRedflags,
 } from '@/lib/useFinancials'
 import { useIsAdmin } from '@/lib/useSharedQueries'
@@ -21,7 +23,7 @@ interface Props {
   name: string
 }
 
-type TabKey = 'metrics' | 'income' | 'balance_sheet' | 'cash_flow' | 'shares'
+type TabKey = 'metrics' | 'income' | 'balance_sheet' | 'cash_flow' | 'shares' | 'holders'
 
 const TABS: { key: TabKey; label: string; icon: typeof TrendingUp }[] = [
   { key: 'metrics', label: '核心指标', icon: TrendingUp },
@@ -29,6 +31,7 @@ const TABS: { key: TabKey; label: string; icon: typeof TrendingUp }[] = [
   { key: 'balance_sheet', label: '资产负债表', icon: Wallet },
   { key: 'cash_flow', label: '现金流量表', icon: Activity },
   { key: 'shares', label: '股本', icon: ChartPie },
+  { key: 'holders', label: '十大股东', icon: Users },
 ]
 
 // 字段定义:键 → (中文名, 格式化类型)
@@ -37,6 +40,7 @@ type FmtType = 'pct' | 'amount' | 'perShare' | 'num' | 'text' | 'date' | 'share'
 type FieldDef = { label: string; fmt: FmtType; group?: string; get?: (row: any) => any }
 
 const FIELD_DEFS: Record<TabKey, FieldDef[]> = {
+  holders: [],
   metrics: [
     { label: '基本每股收益 EPS', fmt: 'perShare', key: 'eps_basic' } as any,
     { label: '稀释每股收益 EPS', fmt: 'perShare', key: 'eps_diluted' } as any,
@@ -148,6 +152,14 @@ const SHARE_COLS: ShareCol[] = [
   { key: 'announce_date', label: '公告日期', fmt: 'date' },
 ]
 
+function fmtHolderChange(row: any): string {
+  const text = row?.change_text
+  if (text == null || text === '') return '—'
+  const n = Number(text)
+  if (Number.isFinite(n)) return `${n > 0 ? '+' : ''}${formatValue(n, 'share')}`
+  return String(text)
+}
+
 function formatValue(v: any, fmt: FmtType): string {
   if (v == null || v === '') return '—'
   switch (fmt) {
@@ -217,6 +229,10 @@ export function StockFinancialDetail({ symbol, name }: Props) {
   const redflags = useFinancialRedflags(symbol)
   const isAdmin = useIsAdmin()
   const backfillShares = useFinancialSharesBackfill()
+  const [holderBoard, setHolderBoard] = useState<'total' | 'float'>('total')
+  const [holderExpanded, setHolderExpanded] = useState(false)
+  const holders = useFinancialHolders(symbol, holderBoard)
+  const backfillHolders = useFinancialHoldersBackfill()
   const [showFlags, setShowFlags] = useState(false)
 
   const queryMap = {
@@ -225,6 +241,7 @@ export function StockFinancialDetail({ symbol, name }: Props) {
     balance_sheet: balance,
     cash_flow: cashFlow,
     shares: shares,
+    holders: holders,
   } as const
 
   const current = queryMap[tab]
@@ -237,9 +254,16 @@ export function StockFinancialDetail({ symbol, name }: Props) {
   const rows = tab === 'shares' ? allRows.slice(0, SHARE_ROWS_LIMIT) : allRows
   const fieldDefs = FIELD_DEFS[tab]
 
+  // 股东数据已按 period_end desc / rank asc 排序
+  const holderRows = holders.data?.data ?? []
+  const holderPeriods = Array.from(new Set(holderRows.map(r => r.period_end)))
+  const holderVisiblePeriods = holderExpanded ? holderPeriods : holderPeriods.slice(0, 1)
+
   // 头部报告期信息取最新一期(优先用当前 tab,兜底用 metrics)
   const latestPeriod = rows[0]?.period_end ?? metrics.data?.data?.[0]?.period_end ?? null
-  const latestAnnounce = rows[0]?.announce_date ?? metrics.data?.data?.[0]?.announce_date ?? null
+  const latestAnnounce = tab === 'holders'
+    ? (holderRows[0]?.notice_date ?? null)
+    : (rows[0]?.announce_date ?? metrics.data?.data?.[0]?.announce_date ?? null)
 
   // 规则预筛结果: 只做风险提示, 不用"造假"字样
   const rf = redflags.data
@@ -368,7 +392,34 @@ export function StockFinancialDetail({ symbol, name }: Props) {
             ))}
           </div>
         ) : rows.length === 0 ? (
-          tab === 'shares' ? (
+          tab === 'holders' ? (
+            <div className="py-10 text-center text-xs text-muted">
+              {isAdmin === true ? (
+                <>
+                  <p className="mb-3 text-secondary">暂无股东数据。可从免费源按需补齐该股的十大股东与十大流通股东历史。</p>
+                  <button
+                    onClick={() =>
+                      backfillHolders.mutate({ symbol }, {
+                        onSuccess: r => {
+                          if (r.ok) toast(r.cached ? `已命中缓存（${r.rows ?? 0} 条）` : `已补齐 ${r.periods ?? 0} 期 / ${r.rows ?? 0} 条股东记录`, 'success')
+                          else toast(r.reason ?? '补齐失败', 'error')
+                        },
+                        onError: () => toast('补齐失败，请稍后重试', 'error'),
+                      })
+                    }
+                    disabled={backfillHolders.isPending}
+                    className="inline-flex items-center gap-1.5 rounded-btn bg-accent/90 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-accent transition-colors disabled:opacity-60"
+                  >
+                    {backfillHolders.isPending && <Loader2 className="h-3 w-3 animate-spin" />}
+                    {backfillHolders.isPending ? '正在补齐…' : '补齐十大股东（免费源）'}
+                  </button>
+                  <p className="mt-2 text-[10px] text-muted">来源：东方财富 F10 十大股东 / 十大流通股东 · 单只约 0.3 秒 · 7 天内不重复请求</p>
+                </>
+              ) : (
+                <p>暂无股东数据 · 股东历史由管理员统一维护</p>
+              )}
+            </div>
+          ) : tab === 'shares' ? (
             <div className="py-10 text-center text-xs text-muted">
               {isAdmin === true ? (
                 <>
@@ -402,7 +453,79 @@ export function StockFinancialDetail({ symbol, name }: Props) {
           )
         ) : (
           <div className="space-y-5">
-            {tab === 'shares' ? (
+            {tab === 'holders' ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex overflow-hidden rounded-btn border border-border">
+                    {(['total', 'float'] as const).map(b => (
+                      <button
+                        key={b}
+                        onClick={() => { setHolderBoard(b); setHolderExpanded(false) }}
+                        className={`px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          holderBoard === b ? 'bg-accent/15 text-accent' : 'text-muted hover:text-secondary'
+                        }`}
+                      >
+                        {b === 'total' ? '十大股东' : '十大流通股东'}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-[11px] text-muted">
+                    共 {holderPeriods.length} 期 · {holderBoard === 'total' ? '占比为占总股本' : '占比为占流通股本'}
+                  </span>
+                  {holderPeriods.length > 1 && (
+                    <button
+                      onClick={() => setHolderExpanded(v => !v)}
+                      className="text-[11px] text-accent hover:underline"
+                    >
+                      {holderExpanded ? '收起历史' : `展开历史 ${holderPeriods.length} 期`}
+                    </button>
+                  )}
+                  <span className="ml-auto text-[11px] text-muted">东方财富 F10</span>
+                </div>
+                {holderVisiblePeriods.map(p => {
+                  const items = holderRows.filter(r => r.period_end === p)
+                  return (
+                    <div key={p} className="space-y-1">
+                      <div className="text-[11px] text-muted flex items-center gap-1.5">
+                        <CalendarDays className="h-3 w-3" />
+                        报告期 <span className="font-mono text-secondary">{p}</span>
+                        {items[0]?.notice_date && <span>· 公告 {fmtDate(items[0].notice_date)}</span>}
+                      </div>
+                      <div className="overflow-x-auto pr-10">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="border-b border-border text-muted">
+                              <th className="py-1.5 px-1.5 text-[11px] font-medium text-right whitespace-nowrap">排名</th>
+                              <th className="py-1.5 px-1.5 text-[11px] font-medium text-left whitespace-nowrap">股东名称</th>
+                              <th className="py-1.5 px-1.5 text-[11px] font-medium text-right whitespace-nowrap">持股数</th>
+                              <th className="py-1.5 px-1.5 text-[11px] font-medium text-right whitespace-nowrap">占比</th>
+                              <th className="py-1.5 px-1.5 text-[11px] font-medium text-right whitespace-nowrap">较上期</th>
+                              <th className="py-1.5 px-1.5 text-[11px] font-medium text-left whitespace-nowrap">类型</th>
+                              <th className="py-1.5 px-1.5 text-[11px] font-medium text-right whitespace-nowrap">持仓市值</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {items.map(r => (
+                              <tr key={`${r.period_end}-${r.rank}`} className="border-b border-border/40">
+                                <td className="py-1.5 px-1.5 text-[11px] text-right font-mono text-muted">{r.rank}</td>
+                                <td className="py-1.5 px-1.5 text-[11px] max-w-[260px]">
+                                  <div className="truncate text-foreground" title={r.holder_name}>{r.holder_name}</div>
+                                </td>
+                                <td className="py-1.5 px-1.5 text-[11px] text-right font-mono tabular-nums">{formatValue(r.shares, 'share')}</td>
+                                <td className="py-1.5 px-1.5 text-[11px] text-right font-mono tabular-nums">{formatValue(r.ratio, 'pct')}</td>
+                                <td className="py-1.5 px-1.5 text-[11px] text-right font-mono tabular-nums">{fmtHolderChange(r)}</td>
+                                <td className="py-1.5 px-1.5 text-[11px] text-left text-secondary">{r.holder_type || '—'}</td>
+                                <td className="py-1.5 px-1.5 text-[11px] text-right font-mono tabular-nums">{r.market_cap ? fmtBigNum(r.market_cap) : '—'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : tab === 'shares' ? (
               <div className="space-y-2">
                 <div className="text-[11px] text-muted flex flex-wrap items-center gap-x-2">
                   <span>共 {allRows.length} 期股本变动，显示最近 {rows.length} 期</span>
