@@ -4,6 +4,7 @@ import { Download, Loader2, RefreshCw } from 'lucide-react'
 import { api, type MinuteKlineSession } from '@/lib/api'
 import { klineMinuteQueryOptions, klineMinuteRangeQueryOptions, minuteRefetchInterval } from '@/lib/kline'
 import { toast } from '@/components/Toast'
+import { useIsAdmin } from '@/lib/useSharedQueries'
 import { EChartsMultiDayIntraday } from '@/components/EChartsMultiDayIntraday'
 import { TFitBadge } from '@/components/TFitBadge'
 import { TStrategyLabRow } from '@/components/TStrategyLabRow'
@@ -61,6 +62,7 @@ export function StockMultiDayIntradayChart({
       .slice(-days)
   }, [days, history.data?.sessions, latest.data])
 
+  const isAdmin = useIsAdmin()
   const syncMinute = useMutation({
     mutationFn: () => api.syncMinuteSingle(symbol, days),
     onSuccess: async () => {
@@ -76,7 +78,7 @@ export function StockMultiDayIntradayChart({
       autoSyncRef.current = null  // 失败清标记, 允许上限内自动重试
       const msg = e.message || ''
       if (msg.includes('403') || msg.includes('Pro')) {
-        toast('分钟K(批量)数据不可用', 'error')
+        toast('分钟数据由管理员统一维护，当前仅展示已落库部分', 'error')
       } else {
         toast(`补齐数据失败: ${msg}`, 'error')
       }
@@ -111,6 +113,7 @@ export function StockMultiDayIntradayChart({
   useEffect(() => {
     if (!symbol) return
     // 后端没运行时 history 会 error, 此时 missingDays 计算无意义, 跳过
+    if (isAdmin !== true) return  // 分钟数据写入仅管理员，普通用户只读展示
     if (history.error || history.isPlaceholderData || loading || isIndex || localSessionCount >= days) return
     if (syncMinute.isPending) return
 
@@ -119,7 +122,7 @@ export function StockMultiDayIntradayChart({
     if ((autoSyncFailsRef.current.get(key) ?? 0) >= 2) return  // 连续失败达上限, 停止自动重试(提示条保留手动重试)
     autoSyncRef.current = key
     syncMinute.mutate()
-  }, [symbol, days, localSessionCount, loading, isIndex, history.error, history.isPlaceholderData, syncMinute.isPending])
+  }, [symbol, days, localSessionCount, loading, isIndex, isAdmin, history.error, history.isPlaceholderData, syncMinute.isPending])
 
   const chartHeight = Math.max(220, height - (showCoverage || syncMinute.isPending ? 32 : 0) - fitHeight)
 
@@ -163,7 +166,10 @@ export function StockMultiDayIntradayChart({
           ) : (
             <>
               <span className="text-muted">{isIndex ? '指数暂无分钟数据' : '本地暂无可展示的分钟数据'}</span>
-              {!isIndex && (
+              {!isIndex && isAdmin !== true && (
+                <span className="text-[11px] text-muted">分钟数据由管理员统一补齐，当前仅展示已落库部分</span>
+              )}
+              {!isIndex && isAdmin === true && (
                 <button
                   type="button"
                   onClick={() => syncMinute.mutate()}
@@ -193,9 +199,11 @@ export function StockMultiDayIntradayChart({
           ) : syncMinute.isError ? (
             <span className="truncate text-muted">当前 {sessions.length} 日，目标 {days} 日 — 补齐失败</span>
           ) : (
-            <span className="truncate text-muted">当前 {sessions.length} 个交易日数据，目标 {days} 日</span>
+            <span className="truncate text-muted">
+              当前 {sessions.length} 个交易日数据{isAdmin === true ? `，目标 ${days} 日` : '（分钟数据由管理员统一补齐）'}
+            </span>
           )}
-          {!syncMinute.isPending && (
+          {isAdmin === true && !syncMinute.isPending && (
             <button
               type="button"
               onClick={() => {

@@ -4,6 +4,7 @@ import { AlertTriangle, Loader2, WifiOff } from 'lucide-react'
 import { api, type MinuteKlineRow } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { klineMinuteQueryOptions, minuteRefetchInterval } from '@/lib/kline'
+import { useIsAdmin } from '@/lib/useSharedQueries'
 import { EChartsIntraday } from '@/components/EChartsIntraday'
 import { TFitBadge, tFitPollMs } from '@/components/TFitBadge'
 import { TStrategyLabRow } from '@/components/TStrategyLabRow'
@@ -39,6 +40,7 @@ export function StockIntradayChart({
   refetchIntervalMs,
 }: Props) {
   const qc = useQueryClient()
+  const isAdmin = useIsAdmin()
   const [minuteDismissed, setMinuteDismissed] = useState(false)
 
   const minute = useQuery({
@@ -154,6 +156,12 @@ export function StockIntradayChart({
           ) : isIndex ? (
             // 指数: 分钟K仅支持实时读取, 无落库获取入口
             <div className="flex items-center justify-center h-full text-xs text-muted">指数暂无分钟数据</div>
+          ) : isAdmin !== true ? (
+            // 分钟数据写入仅管理员：普通用户只读，避免点出 403 管理员提示
+            <div className="flex flex-col items-center justify-center h-full gap-1">
+              <div className="text-xs text-muted">该日暂无分钟数据</div>
+              <div className="text-[11px] text-muted">分钟数据由管理员统一维护，当前仅展示已落库部分</div>
+            </div>
           ) : sourceIsNone ? (
             // 数据源确认无此日分钟数据 (停牌/复牌延迟等): 静态提示 + 保留重试
             <div className="flex flex-col items-center justify-center h-full gap-3">

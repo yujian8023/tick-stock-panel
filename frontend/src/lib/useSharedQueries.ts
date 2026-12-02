@@ -99,3 +99,17 @@ export function useDataStatus(opts?: {
     refetchInterval: opts?.refetchInterval,
   })
 }
+
+/** 当前登录用户是否为管理员 — 与 Layout/AdminUsers 共用 account-me 缓存。
+ *  undefined = 尚未加载完成（调用方应按「非管理员」保守处理写操作）。
+ */
+export function useIsAdmin(): boolean | undefined {
+  const q = useQuery({
+    queryKey: ['account-me'],
+    queryFn: () => api.accountMe().then(r => r.user),
+    retry: false,
+    staleTime: 60_000,
+  })
+  if (!q.data) return undefined
+  return q.data.role === 'admin'
+}
