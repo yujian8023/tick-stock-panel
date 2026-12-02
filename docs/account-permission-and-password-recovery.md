@@ -220,3 +220,41 @@ docker exec tsp sh -c "kill 1"                  # 重启，约 20~26s 后 /healt
 2. **`analysis-shared.tsx` 的「配置数据源」弹窗**：用于分析页字段映射选择，不是数据源管理，暂未收口；若判定属于管理动作可再关闭。
 3. **管理员邮箱仍未验证**（`email_verified=0`）：因 6.2 已取消该门槛，不再阻塞找回密码；如需消除「未验证」角标，登录后在个人菜单重发验证码完成验证即可。
 4. **权限改动未覆盖的写入点**：后续新增全局写接口时，需同步加入 `_ADMIN_ONLY_WRITE_PREFIXES`，否则默认对所有登录用户开放。
+
+---
+
+## 9. 普通用户页面的误报 403（2026-12-02）
+
+收口后出现过两处「普通用户一打开页面就弹权限错误」，都不是越权拦截本身有问题，而是前端替用户发了管理员专属请求。
+
+### 9.1 财务分析页：能力矩阵 403
+
+现象：普通用户打开 `/financials` 立即弹「无管理员权限」。
+
+根因：页面用矩阵判断财务能力可用性，调用 `useCapabilityMatrix()` 时默认 `enabled=true`；
+`GET /api/settings/capability-matrix` 是 `require_admin`（矩阵暴露数据源与路由细节），
+普通用户 → 403 `无管理员权限` → 全局错误 toast。
+
+修复：改用共享的 `useIsAdmin()`（`account-me` 缓存），以 `useCapabilityMatrix(isAdmin === true)` 门控；
+非管理员不请求矩阵，能力门控回退到 `useCapabilities` + `GET /api/financials/status`（这两个接口对所有登录用户开放）。
+
+实测（free 账号）：页面正常渲染 5 张表卡片与搜索框，无 toast，右上「全部同步」不显示（同步按钮本就仅管理员）。
+
+### 9.2 个股分时：补齐写入触发全局写闸
+
+现象：普通用户点「分时」/ 打开个股弹窗，提示「该功能仅管理员可操作, 数据由管理员统一维护」。
+
+根因：分时读取 `GET /api/kline/minute` 对所有人开放，但分钟数据**补齐**走 `POST /api/kline/sync_minute_single`，
+命中 `main.py` 的 `_ADMIN_ONLY_WRITE_PREFIXES`（`/api/kline/sync`）。`StockMultiDayIntradayChart`
+在本地分区不足时自动触发补齐，`StockIntradayChart` 空态还有「是否立即获取」按钮，普通用户必踩。
+
+修复：两个组件用 `useIsAdmin()` 门控 —— 非管理员不自动补齐、不渲染获取/重试按钮，空态改静态提示
+「分钟数据由管理员统一维护，当前仅展示已落库部分」。管理员行为不变。
+
+实测（free 账号，600737.SH）：分时正常渲染已落库的 12-02 数据、做T适配徽标与策略回测，无 403、无权限提示；
+后端日志无新增 `sync_minute_single` 403。
+
+### 9.3 结论与约束
+
+- 页面渲染路径上**不得**替普通用户发管理员专属请求（矩阵、同步、偏好写）；按钮级权限用 `useIsAdmin()` 收口。
+- 普通用户对 A 股数据的定位保持「只看已落库」：读取开放，写入归管理员。

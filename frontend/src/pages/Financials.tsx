@@ -1,13 +1,11 @@
 import { useState, useEffect } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { RefreshCw, Download, Lock, Loader2, X, Search, FileText, Database, Clock, CheckCircle2, Hourglass, Lightbulb, ExternalLink, ChartPie } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/EmptyState'
-import { useCapabilities, useCapabilityMatrix } from '@/lib/useSharedQueries'
+import { useCapabilities, useCapabilityMatrix, useIsAdmin } from '@/lib/useSharedQueries'
 import { routeCapUsable } from '@/lib/capability-labels'
 import { useFinancialStatus, useFinancialSync } from '@/lib/useFinancials'
-import { api } from '@/lib/api'
 import { StockFinancialSearch } from '@/components/financials/StockFinancialSearch'
 import { StockFinancialDetail } from '@/components/financials/StockFinancialDetail'
 import { ReportHistoryPanel } from '@/components/financials/ReportHistoryPanel'
@@ -33,20 +31,17 @@ const TABLE_ICON: Record<string, typeof FileText> = {
 }
 
 export function Financials() {
+  // 角色: 财务数据同步仅管理员可用, 普通用户只读
+  const isAdmin = useIsAdmin()
   const { data: caps } = useCapabilities()
-  const { data: matrix } = useCapabilityMatrix()
+  // 能力矩阵接口仅管理员可读: 普通用户不发起请求, 否则 403 会弹全局错误提示
+  const { data: matrix } = useCapabilityMatrix(isAdmin === true)
   const { data: status, isLoading } = useFinancialStatus()
   // 路由感知门控: 生效源当前能否提供财务数据 (含插件/自定义源);
   // 矩阵未加载时回退 TickFlow 套餐视角 + 后端可用状态
   const hasFinancial = routeCapUsable(matrix, 'financial')
     ?? (caps?.capabilities?.['financial'] != null || status?.available === true)
   const syncMut = useFinancialSync()
-  // 角色: 财务数据同步仅管理员可用, 普通用户只读
-  const me = useQuery({
-    queryKey: ['account-me'],
-    queryFn: () => api.accountMe().then(r => r.user),
-  })
-  const isAdmin = me.data?.role === 'admin'
   // 同步进行中 = 服务端真值(status.syncing)或本地乐观态(请求已发出待确认)。
   // 乐观窗口:点击后到 invalidate 触发的 refetch 返回之间,status.syncing 暂为 false,
   // 用 syncMut.isPending 覆盖,让按钮立即置灰、避免重复点击。
