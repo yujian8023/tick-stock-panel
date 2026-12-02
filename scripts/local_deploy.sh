@@ -39,8 +39,8 @@ fi
 if [ "$DO_FE" = 1 ]; then
   echo "[1/3] 构建前端 ..."
   (cd frontend && npm run build >/dev/null)
-  docker cp frontend/dist/index.html "$NAME":/app/static/index.html
-  docker cp frontend/dist/assets "$NAME":/app/static/
+  # 整目录覆盖: 除 index.html/assets 外也同步 public 资源 (landing、mascot、favicon 等)
+  docker cp frontend/dist/. "$NAME":/app/static/
   echo "      前端静态已更新"
 else
   echo "[1/3] 跳过前端"

@@ -12,7 +12,7 @@
  * 面板密码登录（/api/auth/setup + /api/auth/login）。
  */
 import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { ArrowLeft, BadgeCheck, Eye, EyeOff, Loader2, Lock, Mail, MailCheck, ShieldAlert, Sparkles, UserPlus } from 'lucide-react'
@@ -210,6 +210,14 @@ export function Auth({ initialMode = 'login' }: { initialMode?: Mode }) {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-base px-4">
+      <Link
+        to="/"
+        className="absolute left-4 top-4 z-10 inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface/70 px-3 py-2 text-xs text-muted backdrop-blur transition-colors hover:text-foreground"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        返回首页
+      </Link>
+
       {/* 背景辉光(与 Onboarding 风格一致) */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(139,92,246,0.15),transparent_40%),radial-gradient(circle_at_70%_80%,rgba(59,130,246,0.12),transparent_40%)]" />
 

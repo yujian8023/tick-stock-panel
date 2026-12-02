@@ -97,3 +97,48 @@ body {
 .animate-breath {
   animation: breath-glow 2.8s ease-in-out infinite;
 }
+
+/* === 公开宣传首页 === 仅作用于 .landing-page, 不影响工作台 */
+.landing-page {
+  scroll-behavior: smooth;
+}
+.landing-page ::selection {
+  background: rgba(139, 92, 246, 0.35);
+  color: #fff;
+}
+.landing-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 80% 62% at 50% 38%, #000 35%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 62% at 50% 38%, #000 35%, transparent 78%);
+}
+@keyframes landing-float {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(-10px) rotate(1deg); }
+}
+.landing-mascot {
+  animation: landing-float 6s ease-in-out infinite;
+}
+.landing-reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 0.75s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.75s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+.landing-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-mascot { animation: none; }
+  .landing-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .landing-page { scroll-behavior: auto; }
+}

@@ -1,10 +1,11 @@
 import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { createBrowserRouter, Navigate, isRouteErrorResponse, useRouteError, useSearchParams } from 'react-router-dom'
+import { createBrowserRouter, Navigate, isRouteErrorResponse, useLocation, useRouteError, useSearchParams } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { useSettings } from './lib/useSharedQueries'
 import { api } from './lib/api'
 import { Logo } from './components/Logo'
+import { Landing } from './pages/Landing'
 import { ExtensionBoundary } from './extensions/ExtensionBoundary'
 import {
   finalizeFrontendExtensions,
@@ -94,6 +95,34 @@ function MiningRedirect() {
   const [searchParams] = useSearchParams()
   const search = searchParams.toString()
   return <Navigate to={`/factors?tab=mining${search ? `&${search}` : ''}`} replace />
+}
+
+// 公开根入口 —— 只决定「/」给游客看宣传页、给登录用户看工作台。
+// 深层链接（/financials 等）不在这里截断：未登录时照旧放行给 Layout 查询，
+// 由全局 401 拦截跳 /login?redirect=...，登录后回到原路径。
+function PublicRoot({ children }: { children: React.ReactNode }) {
+  const location = useLocation()
+  const status = useQuery({
+    queryKey: ['account-status-public'],
+    queryFn: () => api.accountStatus(),
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+  })
+
+  // 状态接口异常时不做拦截，保持原有工作台/登录链路。
+  if (status.isError) return <>{children}</>
+
+  if (!status.data) {
+    return (
+      <div className="min-h-full bg-base grid place-items-center">
+        <Logo size={28} className="text-foreground" />
+      </div>
+    )
+  }
+
+  if (!status.data.authenticated && location.pathname === '/') return <Landing />
+  return <>{children}</>
 }
 
 // 首次使用守卫 —— 仅对「管理员」生效: 未完成向导则重定向到 /onboarding。
@@ -233,9 +262,11 @@ export const router = createBrowserRouter([
     path: '/',
     errorElement: <RouteErrorPage />,
     element: (
-      <OnboardingGuard>
-        <Layout />
-      </OnboardingGuard>
+      <PublicRoot>
+        <OnboardingGuard>
+          <Layout />
+        </OnboardingGuard>
+      </PublicRoot>
     ),
     children: [
       { index: true, element: <Dashboard /> },

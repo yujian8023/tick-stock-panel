@@ -174,7 +174,7 @@ function UserBlock({ railMode }: { railMode: boolean }) {
     try { await api.accountLogout() } catch { /* 后端可能已无会话 */ }
     try { await api.authLogout() } catch { /* 旧面板会话可能不存在 */ }
     qc.clear()
-    navigate('/login', { replace: true })
+    navigate('/', { replace: true })
   }
 
   // P1-4: 配额剩余提示(admin/不限不显示)。AI 助手/复盘/个股分析共用 ai_daily, 回测类共用 backtest_monthly。
