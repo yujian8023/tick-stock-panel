@@ -2732,6 +2732,59 @@ export interface CycleHistory {
 }
 
 // ===== API surface =====
+export interface TReplayBar { time: string; price: number; avg: number | null; vol: number }
+export interface TReplayTrade {
+  time: string
+  action: 'buy' | 'sell' | 'blocked' | string
+  leg?: 'open' | 'close' | 'signal' | string
+  label: string
+  detail?: string
+  price: number
+  qty: number
+  amount?: number
+  fee?: number
+  cash?: number
+  realized?: number
+  round_pnl?: number | null
+  position?: number | null
+}
+export interface TReplaySummary {
+  base_shares?: number
+  base_notional?: number
+  rounds?: number
+  wins?: number
+  win_rate?: number | null
+  trades?: number
+  signals?: number
+  blocked_t1?: number
+  realized?: number
+  open_mark?: number
+  net_pnl?: number
+  fees?: number
+  gross?: number
+  net_bp?: number
+  gross_bp?: number
+  max_dd_pct?: number
+  overnight_shares?: number
+  last_price?: number
+}
+export interface TReplayResponse {
+  symbol: string
+  date: string
+  mode: string
+  strategy_id: string | null
+  available: boolean
+  reason?: string
+  bars: TReplayBar[]
+  signals: { time: string; side: 'buy' | 'sell'; price: number; reason?: string }[]
+  signal_meta?: { strategy?: string; name?: string; family?: string; base_pct_used?: number; auto_tuned?: boolean }
+  trades: TReplayTrade[]
+  summary: TReplaySummary
+  strategies?: { id: string; name: string }[]
+  coverage?: { dates: string[]; universe: string[] }
+  cost?: Record<string, number>
+}
+
 export const api = {
   health: () => request<{ status: string; version: string; mode: string }>('/health'),
   // ===== 个股周期阶段 =====
@@ -3384,6 +3437,19 @@ export const api = {
     request<TStrategyLabResponse>(
       `/api/intraday/t-strategy-lab?asset_type=${assetType}${symbol ? `&symbol=${encodeURIComponent(symbol)}` : ''}`,
     ),
+  intradayTReplay: (symbol: string, opts: {
+    date?: string
+    mode?: 'a_grade' | 'strategy'
+    strategyId?: string
+    basePct?: number
+  } = {}) => {
+    const qs = new URLSearchParams({ symbol })
+    if (opts.date) qs.set('trade_date', opts.date)
+    if (opts.mode) qs.set('mode', opts.mode)
+    if (opts.strategyId) qs.set('strategy_id', opts.strategyId)
+    if (opts.basePct != null) qs.set('base_pct', String(opts.basePct))
+    return request<TReplayResponse>(`/api/intraday/t-replay?${qs.toString()}`)
+  },
   sectorLifecycle: (kind: 'concept' | 'industry', asOf?: string, source?: 'ths' | 'em') =>
     request<SectorLifecycle>(
       `/api/sector-lifecycle?kind=${kind}${asOf ? `&as_of=${asOf}` : ''}${

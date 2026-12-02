@@ -134,6 +134,7 @@ class Features:
     orb_hi: float
     orb_lo: float
     vol_scale: float
+    times: list[str]
 
 
 def build_features(df: pl.DataFrame) -> Features:
@@ -174,6 +175,7 @@ def build_features(df: pl.DataFrame) -> Features:
         roc10=roc10, bias6=bias6, volr=volr,
         orb_hi=float(h[:orb_n].max()), orb_lo=float(l[:orb_n].min()),
         vol_scale=vol_scale,
+        times=[d.strftime("%H:%M") for d in dt],
     )
 
 
@@ -299,26 +301,36 @@ class DayResult:
 
 
 def replay_day(symbol: str, day: str, f: Features, sig: np.ndarray, family: str,
-               cost: CostCfg) -> DayResult:
+               cost: CostCfg, log: list[dict] | None = None) -> DayResult:
     p0 = float(f.c[0])
     base_qty = max(LOT, int(BASE_NOTIONAL / p0 // LOT) * LOT)
     step_qty = min(base_qty, max(LOT, int(STEP_NOTIONAL / p0 // LOT) * LOT))
     base, sold, bought, rounds = base_qty, 0, 0, 0
     n_signals = blocked = 0
     cash = gross = fees = 0.0
+    real = 0.0
     equity0 = base_qty * p0
     slip = cost.slippage_bps / 10000.0
+    leg: dict | None = None   # 当前未回补的腿: {"px", "fee", "qty"}
+
+    def _log(rec: dict) -> None:
+        if log is not None and len(log) < 80:
+            log.append(rec)
+
     for i in range(len(f.c)):
-        s = sig[i]
-        if s is None:
+        s_ = sig[i]
+        if s_ is None:
             continue
         n_signals += 1
         if rounds >= MAX_ROUNDS:
             continue
         p = float(f.c[i])
-        if s == "sell":
+        t = f.times[i] if i < len(f.times) else ""
+        if s_ == "sell":
             if family == "momentum":
                 blocked += 1           # 先买后卖型：当日无增量可卖，T+1 阻断
+                _log({"time": t, "action": "blocked", "leg": "signal", "label": "T+1 阻断",
+                      "detail": "动量型先买后卖，当日无可卖增量", "price": round(p, 3), "qty": 0, "position": base})
                 continue
             if base >= step_qty and (sold - bought) == 0:
                 px = p * (1 - slip)
@@ -329,9 +341,17 @@ def replay_day(symbol: str, day: str, f: Features, sig: np.ndarray, family: str,
                 gross += (px - p) * step_qty
                 base -= step_qty
                 sold += step_qty
+                leg = {"px": px, "fee": fee, "qty": step_qty, "time": t}
+                _log({"time": t, "action": "sell", "leg": "open", "label": "高抛开T",
+                      "detail": "卖出底仓份额，等待回补", "price": round(px, 3),
+                      "qty": step_qty, "amount": round(amt, 2), "fee": round(fee, 2),
+                      "cash": round(cash, 2), "realized": round(real, 2),
+                      "round_pnl": None, "position": base})
         else:
             if family == "momentum":
                 blocked += 1
+                _log({"time": t, "action": "blocked", "leg": "signal", "label": "T+1 阻断",
+                      "detail": "动量型先买后卖，当日无可卖增量", "price": round(p, 3), "qty": 0, "position": base})
                 continue
             if sold - bought > 0:
                 qty = min(step_qty, sold - bought)
@@ -344,6 +364,18 @@ def replay_day(symbol: str, day: str, f: Features, sig: np.ndarray, family: str,
                 base += qty
                 bought += qty
                 rounds += 1
+                pnl_round = None
+                if leg is not None and leg["qty"] == qty:
+                    pnl_round = (leg["px"] - px) * qty - leg["fee"] - fee
+                    real += pnl_round
+                    leg = None
+                _log({"time": t, "action": "buy", "leg": "close",
+                      "label": ("止盈回补" if (pnl_round or 0) > 0 else "止损回补"),
+                      "detail": "买回此前卖出的底仓份额", "price": round(px, 3),
+                      "qty": qty, "amount": round(amt, 2), "fee": round(fee, 2),
+                      "cash": round(cash, 2), "realized": round(real, 2),
+                      "round_pnl": None if pnl_round is None else round(pnl_round, 2),
+                      "position": base})
 
     # 收盘强制回补
     if sold - bought > 0 and rounds < MAX_ROUNDS:
@@ -357,6 +389,17 @@ def replay_day(symbol: str, day: str, f: Features, sig: np.ndarray, family: str,
         gross += (last - px) * qty
         base += qty
         rounds += 1
+        pnl_round = None
+        if leg is not None and leg["qty"] == qty:
+            pnl_round = (leg["px"] - px) * qty - leg["fee"] - fee
+            real += pnl_round
+            leg = None
+        _log({"time": f.times[-1] if f.times else "15:00", "action": "buy", "leg": "close",
+              "label": "尾盘平T", "detail": "收盘前未回补，按收盘价强制回补",
+              "price": round(px, 3), "qty": qty, "amount": round(amt, 2),
+              "fee": round(fee, 2), "cash": round(cash, 2), "realized": round(real, 2),
+              "round_pnl": None if pnl_round is None else round(pnl_round, 2),
+              "position": base})
 
     # 做T超额权益曲线：扣掉底仓本身的浮盈浮亏，只保留"做T操作"带来的盈亏
     # （未回补份额按市价折算回现金口径）。底仓浮亏不计入做T回撤。

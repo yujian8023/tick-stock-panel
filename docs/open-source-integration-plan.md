@@ -158,6 +158,8 @@
 
 * 与现有做 T 标记共用同一份信号，避免 "图上和日志不一致"。
 
+* 落地（2026-12-02）：页面 `/t-replay`，接口 `GET /api/intraday/t-replay`。策略族模式直接复用 P1-1 `replay_day`（新增可选 `log` 流水），A 档模式用 `t_replay.simulate` 真实账户口径；播放/暂停/1-8x 倍速/进度条、标记与日志同源已验收。文档 `docs/t-replay.md`。遗留：A 档默认阈值几乎恒空（回放侧自动灵敏度兜底，线上未校准）；矩阵「动量型 100% 阻断」在真实账户下不成立；`StockMultiDayIntradayChart` 正常分支未挂 `TStrategyLabRow` 待核。
+
 **P1-3 概念四相分相 + 前瞻收益验证**
 
 

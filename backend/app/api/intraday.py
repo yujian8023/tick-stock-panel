@@ -19,6 +19,12 @@ from sse_starlette.sse import EventSourceResponse
 
 router = APIRouter(prefix="/api/intraday", tags=["quotes"])
 
+_REPLAY_CACHE: dict[tuple, tuple[float, dict]] = {}
+_LAB_UNIVERSE = [
+    "000798.SZ", "000858.SZ", "002121.SZ", "002594.SZ", "300750.SZ",
+    "301141.SZ", "510310.SH", "600737.SH", "600745.SH", "601318.SH", "688400.SH",
+]
+
 
 def _fit_with_backfill(fit: dict, symbol: str, repo, capset, reason: str) -> dict:
     """画像样本不足时顺手排一次分钟补齐 (打开即补齐), 并带上状态给前端。
@@ -280,6 +286,59 @@ def intraday_t_signals(
         ),
         "data_status": data_status,
     }
+
+
+@router.get("/t-replay")
+def intraday_t_replay(
+    request: Request,
+    symbol: str = Query(..., min_length=1, max_length=32),
+    trade_date: date | None = Query(None, description="交易日, 默认最近分钟分区"),
+    mode: str = Query("a_grade", description="a_grade 做T信号 / strategy 策略族"),
+    strategy_id: str | None = Query(None, description="mode=strategy 时的策略 id"),
+    base_pct: float | None = Query(None, ge=0.05, le=10.0, description="A档阈值覆盖(仅回放)"),
+):
+    """分时回放剧场: 分钟 bar + 信号 + 逐笔成交流水, 纯只读, 不触发实时拉取。"""
+    from app.services import t_replay
+
+    repo = getattr(request.app.state, "repo", None)
+    if repo is None:
+        return {"available": False, "reason": "repo_unavailable", "bars": [],
+                "signals": [], "trades": [], "summary": {}}
+
+    data_dir = repo.store.data_dir
+    dates = sorted(
+        (x.name.split("=", 1)[1] for x in (data_dir / "kline_minute").glob("date=*")
+         if x.is_dir()), reverse=True,
+    )
+    d = trade_date
+    if d is None:
+        d = date.fromisoformat(dates[0]) if dates else date.today()
+
+    key = (symbol, str(d), mode, strategy_id or "", base_pct)
+    now = time.time()
+    hit = _REPLAY_CACHE.get(key)
+    if hit and now - hit[0] < 300:
+        payload = hit[1]
+    else:
+        payload = t_replay.build_replay(
+            repo, data_dir, symbol, d,
+            mode=("strategy" if mode == "strategy" else "a_grade"),
+            strategy_id=strategy_id, base_pct=base_pct,
+        )
+        payload["coverage"] = {
+            "dates": dates[:40],
+            "universe": _LAB_UNIVERSE,
+        }
+        _REPLAY_CACHE[key] = (now, payload)
+        if len(_REPLAY_CACHE) > 64:
+            for k in sorted(_REPLAY_CACHE, key=lambda k: _REPLAY_CACHE[k][0])[:16]:
+                _REPLAY_CACHE.pop(k, None)
+
+    payload["coverage"] = {
+        "dates": dates[:40],
+        "universe": _LAB_UNIVERSE,
+    }
+    return payload
 
 
 @router.get("/t-fit")

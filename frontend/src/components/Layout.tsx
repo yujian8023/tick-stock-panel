@@ -114,6 +114,7 @@ const nav = [
   { to: '/screener',         label: '策略',     icon: IconStrategy,  group: '量化策略' as NavGroup },
   { to: '/factors',          label: '因子',     icon: IconFactors,   group: '量化策略' as NavGroup },
   { to: '/backtest',         label: '回测',     icon: IconBacktest,  group: '量化策略' as NavGroup },
+  { to: '/t-replay',         label: '回放剧场', icon: IconBacktest,  group: '量化策略' as NavGroup },
   { to: '/signals',          label: '信号库',   icon: IconSignals,   group: '量化策略' as NavGroup },
   { to: '/paper',            label: '模拟盘',   icon: IconPaper,     group: '量化策略' as NavGroup },
   { to: '/watchlist',        label: '自选',     icon: IconWatchlist, group: '盯盘监控' as NavGroup },

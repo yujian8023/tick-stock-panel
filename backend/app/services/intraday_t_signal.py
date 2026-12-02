@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -251,6 +252,34 @@ def _volume_ratio(repo, symbol: str, trade_date: date, minute_df: pl.DataFrame) 
     return cur_cum / base
 
 
+# ── 当日系数缓存 ────────────────────────────────────────
+# _recent_amplitude_pct / _market_coef / _auction_coef 各自要扫日线或竞价分区,
+# 单次合计 ~5-15s。回放剧场会用不同阈值重算同一票同一天多次, 不缓存会等十几秒。
+_DAY_COEF_CACHE: dict[tuple[str, str, str], tuple[float, float, float, float, float]] = {}
+_DAY_COEF_TTL = 600.0
+
+
+def _day_coefficients(repo, data_dir: Path, symbol: str, trade_date: date) -> tuple[float, float, float, float]:
+    """当日慢系数（波动/大盘/竞价），按 (symbol, date) 缓存 600s。
+
+    _recent_amplitude_pct / _market_coef / _auction_coef 各自要扫日线或竞价分区,
+    单次合计 ~5-15s；回放剧场会用不同阈值重算同一票同一天多次，必须缓存。
+    """
+    key = (str(data_dir), symbol, trade_date.isoformat())
+    now = time.time()
+    hit = _DAY_COEF_CACHE.get(key)
+    if hit and now - hit[0] < _DAY_COEF_TTL:
+        return hit[1], hit[2], hit[3], hit[4]
+    vol_c = _clamp(_recent_amplitude_pct(repo, symbol, trade_date) / 3.0,
+                   _VOL_COEF_CLAMP[0], _VOL_COEF_CLAMP[1])
+    mkt_c = _market_coef(repo, data_dir, trade_date)
+    buy_ac, sell_ac = _auction_coef(repo, data_dir, symbol, trade_date)
+    if len(_DAY_COEF_CACHE) > 512:
+        _DAY_COEF_CACHE.clear()
+    _DAY_COEF_CACHE[key] = (now, vol_c, mkt_c, buy_ac, sell_ac)
+    return vol_c, mkt_c, buy_ac, sell_ac
+
+
 def _coef_snapshot(style: str, base_pct: float, vol_c: float, mkt_c: float,
                    buy_ac: float, sell_ac: float, volr_c: float,
                    buy_th: float, sell_th: float) -> dict:
@@ -270,11 +299,15 @@ def _coef_snapshot(style: str, base_pct: float, vol_c: float, mkt_c: float,
 # ───────────────────── 主入口 ─────────────────────
 
 def compute_t_signals(repo, data_dir: Path, symbol: str, trade_date: date, capset=None,
-                      meta: dict | None = None) -> tuple[list[dict], dict]:
+                      meta: dict | None = None,
+                      base_pct_override: float | None = None) -> tuple[list[dict], dict]:
     """计算当日做T信号。
 
     返回 (signals, coefficients_snapshot); 无数据返回 ([] , {})。
     signals: [{time, side: 'buy'|'sell', price, reason, coefficients}]
+
+    base_pct_override: 仅回放/调试用。给定后覆盖配置里的基准偏离百分比，
+        不写回配置；线上信号仍按用户在设置里的值计算。
 
     meta: 传入 dict 时填充数据可用性信息（供前端做「断供/延迟」提示）:
         minute_bars  本次用到的分钟条数
@@ -285,6 +318,8 @@ def compute_t_signals(repo, data_dir: Path, symbol: str, trade_date: date, capse
     """
     style = str(_cfg("t_signal_style") or "standard")
     base_pct = float(_cfg("t_signal_base_pct") or 2.0)
+    if base_pct_override is not None:
+        base_pct = float(base_pct_override)
     right_confirm = bool(_cfg("t_signal_right_confirm"))
     cooldown_min = int(_cfg("t_signal_cooldown_min") or 15)
     max_per_day = int(_cfg("t_signal_max_per_day") or 8)
@@ -320,21 +355,32 @@ def compute_t_signals(repo, data_dir: Path, symbol: str, trade_date: date, capse
     # 分时均价 (VWAP): 优先 amount 列, 缺失用 close×volume 近似
     if "amount" not in minute_df.columns:
         minute_df = minute_df.with_columns((pl.col("close") * pl.col("volume")).alias("amount"))
+        vfactor = 1.0  # 自适应口径: amount 由 close×volume 合成, 单位天然一致
+    else:
+        # 量单位探测: stock-sdk 分钟 volume 是「手」(100 股), 也有源给「股」。
+        # 用 amount/(volume*close)≈100 判定手; 不做这一步会把均价放大 100 倍,
+        # 导致右侧确认模式下 price 永远「低于均价」, 全天零信号(2026-12 实测踩到)。
+        try:
+            vol = minute_df["volume"].to_numpy().astype(float)
+            amt = minute_df["amount"].to_numpy().astype(float)
+            px = minute_df["close"].to_numpy().astype(float)
+            denom = float((vol * px).sum())
+            vfactor = 100.0 if denom > 0 and float(amt.sum()) / denom > 10.0 else 1.0
+        except Exception:  # noqa: BLE001
+            vfactor = 100.0
     minute_df = minute_df.with_columns(
-        (pl.col("amount").cum_sum() / pl.col("volume").cum_sum()).alias("avg_price")
+        (pl.col("amount").cum_sum() / (pl.col("volume").cum_sum() * vfactor)).alias("avg_price")
     ).sort("datetime")
 
     if meta is not None:
         meta["minute_bars"] = minute_df.height
         meta["live_fetch"] = live
+        meta["vwap_unit_factor"] = vfactor
         last_dt = minute_df["datetime"][-1]
         meta["last_bar_at"] = last_dt.strftime("%Y-%m-%d %H:%M:%S")
         meta["last_bar_time"] = last_dt.strftime("%H:%M")
 
-    vol_c = _clamp(_recent_amplitude_pct(repo, symbol, trade_date) / 3.0,
-                   _VOL_COEF_CLAMP[0], _VOL_COEF_CLAMP[1])
-    mkt_c = _market_coef(repo, data_dir, trade_date)
-    buy_ac, sell_ac = _auction_coef(repo, data_dir, symbol, trade_date)
+    vol_c, mkt_c, buy_ac, sell_ac = _day_coefficients(repo, data_dir, symbol, trade_date)
     volr_c_raw = _volume_ratio(repo, symbol, trade_date, minute_df)
     if volr_c_raw > 2.0:
         volr_c = 1.2
