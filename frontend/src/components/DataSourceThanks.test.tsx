@@ -19,20 +19,11 @@ afterEach(() => {
   host.remove()
 })
 
-const text = () => host.textContent ?? ''
-
-it('看板版列出全部数据源并致谢', () => {
-  act(() => root.render(<DataSourceThanks variant="app" />))
-  for (const s of DATA_SOURCES) expect(text()).toContain(s)
-  expect(text()).toContain('数据支持')
-  expect(text()).toContain('谨致感谢')
-  expect(host.querySelector('a')).toBeNull()
-})
-
-it('落地页版给出感谢语且不挂外链', () => {
-  act(() => root.render(<DataSourceThanks variant="landing" />))
-  expect(text()).toContain('数据支持')
-  for (const s of DATA_SOURCES) expect(text()).toContain(s)
-  expect(text()).toContain('感谢以上数据源长期提供数据与接口支持')
+it('列出全部数据源并致谢，且不挂外链', () => {
+  act(() => root.render(<DataSourceThanks />))
+  const text = host.textContent ?? ''
+  expect(text).toContain('数据支持')
+  for (const s of DATA_SOURCES) expect(text).toContain(s)
+  expect(text).toContain('感谢以上数据源长期提供数据与接口支持')
   expect(host.querySelector('a')).toBeNull()
 })

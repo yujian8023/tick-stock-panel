@@ -760,7 +760,7 @@ export function Landing() {
               </div>
             </div>
           </div>
-          <DataSourceThanks variant="landing" className="mt-8 border-t border-white/[0.06] pt-5" />
+          <DataSourceThanks className="mt-8 border-t border-white/[0.06] pt-5" />
           <div className="mt-3 flex flex-col gap-2 text-[11px] text-[#5F5A68] sm:flex-row sm:items-center sm:justify-between">
             <span>仅供学习研究，不构成投资建议。历史回测不代表未来表现。</span>
             <span className="inline-flex items-center gap-1.5">
