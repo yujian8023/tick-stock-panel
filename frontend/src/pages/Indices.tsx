@@ -7,6 +7,8 @@ import { QK } from '@/lib/queryKeys'
 import { useCapabilities } from '@/lib/useSharedQueries'
 import { EChartsCandlestick, type OHLC } from '@/components/EChartsCandlestick'
 import { EChartsIntraday } from '@/components/EChartsIntraday'
+import { CoverageNotice } from '@/components/CoverageNotice'
+import { cnToday } from '@/lib/format'
 
 function defaultRange() {
   const now = new Date()
@@ -172,6 +174,13 @@ export function Indices() {
     },
   })
 
+  // 当日台账: 只看指数相关数据集, 避免股票缺口在指数页误报
+  const quality = useQuery({
+    queryKey: QK.dataQualityDay(cnToday()),
+    queryFn: () => api.dataQualityDay(cnToday()),
+    staleTime: 60_000,
+  })
+
   const quoteBySymbol = useMemo(() => {
     const m = new Map<string, any>()
     for (const q of quotes.data?.rows ?? []) m.set(q.symbol, q)
@@ -248,6 +257,13 @@ export function Indices() {
           )}
         </div>
       </div>
+
+      <CoverageNotice
+        quality={quality.data}
+        keys={['index_daily', 'index_enriched']}
+        hint="缺日会让均线/分时对比错位，空值不代表当日无行情"
+        className="mb-4"
+      />
 
       <div className="grid grid-cols-[15rem_1fr] gap-4">
         <aside className="rounded-card border border-border bg-surface p-3">

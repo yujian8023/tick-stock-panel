@@ -77,6 +77,11 @@ export function cnDateFromUtc(utcIso: string | null | undefined): string {
   return d ? CN_DATE.format(d) : ''
 }
 
+/** 当前北京时间日期 'YYYY-MM-DD'（数据台账按北京日期分区）。 */
+export function cnToday(): string {
+  return CN_DATE.format(new Date())
+}
+
 /** naive UTC ISO 串 → 北京日期时间 'YYYY-MM-DD HH:mm:ss'; 空/非法返回 ''。 */
 export function cnDateTimeFromUtc(utcIso: string | null | undefined): string {
   const d = parseUtcNaive(utcIso)

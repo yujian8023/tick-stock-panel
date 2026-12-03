@@ -22,6 +22,9 @@ import {
   type MarketMetricCategory,
   type MetricSignalLevel,
 } from '@/lib/api'
+import { CoverageNotice } from '@/components/CoverageNotice'
+import { cnToday } from '@/lib/format'
+import { QK } from '@/lib/queryKeys'
 
 const cardCls =
   'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm transition-shadow hover:shadow-[0_2px_8px_hsl(var(--border)/0.5)]'
@@ -253,6 +256,14 @@ export function MarketIndicators() {
     staleTime: 5 * 60_000,
   })
 
+  // 指标由指数 / 股票盘后数据推导, 当日缺口会让分位与信号滞后
+  const qualityDay = overview.data?.as_of ?? cnToday()
+  const quality = useQuery({
+    queryKey: QK.dataQualityDay(qualityDay),
+    queryFn: () => api.dataQualityDay(qualityDay),
+    staleTime: 60_000,
+  })
+
   const cats: MarketMetricCategory[] = overview.data?.categories ?? []
   const readout = overview.data?.readout
   const cov = overview.data?.coverage
@@ -289,6 +300,12 @@ export function MarketIndicators() {
           刷新
         </button>
       </div>
+
+      <CoverageNotice
+        quality={quality.data}
+        keys={['index_daily', 'index_enriched', 'stock_daily', 'stock_enriched']}
+        hint="指标按最近完整交易日计算，当日缺口会让读数滞后一天"
+      />
 
       {overview.isError && (
         <div className="rounded-card border border-border bg-surface/80 p-4 text-xs text-secondary">
