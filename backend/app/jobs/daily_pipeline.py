@@ -771,16 +771,69 @@ def run_now(
 
     # Step 2.67: 指数日K全量补全 — 东财直连覆盖全部 599 个指数(约 2 分钟)。
     # 原有指数同步走 tickflow, 只有 8 个主力指数能取到日线, 其余靠此步补齐。
-    # 软失败: 不阻断主管道。
+    # 东财连续请求会限流断连: 这里对失败标的用 TickFlow 分批兜底; 兜底后仍大面积
+    # 缺失时记入 stage_errors, 不再出现“508 个失败却报成功”。
     if not pull_index:
         skipped.append("index_market")
     else:
         try:
             emit("sync_index_market", 91, "补全指数日K…")
+            from datetime import datetime, timedelta
+
             from app.services import index_market_sync
             ims_res = index_market_sync.sync_recent(repo.store.data_dir)
-            emit("sync_index_market", 91,
-                 f"指数补全 {ims_res.get('symbols', 0)} 只 / {ims_res.get('rows', 0)} 行")
+            attempted = int(ims_res.get("attempted") or 0)
+            failed_symbols = list(ims_res.get("failed_symbols") or [])
+            fallback_rows = 0
+            emit(
+                "sync_index_market", 91,
+                f"指数补全 {ims_res.get('symbols', 0)}/{attempted} 只 / "
+                f"{ims_res.get('rows', 0)} 行，失败 {len(failed_symbols)}",
+            )
+            if failed_symbols and capset.has(Cap.KLINE_DAILY_BATCH):
+                try:
+                    end_dt = datetime.now()
+                    start_dt = end_dt - timedelta(days=10)
+                    for i in range(0, len(failed_symbols), 50):
+                        fallback_rows += index_sync.sync_and_persist_index_daily(
+                            repo,
+                            capset,
+                            start_date=start_dt,
+                            end_date=end_dt,
+                            symbols_override=failed_symbols[i:i + 50],
+                        )
+                    logger.info(
+                        "sync_index_market: TickFlow fallback %d symbols -> %d rows",
+                        len(failed_symbols), fallback_rows,
+                    )
+                except Exception as fe:  # noqa: BLE001
+                    logger.warning("sync_index_market fallback failed (soft): %s", fe)
+                    stage_errors.append(f"sync_index_market fallback: {fe}")
+
+            # 兜底后按最新分区实测缺口，避免把“已补齐”误报成失败，也避免把
+            # 少量停牌/退市标的当成管道故障。
+            covered: set[str] = set()
+            root = repo.store.data_dir / "kline_index_daily"
+            parts = sorted(root.glob("date=*")) if root.exists() else []
+            if parts:
+                try:
+                    covered = set(
+                        pl.read_parquet(parts[-1] / "part.parquet", columns=["symbol"])
+                        ["symbol"].to_list()
+                    )
+                except Exception as ce:  # noqa: BLE001
+                    logger.warning("sync_index_market coverage read failed: %s", ce)
+            remaining = [s for s in failed_symbols if s not in covered]
+            allowed = max(5, int(attempted * 0.02))
+            emit(
+                "sync_index_market", 91,
+                f"指数补全完成 {len(covered)}/{attempted}，"
+                f"TickFlow 兜底 {fallback_rows} 行，剩余缺失 {len(remaining)}",
+            )
+            if remaining and len(remaining) > allowed:
+                stage_errors.append(
+                    f"sync_index_market: {len(remaining)}/{attempted} 指数仍缺失"
+                )
             _invalidate("index_daily")
             _invalidate("index_enriched")
         except Exception as e:  # noqa: BLE001

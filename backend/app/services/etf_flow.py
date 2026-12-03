@@ -95,12 +95,50 @@ def fetch_klines(code: str, beg: str, end: str = "20500101", timeout: float = 12
     return [line.split(",") for line in (data.get("klines") or [])]
 
 
+def _tickflow_fallback(
+    codes: list[str],
+    start: str,
+    end: datetime | None = None,
+) -> pl.DataFrame:
+    """东财失败时用 TickFlow 批量补 ETF 成交额，返回 etf_flow 长表 schema。
+
+    TickFlow 与东财同为二级市场日K口径；只在东财被限流时兜底，不改变正常取数路径。
+    """
+    if not codes:
+        return pl.DataFrame()
+    from app.services import kline_sync
+
+    names = {c: n for c, n in CORE_ETFS}
+    symbols = [c + (".SH" if c.startswith(("5", "58")) else ".SZ") for c in codes]
+    start_dt = datetime.strptime(start, "%Y%m%d")
+    raw = kline_sync.sync_daily_batch(
+        symbols,
+        start_time=start_dt,
+        end_time=end or datetime.now(),
+    )
+    if raw.is_empty():
+        return pl.DataFrame()
+    out = (
+        raw.with_columns(
+            pl.col("symbol").str.split(".").list.first().alias("symbol"),
+            (pl.col("amount") / 1e8).round(4).alias("amount_yi"),
+        )
+        .filter(pl.col("symbol").is_in(codes) & (pl.col("amount_yi") > 0))
+        .with_columns(
+            pl.col("symbol").replace_strict(names, default=pl.col("symbol")).alias("name"),
+            pl.col("date").cast(pl.Date),
+        )
+        .select(["date", "symbol", "name", "close", "amount_yi"])
+    )
+    return out.unique(subset=["date", "symbol"], keep="last")
+
+
 def sync(data_dir: str | Path, beg: str | None = None, days: int = 30,
-         sleep: float = 0.2) -> dict:
+         sleep: float = 0.4) -> dict:
     """拉取并合并落盘。
 
     beg 显式起始日（首次回补用，如 "20150101"）；缺省时按 days 取最近窗口做增量。
-    单只失败不阻断整体，计入 failed 供管道日志展示。
+    单只失败不阻断整体：失败后等待再试下一只，最后用 TickFlow 批量兜底。
     """
     root = Path(data_dir)
     if beg is None:
@@ -117,6 +155,10 @@ def sync(data_dir: str | Path, beg: str | None = None, days: int = 30,
             logger.warning("etf_flow 拉取失败 %s %s: %s", code, name, e)
             failed.append(code)
             continue
+        finally:
+            # 失败路径之前直接 continue，导致 20 只 ETF 瞬时打满被限流；
+            # 这里无论成败都留出间隔。
+            time.sleep(sleep)
         rec = []
         for r in rows:
             if len(r) < 7:
@@ -133,10 +175,26 @@ def sync(data_dir: str | Path, beg: str | None = None, days: int = 30,
                         "amount_yi": round(amount / 1e8, 4)})
         if rec:
             frames.append(pl.DataFrame(rec))
-        time.sleep(sleep)
+
+    fallback_rows = 0
+    if failed:
+        try:
+            fb = _tickflow_fallback(failed, start)
+            if not fb.is_empty():
+                frames.append(fb)
+                fallback_rows = fb.height
+                got = set(fb["symbol"].to_list())
+                failed = [c for c in failed if c not in got]
+                logger.info(
+                    "etf_flow TickFlow fallback: %d symbols -> %d rows, remaining failed=%d",
+                    len(got), fallback_rows, len(failed),
+                )
+        except Exception as e:  # noqa: BLE001
+            logger.warning("etf_flow TickFlow fallback failed: %s", e)
 
     if not frames:
-        return {"written": 0, "failed": len(failed), "as_of": None}
+        return {"written": 0, "failed": len(failed), "failed_codes": failed,
+                "fallback_rows": 0, "as_of": None}
 
     new = pl.concat(frames).with_columns(pl.col("date").cast(pl.Date))
 
@@ -161,6 +219,7 @@ def sync(data_dir: str | Path, beg: str | None = None, days: int = 30,
         "rows_new": new.height,
         "failed": len(failed),
         "failed_codes": failed,
+        "fallback_rows": fallback_rows,
         "as_of": str(merged["date"].max()),
     }
 

@@ -9,12 +9,16 @@
 - 幂等：按 (symbol, date) 覆盖，重复跑不会重复写；
 - 只动窗口内日期分区，其它分区不读不写；
 - 原子写：先写 .tmp 再 os.replace，避免半截文件；
-- 软失败：单个 symbol 抓取失败只记 warning，不抛给调用方。
+- 软失败：单个 symbol 抓取失败只记 warning，不抛给调用方；
+- 限流退避：东财连续请求会断连，默认 0.2s 间隔，单标的网络错误指数退避重试；
+- 失败明细：返回 failed_symbols，由盘后管道决定 TickFlow 兜底或阶段告警，避免
+  “508 个失败仍报成功”。
 """
 
 from __future__ import annotations
 
 import os
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -47,38 +51,59 @@ def _secids(symbol: str) -> list[str]:
     return [f"0.{code}", f"1.{code}"]
 
 
-def fetch_symbol(symbol: str, beg: str, end: str, timeout: int = 15) -> pl.DataFrame:
-    """抓单个指数在 [beg, end] 的日K；失败返回空表。"""
-    for secid in _secids(symbol):
-        try:
-            r = requests.get(
-                EM_URL,
-                params={**EM_FIELDS, "secid": secid, "beg": beg, "end": end},
-                headers=EM_HEAD,
-                timeout=timeout,
-            )
-            data = (r.json() or {}).get("data") or {}
-            klines = data.get("klines") or []
-        except Exception as e:  # noqa: BLE001
-            logger.debug("index fetch %s (%s) failed: %s", symbol, secid, e)
-            continue
-        if not klines:
-            continue
-        rows = []
-        for k in klines:
-            f = k.split(",")
-            rows.append({
-                "symbol": symbol,
-                "date": date.fromisoformat(f[0]),
-                "open": float(f[1]),
-                "close": float(f[2]),
-                "high": float(f[3]),
-                "low": float(f[4]),
-                "volume": float(f[5]),
-                "amount": float(f[6]),
-            })
-        if rows:
-            return pl.DataFrame(rows)
+def fetch_symbol(
+    symbol: str,
+    beg: str,
+    end: str,
+    timeout: int = 15,
+    retries: int = 2,
+    backoff_s: float = 0.8,
+) -> pl.DataFrame:
+    """抓单个指数在 [beg, end] 的日K；失败返回空表。
+
+    东财在批量请求时经常直接断开连接（不是 HTTP 4xx/5xx，而是 RemoteDisconnected），
+    这里做有限次指数退避重试。若接口正常返回但 klines 为空（停牌/无该日行情），
+    不做重试，避免把“确实没有数据”误判成网络故障。
+    """
+    for attempt in range(retries + 1):
+        had_error = False
+        for secid in _secids(symbol):
+            try:
+                r = requests.get(
+                    EM_URL,
+                    params={**EM_FIELDS, "secid": secid, "beg": beg, "end": end},
+                    headers=EM_HEAD,
+                    timeout=timeout,
+                )
+                data = (r.json() or {}).get("data") or {}
+                klines = data.get("klines") or []
+            except Exception as e:  # noqa: BLE001
+                had_error = True
+                logger.debug("index fetch %s (%s) failed: %s", symbol, secid, e)
+                continue
+            if not klines:
+                continue
+            rows = []
+            for k in klines:
+                f = k.split(",")
+                rows.append({
+                    "symbol": symbol,
+                    "date": date.fromisoformat(f[0]),
+                    "open": float(f[1]),
+                    "close": float(f[2]),
+                    "high": float(f[3]),
+                    "low": float(f[4]),
+                    "volume": float(f[5]),
+                    "amount": float(f[6]),
+                })
+            if rows:
+                return pl.DataFrame(rows)
+
+        # 接口有响应但没有 K 线：属于“当日无行情”，直接返回空表。
+        if not had_error:
+            break
+        if attempt < retries:
+            time.sleep(backoff_s * (2 ** attempt))
     return pl.DataFrame()
 
 
@@ -144,19 +169,18 @@ def sync_recent(
     data_dir: str | Path,
     lookback_days: int = 10,
     symbols: list[str] | None = None,
-    sleep_s: float = 0.05,
+    sleep_s: float = 0.2,
 ) -> dict:
     """抓最近窗口并 upsert 到 daily + enriched。
 
-    返回 {status, symbols, rows, daily_parts, enriched_parts, failed}
+    返回 {status, attempted, symbols, rows, daily_parts, enriched_parts, failed,
+    failed_symbols, end}。failed_symbols 供管道做 TickFlow 兜底与阶段告警。
     """
-    import time
-
     data_dir = Path(data_dir)
     inst_path = data_dir / "instruments_index" / "instruments_index.parquet"
     if symbols is None:
         if not inst_path.exists():
-            return {"status": "no_instruments"}
+            return {"status": "no_instruments", "failed_symbols": []}
         symbols = pl.read_parquet(inst_path)["symbol"].to_list()
     symbols = sorted(set(s for s in symbols if s))
 
@@ -180,7 +204,18 @@ def sync_recent(
             time.sleep(sleep_s)
 
     if not frames:
-        return {"status": "empty", "symbols": len(symbols), "failed": len(failed)}
+        logger.warning(
+            "index market sync: 0/%d symbols, %d failed (%s)",
+            len(symbols), len(failed), ", ".join(failed[:8]),
+        )
+        return {
+            "status": "empty",
+            "attempted": len(symbols),
+            "symbols": 0,
+            "failed": len(failed),
+            "failed_symbols": failed,
+            "end": None,
+        }
 
     raw = pl.concat(frames, how="diagonal_relaxed")
     rows = raw.unique(subset=["symbol", "date"], keep="last")
@@ -195,15 +230,20 @@ def sync_recent(
 
     d_parts = _upsert(data_dir, "kline_index_daily", DAILY_COLS, daily_rows)
     e_parts = _upsert(data_dir, "kline_index_enriched", ENRICHED_COLS, enriched_rows)
-    logger.info("index market sync: %d symbols, %d rows, %d/%d parts, %d failed",
-                len(frames), rows.height, d_parts, e_parts, len(failed))
+    logger.info("index market sync: %d/%d symbols, %d rows, %d/%d parts, %d failed",
+                len(frames), len(symbols), rows.height, d_parts, e_parts, len(failed))
+    if failed:
+        logger.warning("index market sync failed symbols (%d): %s",
+                       len(failed), ", ".join(failed[:20]))
     return {
         "status": "ok",
+        "attempted": len(symbols),
         "symbols": len(frames),
         "rows": rows.height,
         "daily_parts": d_parts,
         "enriched_parts": e_parts,
         "failed": len(failed),
+        "failed_symbols": failed,
         "end": rows["date"].max().isoformat() if rows.height else None,
     }
 
