@@ -119,6 +119,18 @@ NAME=tsp IMAGE=tsp-secondary:dev-20261130 ./scripts/run_container.sh
 4. 无统一免责声明入口：内测为熟人，口头约定"仅供研究、不构成投资建议；模拟盘资金为虚拟"。
 5. 容器端口回归环后，局域网其他设备无法直连 3018（如需用手机同网调试，临时 `BIND=0.0.0.0` 重启一次即可，用完改回）。
 
+## 7. 隧道传输协议（2026-12-03 起：http2）
+
+**背景**：2026-12-03 下午 `beta.lazhuzai.com` 与 `test.mokifans.com` 大面积 502/530。排查结论不是源站问题（`127.0.0.1:3018` 正常 200），而是 cloudflared 与 Cloudflare 边缘的 QUIC 连接长期超时——日志持续 `failed to dial to edge with quic: timeout: no recent network activity`，当日 14 点一小时内 76 次，`cloudflared tunnel info tsp-web` 显示 `does not have any active connection`。同机到边缘的 TCP 7844 三个节点全部可连，公网 ping/443 正常，判断为运营商侧对 UDP/7844 的丢包与限速。
+
+**改动**：`~/.cloudflared/config.yml` 顶部增加 `protocol: http2`，隧道改走 TCP 7844；`launchctl kickstart -k gui/$(id -u)/com.cloudflare.tsp-web` 重启。
+
+**验证**：新连接 `protocol=http2`，四个 connIndex 全部 `Registered tunnel connection`；`cloudflared tunnel info tsp-web` 有在线 connector（edge 2xsjc01、1xsjc08、1xsjc10）；`https://beta.lazhuzai.com/` 连续 5 次 200，首页标题与 `/assets/index-*.js` 正常返回，`/api/health` 200。时延比 QUIC 略高（连接 0.16–1.36s，TTFB 1.0–3.8s），属 TCP 队头阻塞与跨境链路，非故障。
+
+**回滚**：删掉 `protocol: http2` 一行后同样方式重启，即回到 QUIC。安全面不变：两种模式都是本机出站连接 + TLS + 隧道凭据，均不开放公网入站端口。
+
+**仍待观察**：若 http2 下仍出现周期性掉线，下一步查本机出口 NAT 会话保持时间，或迁移常开主机后再评估。
+
 ## 8. 内测期提示与标识
 
 ### 8.1 做T / 实时数据断供提示
