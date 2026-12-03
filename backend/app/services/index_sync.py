@@ -379,7 +379,21 @@ def sync_etf_adj_factor(
     end_time: datetime | None = None,
     on_chunk_done=None,
 ) -> tuple[int, list[str]]:
-    """同步 ETF 复权因子；失败由调用方降级为 warning。"""
+    """同步 ETF 复权因子；失败由调用方降级为 warning。
+
+    TickFlow 免费档无 adj_factor 权限、扶摇只覆盖 A 股，ETF 长期 0/20。
+    因此优先走天天基金分红送配页推导（本地日K前收 + 分红/拆分事件），
+    该源不可用时再回退旧通道（自定义 provider → TickFlow）。
+    """
+    from app.services import etf_adj_factor
+
+    try:
+        rows, affected, ok = etf_adj_factor.sync_from_fund_pages(repo, symbols)
+        if ok:
+            return rows, affected
+    except Exception as e:  # noqa: BLE001
+        logger.warning("ETF 除权因子(天天基金)同步失败, 回退旧通道: %s", e)
+
     return kline_sync.sync_adj_factor(
         symbols,
         repo,

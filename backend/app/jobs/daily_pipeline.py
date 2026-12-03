@@ -623,7 +623,9 @@ def run_now(
                     etf_inst = repo.get_etf_instruments()
                     if not etf_inst.is_empty() and "symbol" in etf_inst.columns:
                         etf_symbols = sorted(set(etf_inst["symbol"].to_list()))
-                if etf_symbols and capset.has(Cap.ADJ_FACTOR):
+                # ETF 因子不依赖 TickFlow 能力: 主力来源是天天基金分红送配页,
+                # 只在自定义 provider/TickFlow 作为回退时才会用到 capset。
+                if etf_symbols:
                     try:
                         emit("sync_index", 88, "同步 ETF 除权因子…")
                         from datetime import datetime, timedelta
@@ -632,7 +634,7 @@ def run_now(
                         # 首次无文件时与 ETF 日K 默认一年窗口对齐, 不要只拉 30 天。
                         history_start = adj_end - timedelta(days=365)
                         adj_start = index_sync.etf_adj_factor_window_start(adj_path, history_start)
-                        _, affected_etfs = index_sync.sync_etf_adj_factor(
+                        added_etf_adj, affected_etfs = index_sync.sync_etf_adj_factor(
                             etf_symbols,
                             repo,
                             capset,
@@ -640,7 +642,11 @@ def run_now(
                             end_time=adj_end,
                         )
                         etf_adj_symbols = len(affected_etfs)
-                        emit("sync_index", 88, f"ETF 除权因子完成,{etf_adj_symbols} 只")
+                        emit(
+                            "sync_index",
+                            88,
+                            f"ETF 除权因子完成,{added_etf_adj} 行/{etf_adj_symbols} 只",
+                        )
                     except Exception as e:  # noqa: BLE001
                         logger.warning("ETF adj_factor skipped: %s", e)
                         stage_errors.append(f"ETF adj_factor: {e}")

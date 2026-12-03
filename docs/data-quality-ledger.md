@@ -191,6 +191,40 @@ data/quality/date=YYYY-MM-DD/manifest.json
 - 2 只债券指数回补 2023-01-01 起，+1898 行，12-02 与 11-30、12-01 恢复为 599；`399289.SZ` 12-02 的零成交 bar 已入库。
 - `test_index_daily_zero_volume.py`：5 项通过（个股仍过滤 / 指数保留 / 指数同步传参 / ETF 同步传参 / 新代码触发回补）；`test_data_quality.py` + `test_data_integrity.py` 47 项通过。
 
+## ETF 复权因子（2026-12-03）
+
+ETF 复权因子从“每天 0/20”改为由天天基金分红送配页推导。
+
+问题：TickFlow 免费档 `adj_factor` 无权限，自建扶摇源只覆盖 A 股（`asset_type != "stock"` 直接返回空），ETF 因此长期拿不到因子，分红 / 份额折算后复权价与回测留下跳空，且不报错。
+
+数据来源与口径（`backend/app/services/etf_adj_factor.py`）：
+
+- 页面 `https://fundf10.eastmoney.com/fhsp_{code}.html`，解析两张表：分红送配（除息日 / 每 10 份派现金）、拆分详情（拆分折算日 / 类型 / 比例）。
+- 分红：`ex_factor = 前收 / (前收 - 每份现金)`，前收取本地 ETF 日K上一交易日收盘，事件日取除息日（非交易日顺延）。
+- 拆分 / 折算：`ex_factor = 折算比例`（`1:2` → `2.0`），生效日取折算日的**下一个交易日**（T 登记、T+1 除权）。
+- 早于本地序列起点的事件直接跳过：它只对所有历史价格同比缩放，不影响相对涨跌，也没有前收可算。
+- 结果写入 `adj_factor_etf/all.parquet`（`symbol/trade_date/ex_factor`，与股票因子同结构），merge-upsert。
+
+调用链：
+
+- `index_sync.sync_etf_adj_factor` 先走天天基金源；页面全部抓取失败时才回退旧通道（自定义 provider → TickFlow），新源不需要 `Cap.ADJ_FACTOR`。
+- 盘后管道原先的 `capset.has(Cap.ADJ_FACTOR)` 门槛已去掉，避免免费档直接跳过 ETF 因子。
+- 只有真正新增 / 改值的事件才算“受影响标的”，避免每天触发一次无谓的全量重算。
+
+一次性同步 + 重算脚本 `backend/scripts/sync_etf_adj_factor.py`：
+
+```bash
+.venv/bin/python -m scripts.sync_etf_adj_factor          # 同步因子并用完整本地历史重算 enriched
+.venv/bin/python -m scripts.sync_etf_adj_factor --no-recompute
+```
+
+2026-12-03 实测：
+
+- 20/20 只抓取成功，命中窗口内 12 条事件（9 只 ETF），写入 12 行。
+- 复权跳空消除：`510300.SH` 2026-01-19 原始 `-2.49%` → 复权 `+0.04%`；`512480.SH` 2026-07-03 `-50.70%` → `-1.41%`；`159995.SZ` 2026-07-07 `-50.12%` → `-0.23%`；`510050.SH` 2026-12-02 `-1.89%` → `-0.14%`。
+- 重算后 20 只 ETF 的最新一日复权收盘与原始收盘完全一致（前复权不改变最新价）。
+- 重复执行新增 0 行、受影响 0 只，不再重算。
+
 ## 已知限制
 
 - 当前管道只保留规范化后的 Parquet，没有供应商原始响应；`raw_path` 指向 Parquet 分区，`raw_sha256` 是分区文件哈希，不是原始 HTTP 响应哈希。
@@ -199,3 +233,4 @@ data/quality/date=YYYY-MM-DD/manifest.json
 - 股票日 K 的 3% 阈值是启发式：大幅停牌 / 退市潮可能超过阈值，需结合 `missing_symbols` 人工判断。
 - 重试只覆盖最近 5 天；更早缺口不自动回补，避免盘后管道每天全量拉历史。
 - 管理员“立即重试该日”会从该日起跑完整盘后管道，可能较慢；目前没有单数据集级重试按钮。
+- ETF 因子依赖天天基金页面结构（`<tr>` 表格正则解析），页面改版会解析出 0 条事件并让因子停在旧值，目前只有 WARNING 日志与台账 `etf_daily` 间接暴露，没有独立告警；覆盖范围也仅 `CORE_ETFS` 20 只，其余 1800+ 只 ETF 没有日K，自然也没有因子。
