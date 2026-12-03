@@ -154,7 +154,7 @@ data/quality/date=YYYY-MM-DD/manifest.json
 验证：
 
 - `backend/tests/test_data_quality.py`：10 项通过（partial / ok 阈值 / 失败不覆盖 ok / ok 覆盖 failed / 概览 summary / 重试队列 / skipped 保留 / 公开摘要不泄露标的 / 阶段错误只影响指数）。
-- 相关回归：`test_data_integrity.py`、`test_pipeline_status.py`、`test_pipeline_pull_types.py`、`test_data_clear_generation.py`、`test_data_status_storage.py` 共 60 项通过。
+- 同一测试组合：`test_data_quality.py`、`test_data_integrity.py`、`test_pipeline_status.py`、`test_pipeline_pull_types.py` 共 60 项通过（含质量台账 10 项，其余相关回归 50 项）。
 - 前端 `npm run build` 通过。
 - 容器内 `data_quality.day_public('2026-12-02')` 返回 `overall=partial`，只包含 `index_daily` 缺口 1，不含 `missing_symbols` / `raw_path`。
 - 容器重启后 `/api/data/quality/day/2026-12-02` 路由已注册；未登录返回 401 是全局会话中间件行为，登录用户可访问。
