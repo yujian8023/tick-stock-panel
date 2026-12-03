@@ -78,7 +78,7 @@ export function StockMultiDayIntradayChart({
       autoSyncRef.current = null  // 失败清标记, 允许上限内自动重试
       const msg = e.message || ''
       if (msg.includes('403') || msg.includes('Pro')) {
-        toast('分钟数据由管理员统一维护，当前仅展示已落库部分', 'error')
+        toast('本地与免费数据源均未提供该交易日分钟数据', 'error')
       } else {
         toast(`补齐数据失败: ${msg}`, 'error')
       }
@@ -165,9 +165,9 @@ export function StockMultiDayIntradayChart({
             </>
           ) : (
             <>
-              <span className="text-muted">{isIndex ? '指数暂无分钟数据' : '本地暂无可展示的分钟数据'}</span>
+              <span className="text-muted">{isIndex ? '指数暂无分钟数据' : '该标的暂无分钟数据'}</span>
               {!isIndex && isAdmin !== true && (
-                <span className="text-[11px] text-muted">分钟数据由管理员统一补齐，当前仅展示已落库部分</span>
+                <span className="text-[11px] text-muted">本地与免费数据源均未覆盖该交易日</span>
               )}
               {!isIndex && isAdmin === true && (
                 <button
@@ -200,7 +200,9 @@ export function StockMultiDayIntradayChart({
             <span className="truncate text-muted">当前 {sessions.length} 日，目标 {days} 日 — 补齐失败</span>
           ) : (
             <span className="truncate text-muted">
-              当前 {sessions.length} 个交易日数据{isAdmin === true ? `，目标 ${days} 日` : '（分钟数据由管理员统一补齐）'}
+              当前 {sessions.length} 个交易日数据
+              {history.data?.source === 'free' || history.data?.source === 'mixed' ? '（含免费源兜底）' : ''}
+              {isAdmin === true ? `，目标 ${days} 日` : ''}
             </span>
           )}
           {isAdmin === true && !syncMinute.isPending && (

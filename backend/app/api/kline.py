@@ -722,9 +722,9 @@ def get_minute_batch(request: Request, body: dict):
     repo = request.app.state.repo
     capset = request.app.state.capabilities
 
-    # 权限守卫: 分钟K批量是 Pro+ 能力
-    if not capset.has(Cap.KLINE_MINUTE_BATCH):
-        raise HTTPException(status_code=403, detail="需要 Pro+ 权限 (kline.minute.batch)")
+    # 分钟K批量本是 Pro+ 能力。Free 能力档不再直接 403 —— 走免费源逐只兜底
+    # （自选分时、策略页分时都用这个端点，403 会让整屏分时变空）。
+    free_mode = not capset.has(Cap.KLINE_MINUTE_BATCH)
 
     trade_date = date.fromisoformat(trade_date_str) if trade_date_str else cn_today()
 
@@ -850,6 +850,14 @@ def get_minute_batch(request: Request, body: dict):
     def _pull(asset: str, sym_list: list[str], start: datetime) -> None:
         if not sym_list:
             return
+        if free_mode:
+            # 免费源只读：不落库，避免 5 分钟/复权口径混进 kline_minute。
+            from app.services import minute_free
+            for s in sym_list:
+                df, _gran = minute_free.fetch_minute_free(s, trade_date, asset)
+                if not df.is_empty():
+                    live_map[s] = df
+            return
         raw_basis = minute_adjust.minute_basis_is_raw(repo.store.data_dir)
         df_live = kline_sync.sync_minute_batch(
             sym_list,
@@ -918,6 +926,7 @@ def get_minute_batch(request: Request, body: dict):
             "data": result,
             "full_minute_local": full_minute_healthy,
             "incremental": since_dt is not None,
+            "free_source": free_mode,
         },
         pref_key="minute_batch_compress",
     )
@@ -957,46 +966,72 @@ def get_minute_range(
     end = cn_today()
     start = end - timedelta(days=days * 3 + 20)
     minute = repo.get_minute_range([symbol], start, end, asset_type=asset_type)
-    if minute.is_empty() or "datetime" not in minute.columns:
-        return _gzip_payload(
-            request,
-            {**base_response, "sessions": [], "source": "none"},
-            pref_key="minute_batch_compress",
-        )
 
-    minute = minute.with_columns(
-        pl.col("datetime").dt.date().alias("_trade_date"),
-    )
-    trade_dates = sorted(minute["_trade_date"].unique().to_list())[-days:]
-    previous_closes = _get_previous_closes(repo, symbol, trade_dates, asset_type)
     row_columns = [
         column
         for column in (
             "datetime", "open", "high", "low", "close", "volume", "amount"
         )
-        if column in minute.columns
+        if column in (minute.columns if not minute.is_empty() else [])
     ]
-    sessions = []
-    for trade_date in trade_dates:
-        rows = (
-            minute.filter(pl.col("_trade_date") == trade_date)
-            .sort("datetime")
-            .select(row_columns)
-            .to_dicts()
+    sessions_by_date: dict[str, list[dict]] = {}
+    if not minute.is_empty() and "datetime" in minute.columns:
+        minute = minute.with_columns(
+            pl.col("datetime").dt.date().alias("_trade_date"),
         )
-        if rows:
-            sessions.append({
-                "date": trade_date.isoformat(),
-                "prev_close": previous_closes.get(trade_date),
-                "rows": rows,
-            })
+        for trade_date in sorted(minute["_trade_date"].unique().to_list())[-days:]:
+            rows = (
+                minute.filter(pl.col("_trade_date") == trade_date)
+                .sort("datetime")
+                .select(row_columns)
+                .to_dicts()
+            )
+            if rows:
+                sessions_by_date[trade_date.isoformat()] = rows
 
+    local_dates = set(sessions_by_date)
+
+    # 本地不足 → 免费源补齐缺失日期（只读，不落库）。Free 能力档下本地分钟
+    # 分区通常是空的，没有这一步多日分时永远是空态。
+    free_gran = 0
+    if len(sessions_by_date) < days:
+        from app.services import minute_free
+        free_df, free_gran = minute_free.fetch_minute_free_range(symbol, asset_type, days)
+        if not free_df.is_empty():
+            free_df = free_df.with_columns(pl.col("datetime").dt.date().alias("_d"))
+            for part in free_df.partition_by("_d", maintain_order=True):
+                day_key = str(part["_d"][0])
+                if day_key in sessions_by_date:
+                    continue
+                sessions_by_date[day_key] = (
+                    part.drop("_d").sort("datetime").to_dicts()
+                )
+
+    trade_dates = sorted(sessions_by_date)[-days:]
+    previous_closes = _get_previous_closes(
+        repo, symbol, [date.fromisoformat(d) for d in trade_dates], asset_type,
+    )
+    sessions = [
+        {
+            "date": d,
+            "prev_close": previous_closes.get(date.fromisoformat(d)),
+            "rows": sessions_by_date[d],
+        }
+        for d in trade_dates
+    ]
+
+    has_local = any(d in local_dates for d in trade_dates)
+    has_free = any(d not in local_dates for d in trade_dates)
+    source = "none"
+    if sessions:
+        source = "mixed" if has_local and has_free else ("local" if has_local else "free")
     return _gzip_payload(
         request,
         {
             **base_response,
             "sessions": sessions,
-            "source": "local" if sessions else "none",
+            "source": source,
+            "granularity": free_gran,
         },
         pref_key="minute_batch_compress",
     )
@@ -1052,6 +1087,9 @@ def get_minute(
             symbol, trade_date, asset_type=asset_type, capset=capset,
             raw_basis=raw_basis,
         )
+        if df.is_empty():
+            from app.services import minute_free
+            df, _ = minute_free.fetch_minute_free(symbol, trade_date, asset_type)
         if raw_basis:
             df = minute_adjust.apply_minute_adjustment(df, repo.store.data_dir, asset_type)
         price_limit = _get_price_limit_info(
@@ -1146,12 +1184,23 @@ def get_minute(
         live_df = minute_adjust.apply_minute_adjustment(
             live_df, repo.store.data_dir, asset_type,
         )
+
+    # 付费分钟源不可用 (Free 能力档) 或拉空 → 免费源兜底, 只读不落库。
+    # 没有这一步时用户只能看到"该日暂无分钟数据", 明明公开源有数据。
+    granularity = 1 if not live_df.is_empty() else 0
+    source = "live" if not live_df.is_empty() else "none"
+    if live_df.is_empty():
+        from app.services import minute_free
+        live_df, granularity = minute_free.fetch_minute_free(symbol, trade_date, asset_type)
+        if granularity:
+            source = "free"
     return _gzip_payload(
         request,
         {
             "symbol": symbol, "name": stock_name, "stock_info": stock_info,
             "date": str(trade_date), "rows": live_df.to_dicts(),
-            "source": "live" if not live_df.is_empty() else "none",
+            "source": source,
+            "granularity": granularity,
             "asset_type": asset_type,
             "price_limit": price_limit,
             "prev_close": prev_close,
@@ -1338,7 +1387,16 @@ async def sync_minute_single(request: Request, body: dict):
         raise HTTPException(status_code=400, detail="指数分钟K不支持落库同步 (指数分钟数据走 /api/index/minute 实时读取)")
 
     if not _minute_allowed(capset):
-        raise HTTPException(status_code=403, detail="需要 Pro+ 权限")
+        # Free 能力档没有分钟落库权限：不报 403，改用免费源只读取一次并返回。
+        # 前端「获取分钟K」按钮因此对所有用户都可用（只是不落库）。
+        from app.services import minute_free
+        free_df, gran = minute_free.fetch_minute_free(symbol, cn_today(), repo.resolve_asset_type(symbol))
+        return {
+            "status": "ok", "symbol": symbol, "rows": free_df.height,
+            "persisted": False,
+            "source": minute_free.SOURCE_NAME if gran else "none",
+            "granularity": gran,
+        }
 
     days = requested_days if requested_days is not None else get_minute_sync_days()
     loop = asyncio.get_event_loop()

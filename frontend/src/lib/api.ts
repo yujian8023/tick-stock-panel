@@ -3422,7 +3422,9 @@ export const api = {
       stock_info?: { name?: string; total_shares?: number; float_shares?: number }
       date: string | null
       rows: MinuteKlineRow[]
-      source?: 'local' | 'live' | 'none'
+      source?: 'local' | 'live' | 'free' | 'none'
+      /** 免费兜底源的实际分辨率（1 / 5 分钟），0 表示没用到免费源 */
+      granularity?: number
       asset_type?: 'stock' | 'etf' | 'index'
       price_limit?: PriceLimitInfo | null
       prev_close?: number | null
@@ -3436,7 +3438,8 @@ export const api = {
       asset_type: 'stock' | 'etf' | 'index'
       requested_days: number
       sessions: MinuteKlineSession[]
-      source: 'local' | 'none'
+      source: 'local' | 'free' | 'mixed' | 'none'
+      granularity?: number
     }>(
       `/api/kline/minute-range?symbol=${encodeURIComponent(symbol)}&days=${days}`,
     ),
@@ -3516,7 +3519,13 @@ export const api = {
       body: JSON.stringify({ ...(days ? { days } : {}), ...(extend ? { extend: true } : {}) }),
     }),
   syncMinuteSingle: (symbol: string, days?: number) =>
-    request<{ status: string; symbol: string; rows: number }>('/api/kline/sync_minute_single', {
+    request<{
+      status: string; symbol: string; rows: number
+      /** false = 无落库权限，仅免费源只读返回 */
+      persisted?: boolean
+      source?: string
+      granularity?: number
+    }>('/api/kline/sync_minute_single', {
       method: 'POST',
       body: JSON.stringify({ symbol, ...(days != null ? { days } : {}) }),
     }),

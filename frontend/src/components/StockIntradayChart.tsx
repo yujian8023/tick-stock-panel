@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Loader2, WifiOff } from 'lucide-react'
 import { api, type MinuteKlineRow } from '@/lib/api'
-import { QK } from '@/lib/queryKeys'
 import { klineMinuteQueryOptions, minuteRefetchInterval } from '@/lib/kline'
-import { useIsAdmin } from '@/lib/useSharedQueries'
 import { EChartsIntraday } from '@/components/EChartsIntraday'
 import { TFitBadge, tFitPollMs } from '@/components/TFitBadge'
 import { TStrategyLabRow } from '@/components/TStrategyLabRow'
@@ -40,8 +38,7 @@ export function StockIntradayChart({
   refetchIntervalMs,
 }: Props) {
   const qc = useQueryClient()
-  const isAdmin = useIsAdmin()
-  const [minuteDismissed, setMinuteDismissed] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
 
   const minute = useQuery({
     // 轮询上下文 (个股详情) 传 live: 当日盘中后端直接实时拉取最新K,
@@ -51,19 +48,20 @@ export function StockIntradayChart({
     refetchInterval: minuteRefetchInterval(refetchIntervalMs),
   })
 
-  const fetchMinute = useMutation({
-    mutationFn: () => api.syncMinuteSingle(symbol),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['kline-minute', symbol] })
-      qc.invalidateQueries({ queryKey: QK.klineMinute(symbol, date ?? '') })
-      setMinuteDismissed(false)
-    },
-  })
+  // 「重新获取」= 重跑同一读取：后端会在本地缺失时依次回退付费源与免费源，
+  // 不需要前端再触发落库写入（免费档也没有写权限）。
+  const refreshMinute = async () => {
+    setRefreshing(true)
+    try {
+      await qc.invalidateQueries({ queryKey: ['kline-minute', symbol] })
+      await minute.refetch()
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   const minuteRows: MinuteKlineRow[] = useMemo(() => minute.data?.rows ?? [], [minute.data?.rows])
-  // source=none 表示本地无数据且 TickFlow 也拉不到 (停牌/复牌延迟/非交易日)
-  // 此时不弹"是否获取"询问窗, 只做静态提示, 避免误导用户去拉明知拉不到的数据
-  const sourceIsNone = minute.data?.source === 'none'
+  const isFreeSource = minute.data?.source === 'free'
   // 指数分钟K无本地存储且不支持落库获取 (后端 sync_minute_single 显式拒绝), 不显示获取按钮
   const isIndex = minute.data?.asset_type === 'index'
 
@@ -103,7 +101,6 @@ export function StockIntradayChart({
   }, [tFit.data, qc, symbol])
 
   useEffect(() => {
-    setMinuteDismissed(false)
     onPriceHover?.(null)
   }, [date, onPriceHover])
 
@@ -148,7 +145,7 @@ export function StockIntradayChart({
       {minute.isLoading && <div className="text-xs text-muted py-2">分时加载中…</div>}
       {!minute.isLoading && minuteRows.length === 0 && (
         <>
-          {fetchMinute.isPending ? (
+          {refreshing ? (
             <div className="flex items-center justify-center h-full gap-2 text-xs text-accent">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               <span>正在获取分钟K数据…</span>
@@ -156,56 +153,32 @@ export function StockIntradayChart({
           ) : isIndex ? (
             // 指数: 分钟K仅支持实时读取, 无落库获取入口
             <div className="flex items-center justify-center h-full text-xs text-muted">指数暂无分钟数据</div>
-          ) : isAdmin !== true ? (
-            // 分钟数据写入仅管理员：普通用户只读，避免点出 403 管理员提示
-            <div className="flex flex-col items-center justify-center h-full gap-1">
+          ) : (
+            // 后端已用本地 → 付费源 → 免费源(新浪) 三级兜底, 走到这里说明这一天
+            // 本地和免费源都没有 (停牌/复牌延迟/更早日期的 5 分钟窗口之外)。
+            <div className="flex flex-col items-center justify-center h-full gap-2">
               <div className="text-xs text-muted">该日暂无分钟数据</div>
-              <div className="text-[11px] text-muted">分钟数据由管理员统一维护，当前仅展示已落库部分</div>
-            </div>
-          ) : sourceIsNone ? (
-            // 数据源确认无此日分钟数据 (停牌/复牌延迟等): 静态提示 + 保留重试
-            <div className="flex flex-col items-center justify-center h-full gap-3">
-              <div className="text-xs text-muted">该日暂无分钟数据（数据源未提供）</div>
+              <div className="text-[11px] text-muted">本地与免费数据源均未提供该交易日</div>
               <button
-                onClick={() => fetchMinute.mutate()}
-                className="px-4 py-1.5 rounded-btn bg-elevated text-secondary text-xs font-medium hover:bg-elevated/80 transition-colors duration-150"
+                onClick={() => refreshMinute()}
+                className="mt-1 px-4 py-1.5 rounded-btn bg-elevated text-secondary text-xs font-medium hover:bg-elevated/80 transition-colors duration-150"
               >
                 重新获取
               </button>
-            </div>
-          ) : minuteDismissed ? (
-            <div className="flex flex-col items-center justify-center h-full gap-3">
-              <div className="text-xs text-muted">暂无分钟数据</div>
-              <button
-                onClick={() => setMinuteDismissed(false)}
-                className="px-4 py-1.5 rounded-btn bg-accent/90 text-white text-xs font-medium hover:bg-accent transition-colors duration-150"
-              >
-                获取分钟K
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center h-full gap-4">
-              <div className="text-sm text-foreground">是否立即获取最近5日分钟K？</div>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => fetchMinute.mutate()}
-                  className="px-4 py-1.5 rounded-btn bg-accent/90 text-white text-xs font-medium hover:bg-accent transition-colors duration-150"
-                >
-                  确定
-                </button>
-                <button
-                  onClick={() => setMinuteDismissed(true)}
-                  className="px-4 py-1.5 rounded-btn bg-elevated text-secondary text-xs hover:bg-elevated/80 transition-colors duration-150"
-                >
-                  取消
-                </button>
-              </div>
             </div>
           )}
         </>
       )}
       {minuteRows.length > 0 && (
         <>
+          {isFreeSource && (
+            <div
+              className="mb-1 inline-flex items-center rounded border border-border/70 px-1.5 py-px text-[10px] text-muted"
+              title="本地暂无该交易日分钟数据，已用新浪免费源只读兜底；免费源不落库，不参与做T信号"
+            >
+              免费源 · 新浪{minute.data?.granularity === 5 ? '5' : '1'}分钟K
+            </div>
+          )}
           {dataHint && (
             <div
               role="status"
