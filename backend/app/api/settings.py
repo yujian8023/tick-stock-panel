@@ -1708,17 +1708,56 @@ def list_endpoints() -> dict:
     return data
 
 
+def _resolve_endpoint_ips(host: str, port: int) -> list[str]:
+    """解析主机名到 IP 列表 (测速端点校验用, 可被测试替换)。"""
+    import socket
+
+    infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    return [info[4][0] for info in infos]
+
+
+def assert_safe_endpoint_url(url: str, resolver=_resolve_endpoint_ips) -> str:
+    """校验测速地址, 拒绝内网/保留地址与非常规 scheme (SSRF 防护)。
+
+    只允许 http/https 公网地址; 解析出的任一 IP 非 global (回环/私网/链路本地/
+    云元数据 169.254.169.254/运营商级 NAT 100.64/10 等) 即拒绝。
+    """
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    raw = (url or "").strip()
+    parts = urlsplit(raw)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise HTTPException(400, "仅支持 http/https 端点地址")
+    if parts.username or parts.password:
+        raise HTTPException(400, "端点地址不支持内嵌账号密码")
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        ips = resolver(parts.hostname, port)
+    except OSError as e:
+        raise HTTPException(400, "端点域名无法解析") from e
+    for ip in ips:
+        try:
+            addr = ipaddress.ip_address(ip.split("%")[0])
+        except ValueError as e:
+            raise HTTPException(400, "端点地址解析结果非法") from e
+        if not addr.is_global:
+            raise HTTPException(400, "端点地址指向内网/保留地址, 已拒绝")
+    return raw
+
+
 async def _http_ping(url: str, timeout: float = 10.0) -> float | None:
     """单次异步 GET 请求并返回延迟(ms),失败返回 None。
 
     对齐官方 latency_test.py:用 /health 轻量端点测真实网络延迟,
     不携带 API Key(/health 公开)。异步实现,保证多端点并行测速不阻塞。
+    不跟随重定向: 否则公网地址可 302 到内网绕过 target 校验。
     """
     import httpx
 
     t0 = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             resp = await client.get(url)
             dt = (time.perf_counter() - t0) * 1000
             # 只把 <400 视为成功;4xx/5xx 也算"不可达"
@@ -1742,7 +1781,7 @@ async def test_endpoint(req: TestEndpointIn) -> dict:
     import asyncio
     import statistics
 
-    base = req.url.rstrip("/")
+    base = assert_safe_endpoint_url(req.url).rstrip("/")
     # 缓存初值的 "data" 是 None(键存在, get 的默认值不生效), 端点清单未预热时要兜底
     manifest = _endpoints_cache.get("data") or {}
     rounds = max(1, min(10, req.rounds or manifest.get("testRounds", 5)))

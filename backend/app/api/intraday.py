@@ -22,6 +22,9 @@ from app.api.admin_users import require_admin
 router = APIRouter(prefix="/api/intraday", tags=["quotes"])
 
 _REPLAY_CACHE: dict[tuple, tuple[float, dict]] = {}
+# 手动刷新全市场行情的全局最小间隔(秒) — 任何人可调该接口, 需防轮询把上游配额打光
+_REFRESH_MIN_INTERVAL = 10.0
+_LAST_REFRESH_TS = 0.0
 _LAB_UNIVERSE = [
     "000798.SZ", "000858.SZ", "002121.SZ", "002594.SZ", "300750.SZ",
     "301141.SZ", "510310.SH", "600737.SH", "600745.SH", "601318.SH", "688400.SH",
@@ -224,7 +227,17 @@ async def quote_stream(request: Request):
 
 @router.post("/refresh")
 def refresh_quotes(request: Request):
-    """手动刷新一次行情数据。"""
+    """手动刷新一次行情数据 (全市场拉取, 全局限流 10s/次, 防止配额滥用)。"""
+    global _LAST_REFRESH_TS
+    now = time.time()
+    if now - _LAST_REFRESH_TS < _REFRESH_MIN_INTERVAL:
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            429,
+            f"刷新过于频繁, 请 {int(_REFRESH_MIN_INTERVAL - (now - _LAST_REFRESH_TS)) + 1}s 后重试",
+        )
+    _LAST_REFRESH_TS = now
     qs = _get_quote_service(request)
     if qs:
         return qs.refresh()

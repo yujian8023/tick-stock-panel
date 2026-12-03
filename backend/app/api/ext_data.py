@@ -141,6 +141,59 @@ def _data_dir(request: Request) -> Path:
     return request.app.state.repo.store.data_dir
 
 
+_MASK = "***"
+
+
+def _viewer_is_admin(request: Request) -> bool:
+    """当前请求是否为管理员视角。
+
+    - Bearer(API Token) 一律按非管理员处理 (Token 无会话用户, 不能凭此读管理面)
+    - 无 request.state.user 但已通过密码会话 = 单用户模式的面板主人
+    - 多用户会话按 effective_role 判定
+    """
+    if request.headers.get("authorization", "").startswith("Bearer "):
+        return False
+    user = getattr(request.state, "user", None)
+    if user is None:
+        return True
+    from app.services import user_store
+
+    return user_store.effective_role(user) == user_store.ROLE_ADMIN
+
+
+def _mask_pull_config(pull: dict) -> dict:
+    """脱敏拉取配置中的凭据类字段, 避免非管理员/Token 读到明文。
+
+    保留字段结构 (前端仍可判断是否已配置、展示来源域名), 但抹掉值:
+    headers 值、body、auth, 以及 URL 的 query string (可能携带 token)。
+    """
+    from urllib.parse import urlsplit, urlunsplit
+
+    masked = dict(pull)
+    headers = masked.get("headers")
+    if isinstance(headers, dict) and headers:
+        masked["headers"] = {k: _MASK for k in headers}
+    if masked.get("body"):
+        masked["body"] = _MASK
+    if masked.get("auth"):
+        masked["auth"] = _MASK
+    url = masked.get("url")
+    if isinstance(url, str) and url:
+        parts = urlsplit(url)
+        if parts.query:
+            masked["url"] = urlunsplit(
+                (parts.scheme, parts.netloc, parts.path, _MASK, "")
+            )
+    return masked
+
+
+def _config_payload(config: ExtConfig, is_admin: bool) -> dict:
+    d = config.to_dict()
+    if not is_admin and isinstance(d.get("pull"), dict):
+        d["pull"] = _mask_pull_config(d["pull"])
+    return d
+
+
 # ---------------------------------------------------------------------------
 # CRUD
 # ---------------------------------------------------------------------------
@@ -396,12 +449,16 @@ def _date_range(config: ExtConfig, data_dir: Path) -> list[str] | None:
 
 @router.get("")
 def list_configs(request: Request):
-    """列出所有扩展数据配置。"""
+    """列出所有扩展数据配置。
+
+    非管理员 (含 API Token) 只拿到脱敏后的拉取配置: 凭据值/请求体/URL query 均被遮盖。
+    """
     configs = _store(request).load_all()
     data_dir = _data_dir(request)
+    is_admin = _viewer_is_admin(request)
     items = []
     for c in configs:
-        d = c.to_dict()
+        d = _config_payload(c, is_admin)
         d["latest_sync_date"] = _latest_sync_date(c, data_dir)
         d["date_range"] = _date_range(c, data_dir)
         items.append(d)
