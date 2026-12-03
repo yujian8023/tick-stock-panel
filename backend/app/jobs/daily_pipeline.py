@@ -1726,9 +1726,10 @@ def start_scheduler(repo: KlineRepository, capset: CapabilitySet) -> AsyncIOSche
 
     scheduler.start()
     logger.info("scheduler started; instruments@%02d:%02d, pipeline@%02d:%02d, depth@%02d:%02d, "
-                "etf_net_sub@23:10 mon-fri",
+                "retry@%02d:%02d, etf_net_sub@23:10 mon-fri",
                 inst_sched["hour"], inst_sched["minute"], sched["hour"], sched["minute"],
-                depth_sched["hour"], depth_sched["minute"])
+                depth_sched["hour"], depth_sched["minute"],
+                (retry_total // 60) % 24, retry_total % 60)
     return scheduler
 
 
