@@ -33,7 +33,7 @@
 - **我们的现状**：`backend/app/api/auth.py:147-160`，`setup_password` 只要求 `is_local_network`，10/172.16-31/192.168 网段都能设密码。
 - **风险**：同一局域网（咖啡厅、公司、共享宽带）里任何人都能抢先设密码，把部署者锁在外面。
 - **上游做法**（`93107a20`）：首次设密只允许本机回环；远程初始化改用环境变量预置密码（`AUTH_PASSWORD`）或 SSH 隧道。
-- **落地**：`setup` 改 `is_loopback`；保留 `auth_password` 环境变量做首次初始化，文档补一句“远程部署先配环境变量”。
+- **落地**：`setup` 门禁收紧为 `is_owner_client`（回环 + 容器宿主机网关，理由见 1.5）；保留 `auth_password` 环境变量做首次初始化，文档补一句“远程部署先配环境变量”。
 - **验收**：局域网 IP 调 `setup` 403；`127.0.0.1` 正常；预置密码启动后直接可登录。
 
 ### 1.4 高危管理接口统一门禁（待自查，不要先改）
@@ -42,9 +42,46 @@
 
 我们已有 `require_admin` 与全局写操作闸，但“API Token 能否调高危写接口”这一点**本轮未逐条核实**。建议单独做一次权限矩阵自查（接口 × 角色 × Token 通道），确认后再决定是否引入统一装饰器，避免与现有 RBAC 语义打架。
 
+### 1.5 落地记录（2026-12-04）
+
+1.1 / 1.2 / 1.3 已全部落地，1.4 仍待自查。
+
+**改动**
+
+- `backend/app/api/auth.py`：新增 `_parse_ip` / `is_loopback` / `is_owner_client` / `is_cross_origin_request`；`_is_local_network` 改用 `ipaddress` 精确判定（`172.16/12`，不再匹配 `172.*`；支持 IPv6 ULA）；`_client_ip` 只在直连 peer 是内网/回环时采信 XFF，并从右向左取首个非内网 IP，全内网时取首个非回环 IP，兜底取最右 hop；`setup_password` 门禁由「内网」收紧为「服务器主人」。
+- `backend/app/config.py`：新增 `cors_allow_origins: str = ""`（逗号分隔，默认空 = 仅同源）。
+- `backend/app/main.py`：CORS 白名单化且为空时不注册中间件；鉴权中间件在 OPTIONS 之后、白名单之前插入跨站写拦截（非 Bearer 的 POST/PUT/PATCH/DELETE）。
+- `backend/tests/test_security_hardening.py`：23 例，覆盖 XFF 右向左、全内网/全回环兜底、公网直连忽略 XFF、带端口与 IPv4-mapped 解析、RFC1918 边界（172.31 真 / 172.32 假）、ULA、设密拒绝局域网与伪造 XFF、回环与容器网关放行、跨站判定、CORS 默认值。
+
+**与上游的一处偏差：容器下的「本机」**
+
+严格「仅回环」在容器部署下不可用：端口发布在 `127.0.0.1:3018`，宿主机浏览器经 docker-proxy 进来，容器内看到的 peer 是网桥网关 `172.17.0.1` 而非 `127.0.0.1`，实测本机设密返回 403。因此新增 `is_owner_client()`：回环放行，非容器返回 None，容器内从 `/proc/net/route` 读默认网关并精确匹配。公网请求经 cloudflared 携带 XFF，右向左解析后是真实公网 IP，不会命中网关分支；端口又只绑 `127.0.0.1`，局域网无法直连。安全边界与上游一致，只是把「宿主机」也算作主人。
+
+**验证（容器 `tsp` + 公网域名）**
+
+| 场景 | 结果 |
+| --- | --- |
+| `pytest tests/test_security_hardening.py` | 23 passed |
+| 本机 `GET /` | 200 |
+| `Origin: https://evil.example` 读接口 | 响应无 `access-control-allow-origin` |
+| 跨站 `POST /api/auth/login` | 403「拒绝跨站写请求」 |
+| 同源 `POST /api/auth/login` | 401「密码错误」（进入业务逻辑，未被误拦） |
+| 本机 `POST /api/auth/setup` | 409「密码已设置」（门禁放行） |
+| `X-Forwarded-For: 127.0.0.1, 203.0.113.9` 设密 | 403 |
+| 公网 `POST /api/auth/setup` | 403（解析为真实公网 IP，非主人） |
+| 公网 `GET /`、`/api/auth/status` | 200 |
+
+回归：`test_auth_env_bootstrap`、`test_accounts`、`test_tenant`、`test_tenant2`、`test_api_gateway`、`test_openapi_contract` 共 32 例，24 通过、8 失败。失败项均与本轮改动无关：`test_accounts` / `test_tenant2` 自建 FastAPI、不加载 `app.main`（失败为邮箱 dev_code、临时目录形态等既有问题），`test_openapi_contract` 为既有契约快照漂移（本轮未新增/删除路由）。
+
+**残余风险**
+
+- 只带单个伪造 hop 且无反代追加真实 IP 时（`X-Forwarded-For: 127.0.0.1`），右向左解析仍得回环。当前唯一入口是 Cloudflare 隧道，边缘必追加真实 IP，形成 `127.0.0.1, <真实IP>`，可挡住；上游同样接受该边界。
+- 跨站写拦截基于 `Origin`/`Sec-Fetch-Site`，非浏览器客户端（无这两个头）不受影响——这是有意的，避免误伤脚本与 API Token 调用方。
+
 ---
 
 ## 二、P1：数据正确性（建议紧随其后，约 1.5 ~ 2 人日）
+
 
 ### 2.1 创业板 2020-08-24 前的涨跌停口径是错的
 

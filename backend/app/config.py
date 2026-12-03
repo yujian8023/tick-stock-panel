@@ -142,6 +142,10 @@ class Settings(BaseSettings):
     # 公网服务器部署时免去 SSH 端口转发设密码的麻烦。写入 auth.json(哈希)后即不再读取。
     auth_password: str = ""
 
+    # CORS 允许来源白名单 (逗号分隔, 如 "http://localhost:5173")。
+    # 默认空 = 仅同源访问, 不返回通配 Access-Control-Allow-Origin: *。
+    cors_allow_origins: str = ""
+
     # 多用户账号体系 — 首次启动时用环境变量创建管理员账号 (仅当用户表为空时生效)。
     # ADMIN_EMAIL + ADMIN_PASSWORD 同时配置才创建; 之后在后台/管理员 API 管理。
     admin_email: str = ""

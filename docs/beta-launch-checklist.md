@@ -53,6 +53,9 @@ printf 'LZZ-BETA-新码\n' > tsp-data/register_invite_code.txt
 - 会话 Cookie：`HttpOnly + SameSite=Lax + Path=/`；`Secure` 按 `X-Forwarded-Proto` 自动判定——经 Cloudflare 走 HTTPS 时自动加 Secure（`backend/app/api/accounts.py::_is_https`、`backend/app/api/auth.py::login`），本地 `http://localhost` 直连仍可用。
 - 登录限流：同 IP 连续失败 5 次锁 5 分钟。
 - 注册必须完成邮箱验证才发放会话；SMTP 已在管理后台配置（QQ 邮箱 465/SSL）。
+- **反代 IP 解析（2026-12-04）**：`auth._client_ip` 只在内网/回环直连时才采信 `X-Forwarded-For`，且从右向左取首个非内网 IP；最左端的伪造值不再生效。副作用：登录限流按真实客户端 IP 计数。
+- **CORS（2026-12-04）**：默认不再 `allow_origins=["*"]`，仅同源；需独立外部前端时设 `CORS_ALLOW_ORIGINS`（逗号分隔，`*` 会被忽略）。同时鉴权中间件对非 Bearer 的 POST/PUT/PATCH/DELETE 做跨站拒绝（`Origin` 与 Host 不同源，或 `Sec-Fetch-Site: cross-site`）→ 403「拒绝跨站写请求」。
+- **首次设密（2026-12-04）**：`/api/auth/setup` 仅接受服务器主人来源——本机回环，或容器部署时宿主机经 docker 网桥访问的网关 IP（`auth.is_owner_client`）。内网其他机器与公网一律 403。远程初始化请用 `AUTH_PASSWORD` 预置。
 
 ## 4. 备份
 

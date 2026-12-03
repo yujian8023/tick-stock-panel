@@ -2,23 +2,27 @@
 
 端点:
   GET  /api/auth/status        — 是否已设密码、当前会话是否有效
-  POST /api/auth/setup         — 首次设置密码(仅限本机/内网, 防公网抢占)
+  POST /api/auth/setup         — 首次设置密码(仅限服务器主人: 本机回环/容器宿主机)
   POST /api/auth/login         — 登录(密码 → 会话 token, 含限流)
   POST /api/auth/logout        — 注销当前会话
   POST /api/auth/change-password — 改密码(需已登录)
 
 安全:
-  - setup 端点只接受本机/内网请求(request.client.host), 公网请求 403。
+  - setup 端点只接受服务器主人请求(回环/容器宿主机网关), 公网与内网其他机器 403。
     否则黑客可比用户更早扫到域名, 抢先设密码, 反客为主。
   - login 限流: 同一来源 IP 连续失败 5 次, 锁 5 分钟(内存计数)。
   - 会话 token 通过 HttpOnly cookie 下发, 前端无需手动管理。
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
+import os
 import time
 from collections import defaultdict
+from functools import lru_cache
 from threading import Lock
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -39,28 +43,100 @@ _MAX_FAILS = 5
 _LOCK_SECONDS = 300
 
 
-def _is_local_network(host: str | None) -> bool:
-    """是否本机或内网请求。
+_RFC1918_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+)
+_IPV6_ULA_NET = ipaddress.ip_network("fc00::/7")
 
-    反向代理(Nginx)场景下 request.client.host 是代理本身(127.0.0.1),
-    需信任 X-Forwarded-For 的最左(原始客户端)。本项目部署若经反代,
-    请在反代配置正确的 X-Forwarded-For(标准做法)。
+
+def _parse_ip(host: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """字符串 → IP 对象；支持 IPv4-mapped IPv6（::ffff:127.0.0.1 归一为 IPv4）。"""
+    if not host:
+        return None
+    raw = host.strip()
+    # X-Forwarded-For 可能带端口（1.2.3.4:5678）或方括号（[::1]:5678）
+    if raw.startswith("["):
+        raw = raw[1:].split("]", 1)[0]
+    elif raw.count(":") == 1 and "." in raw:
+        raw = raw.split(":", 1)[0]
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        return None
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+    return addr
+
+
+def is_loopback(host: str | None) -> bool:
+    """是否本机回环：localhost / 127.0.0.0/8 / ::1（含 IPv4-mapped IPv6）。"""
+    if not host:
+        return False
+    if host.strip().lower() == "localhost":
+        return True
+    addr = _parse_ip(host)
+    return addr is not None and addr.is_loopback
+
+
+def _is_local_network(host: str | None) -> bool:
+    """是否本机或内网请求：回环 / RFC1918 / IPv6 ULA。
+
+    反向代理(Nginx/cloudflared)场景下 request.client.host 是代理本身(127.0.0.1)，
+    真实客户端由 _client_ip 从 X-Forwarded-For 右侧还原（仅当直连 peer 可信时采信）。
     """
     if not host:
         return False
-    if host in ("127.0.0.1", "::1", "localhost"):
+    if host.strip().lower() == "localhost":
         return True
-    # 内网网段: 10.x / 172.16-31.x / 192.168.x
-    if host.startswith("10.") or host.startswith("192.168."):
+    addr = _parse_ip(host)
+    if addr is None:
+        return False
+    if addr.is_loopback:
         return True
-    if host.startswith("172."):
-        try:
-            second = int(host.split(".")[1])
-            if 16 <= second <= 31:
-                return True
-        except (IndexError, ValueError):
-            pass
-    return False
+    if isinstance(addr, ipaddress.IPv4Address):
+        return any(addr in net for net in _RFC1918_NETS)
+    return addr in _IPV6_ULA_NET
+
+
+@lru_cache(maxsize=1)
+def _container_gateway() -> str | None:
+    """容器内默认网关 IP(宿主机在容器网络里的地址); 非容器返回 None。
+
+    docker 端口只发布在 127.0.0.1 时, 宿主机浏览器/cloudflared 访问容器,
+    peer 会显示为网桥网关(如 172.17.0.1)而非 127.0.0.1。宿主机因此在
+    “本机”语义内, 需要单列, 否则容器部署下首次设密永远 403。
+    公网请求经 cloudflared 会带 X-Forwarded-For, _client_ip 解析出真实公网
+    IP, 不会落到网关分支。
+    """
+    if not os.path.exists("/.dockerenv"):
+        return None
+    try:
+        with open("/proc/net/route", encoding="ascii") as fh:
+            next(fh)  # 表头
+            for line in fh:
+                parts = line.split()
+                if len(parts) < 3 or parts[1] != "00000000":
+                    continue
+                hex_gw = parts[2]
+                if hex_gw == "00000000":
+                    continue
+                # /proc/net/route 用小端十六进制
+                octets = [int(hex_gw[i : i + 2], 16) for i in (6, 4, 2, 0)]
+                return ".".join(str(o) for o in octets)
+    except OSError:
+        return None
+    return None
+
+
+def is_owner_client(host: str | None) -> bool:
+    """是否“服务器主人”来源: 回环, 或容器内看到的宿主机网关。"""
+    if is_loopback(host):
+        return True
+    addr = _parse_ip(host)
+    gw = _container_gateway()
+    return addr is not None and gw is not None and str(addr) == gw
 
 
 def _client_ip(request: Request) -> str:
@@ -70,12 +146,40 @@ def _client_ip(request: Request) -> str:
     (即请求确实经过同机/内网的可信反代)时, 才采信 X-Forwarded-For。
     否则公网请求可伪造 `X-Forwarded-For: 127.0.0.1` 冒充内网, 绕过
     「未设密码仅本机可访问」闸门、抢占 setup 端点、并绕过登录限流。
+
+    反代会把真实对端 IP 追加在 X-Forwarded-For 最右侧, 必须从右向左解析:
+    先取首个非内网 IP(防攻击者在最左端伪造 127.0.0.1 绕过门禁或轮换 IP
+    绕过登录限流); 若全为内网 IP, 取首个非回环内网 IP(防局域网客户端冒充本机回环)。
     """
     direct = request.client.host if request.client else ""
     xff = request.headers.get("x-forwarded-for")
     if xff and direct and _is_local_network(direct):
-        return xff.split(",")[0].strip()
+        hops = [h.strip() for h in xff.split(",") if h.strip()]
+        if hops:
+            for hop in reversed(hops):
+                if not _is_local_network(hop):
+                    return hop
+            for hop in reversed(hops):
+                if not is_loopback(hop):
+                    return hop
+            return hops[-1]
     return direct or "unknown"
+
+
+def is_cross_origin_request(
+    request: Request,
+    allowed_origins: tuple[str, ...] | list[str] = (),
+) -> bool:
+    """判断浏览器请求是否来自非同源/跨站上下文。"""
+    origin = (request.headers.get("origin") or "").strip()
+    if origin:
+        if origin.rstrip("/") in allowed_origins:
+            return False
+        if urlsplit(origin).netloc != (request.headers.get("host") or ""):
+            return True
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        return not (origin and origin.rstrip("/") in allowed_origins)
+    return False
 
 
 def _check_login_rate_limit(ip: str) -> None:
@@ -145,17 +249,18 @@ def auth_status(request: Request) -> dict:
 
 @router.post("/setup")
 def setup_password(req: PasswordIn, request: Request) -> dict:
-    """首次设置访问密码。仅限本机/内网请求(防公网抢占)。
+    """首次设置访问密码。仅限服务器主人(本机回环/容器宿主机)请求。
 
-    若已设置过密码, 返回 409(改密码走 /change-password)。
+    远程部署请用 AUTH_PASSWORD 环境变量预置密码；若已设置过密码, 返回 409
+    (改密码走 /change-password)。
     """
-    # 关键: 限制只有服务器主人(本机/内网)能设密码
+    # 关键: 只有服务器主人能设密码; 经反代进来的公网请求解析后必为外部 IP, 一律拒绝
     client_ip = _client_ip(request)
-    if not _is_local_network(client_ip):
-        logger.warning("setup rejected from non-local ip: %s", client_ip)
+    if not is_owner_client(client_ip):
+        logger.warning("setup rejected from non-owner ip: %s", client_ip)
         raise HTTPException(
             status_code=403,
-            detail="首次设置密码仅允许本机或内网访问,请通过 SSH/本地浏览器操作",
+            detail="首次设置密码仅允许本机访问,请通过 SSH 端口转发或本机浏览器操作",
         )
 
     if auth.is_configured():
