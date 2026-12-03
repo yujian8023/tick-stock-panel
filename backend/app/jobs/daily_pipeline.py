@@ -1217,6 +1217,56 @@ def _scheduled_pipeline_task(pipeline_fn) -> None:
 
 
 # ================================================================
+# 盘后自动补抓（管道失败/缺口 的一次性自动重试）
+# ================================================================
+
+AUTO_RETRY_JOB_ID = "auto_retry_after_pipeline"
+
+
+def _auto_retry_after_pipeline(repo: KlineRepository, capset: CapabilitySet) -> None:
+    """盘后管道跑完 90 分钟后检查当日台账，不完整就自动补抓一次。
+
+    以前 15:35 失败后只写台账，要等到次日 15:35 才重跑，盘后数据整天不可用。
+    这里只对当天重跑一次完整管道；已有活跃任务（管道还没跑完 / 手动补抓中）时
+    由 `_run_tracked` 直接跳过，不会并发写 parquet。
+    """
+    from app.market_time import cn_today
+    from app.services import data_quality
+
+    if not capset.has(Cap.KLINE_DAILY_BATCH):
+        logger.info("auto retry skipped: 当前档位无日K批量权限")
+        return
+
+    today = cn_today()
+    day = data_quality.day_public(repo.store.data_dir, today)
+    overall = str(day.get("overall") or "unknown")
+    if not day.get("exists") or overall not in ("failed", "partial"):
+        logger.info("auto retry: %s overall=%s, 无需重试", today, overall)
+        return
+
+    bad = ",".join(str(d.get("key")) for d in (day.get("datasets") or []))
+    logger.warning("auto retry: %s 覆盖不完整(%s), 自动补抓一次", today, bad or "-")
+
+    from app.services.repair_daily import run_repair_daily
+
+    def _task(on_progress=None) -> dict:
+        qs = getattr(_get_app_state(), "quote_service", None)
+        if qs:
+            with qs.paused():
+                return run_repair_daily(repo, capset, today, on_progress=on_progress)
+        return run_repair_daily(repo, capset, today, on_progress=on_progress)
+
+    if not _run_tracked(_task, AUTO_RETRY_JOB_ID):
+        return
+    try:
+        from app.api.data import invalidate_storage_cache
+
+        invalidate_storage_cache()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("auto retry 后清理存储缓存失败: %s", e)
+
+
+# ================================================================
 # 定时复盘 (AI 大盘复盘报告)
 # ================================================================
 
@@ -1567,6 +1617,21 @@ def start_scheduler(repo: KlineRepository, capset: CapabilitySet) -> AsyncIOSche
                             timezone="Asia/Shanghai"),
         id="daily_pipeline",
         misfire_grace_time=3600,
+        replace_existing=True,
+    )
+
+    # 盘后兜底: 管道开始 90 分钟后检查当日台账, failed/partial 自动补抓一次。
+    # 管道正常 <60 分钟跑完; 若还在跑(活跃任务), _run_tracked 会跳过, 不会并发。
+    retry_total = sched["hour"] * 60 + sched["minute"] + 90
+    scheduler.add_job(
+        lambda: _auto_retry_after_pipeline(
+            repo, getattr(_get_app_state(), "capabilities", None) or capset
+        ),
+        trigger=CronTrigger(day_of_week="mon-fri",
+                            hour=(retry_total // 60) % 24, minute=retry_total % 60,
+                            timezone="Asia/Shanghai"),
+        id=AUTO_RETRY_JOB_ID,
+        misfire_grace_time=1800,
         replace_existing=True,
     )
 

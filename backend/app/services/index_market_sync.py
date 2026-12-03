@@ -117,6 +117,18 @@ def _latest_local_date(data_dir: Path) -> date | None:
     return max(date.fromisoformat(n) for n in names)
 
 
+def _covered_symbols(data_dir: Path, day: date) -> set[str]:
+    """读取某日 kline_index_daily 分区里已有的指数代码。"""
+    path = data_dir / "kline_index_daily" / f"date={day.isoformat()}" / "part.parquet"
+    if not path.exists():
+        return set()
+    try:
+        return set(pl.read_parquet(path, columns=["symbol"])["symbol"].to_list())
+    except Exception as e:  # noqa: BLE001
+        logger.warning("读取指数分区覆盖失败 %s: %s", path, e)
+        return set()
+
+
 def _safe_end_date() -> date:
     """只允许写入已收盘的交易日。
 
@@ -191,6 +203,35 @@ def sync_recent(
         # 长期停机后不追全量，交给回补工具处理
         logger.warning("index daily 落后 %s 天，仅同步窗口", (end - latest).days)
 
+    # 当日分区已存在时只补缺口：管道前面的 TickFlow 阶段通常已把 599 只补齐，
+    # 再逐个打东财会白跑半小时、且大概率触发限流（2026-12-03 实测 586 次失败）。
+    total_symbols = len(symbols)
+    skipped_covered = 0
+    if latest == end:
+        covered = _covered_symbols(data_dir, end)
+        if covered:
+            pending = [s for s in symbols if s not in covered]
+            skipped_covered = total_symbols - len(pending)
+            if not pending:
+                logger.info("index market sync: %s 已全覆盖 %d 只, 跳过", end, skipped_covered)
+                return {
+                    "status": "skipped",
+                    "attempted": total_symbols,
+                    "symbols": skipped_covered,
+                    "rows": 0,
+                    "daily_parts": 0,
+                    "enriched_parts": 0,
+                    "failed": 0,
+                    "failed_symbols": [],
+                    "end": end.isoformat(),
+                    "skipped_covered": skipped_covered,
+                }
+            logger.info(
+                "index market sync: %s 已覆盖 %d 只, 只补 %d 只",
+                end, skipped_covered, len(pending),
+            )
+            symbols = pending
+
     beg_s, end_s = beg.strftime("%Y%m%d"), end.strftime("%Y%m%d")
     frames: list[pl.DataFrame] = []
     failed: list[str] = []
@@ -210,11 +251,12 @@ def sync_recent(
         )
         return {
             "status": "empty",
-            "attempted": len(symbols),
-            "symbols": 0,
+            "attempted": total_symbols,
+            "symbols": skipped_covered,
             "failed": len(failed),
             "failed_symbols": failed,
             "end": None,
+            "skipped_covered": skipped_covered,
         }
 
     raw = pl.concat(frames, how="diagonal_relaxed")
@@ -230,21 +272,25 @@ def sync_recent(
 
     d_parts = _upsert(data_dir, "kline_index_daily", DAILY_COLS, daily_rows)
     e_parts = _upsert(data_dir, "kline_index_enriched", ENRICHED_COLS, enriched_rows)
-    logger.info("index market sync: %d/%d symbols, %d rows, %d/%d parts, %d failed",
-                len(frames), len(symbols), rows.height, d_parts, e_parts, len(failed))
+    logger.info(
+        "index market sync: %d/%d symbols (%d 已覆盖跳过), %d rows, %d/%d parts, %d failed",
+        len(frames) + skipped_covered, total_symbols, skipped_covered,
+        rows.height, d_parts, e_parts, len(failed),
+    )
     if failed:
         logger.warning("index market sync failed symbols (%d): %s",
                        len(failed), ", ".join(failed[:20]))
     return {
         "status": "ok",
-        "attempted": len(symbols),
-        "symbols": len(frames),
+        "attempted": total_symbols,
+        "symbols": len(frames) + skipped_covered,
         "rows": rows.height,
         "daily_parts": d_parts,
         "enriched_parts": e_parts,
         "failed": len(failed),
         "failed_symbols": failed,
         "end": rows["date"].max().isoformat() if rows.height else None,
+        "skipped_covered": skipped_covered,
     }
 
 
