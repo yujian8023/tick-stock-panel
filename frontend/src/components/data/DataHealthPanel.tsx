@@ -89,6 +89,9 @@ function Cell({ entry, onClick, selected }: {
         {entry ? `${entry.actual_count}/${entry.expected_count}` : '—'}
         {missing > 0 && <span className="text-warn"> · 缺{missing}</span>}
       </span>
+      <span className="mt-0.5 block font-mono text-[9px] text-muted/80">
+        {entry?.updated_at ? `更新 ${fmtTime(entry.updated_at)}` : '更新 —'}
+      </span>
     </button>
   )
 }
@@ -124,7 +127,8 @@ function Detail({ day, datasetKey, entry, isRunning, onRetry }: {
           </div>
           <div className="mt-1 text-[11px] text-muted">
             来源 <span className="font-mono text-secondary">{entry.source || '—'}</span>
-            {' · '}抓取 {fmtTime(entry.fetched_at)}
+            {' · '}数据更新 {fmtTime(entry.updated_at)}
+            {' · '}台账记录 {fmtTime(entry.fetched_at)}
             {entry.last_ok_at && entry.last_ok_at !== entry.fetched_at && (
               <span> · 上次确认 {fmtTime(entry.last_ok_at)}</span>
             )}
@@ -266,6 +270,9 @@ export function DataHealthPanel({ isRunning, onRetry }: {
       </div>
       <p className="mt-1 text-[11px] text-muted">
         最近 10 个交易日 · 盘后管道自动写入 · 失败/空返回不会覆盖已确认的完整日
+      </p>
+      <p className="mt-0.5 text-[10px] text-muted/80">
+        日期为数据所属交易日；单元格下方是各数据集分区实际落盘时间，按管道阶段分别更新，可能不同。
       </p>
 
       <div className="mt-3 rounded-card border border-border overflow-hidden">

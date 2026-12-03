@@ -23,7 +23,7 @@ from typing import Any
 
 import polars as pl
 
-from app.market_time import cn_now, cn_today
+from app.market_time import CN_TZ, cn_now, cn_today
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,14 @@ DATASETS: tuple[tuple[str, str], ...] = (
 )
 DATASET_KEYS = [key for key, _ in DATASETS]
 DATASET_LABELS = dict(DATASETS)
+DATASET_TABLES = {
+    "stock_daily": "kline_daily",
+    "stock_enriched": "kline_daily_enriched",
+    "index_daily": "kline_index_daily",
+    "index_enriched": "kline_index_enriched",
+    "etf_daily": "kline_etf_daily",
+    "etf_enriched": "kline_etf_enriched",
+}
 
 # 股票日K缺失率阈值：超过则 partial。正常停牌 / 退市会让每日有几十只缺口，
 # 不能把“停牌”误判成数据故障；低于阈值时仍记录 missing 供人工核对。
@@ -174,15 +182,20 @@ def _etf_core_universe(data_dir: Path) -> set[str]:
         return _read_symbols(data_dir, "kline_etf_daily", parts[-1]) if parts else set()
 
 
+def _mtime_iso(mtime: float) -> str:
+    return datetime.fromtimestamp(mtime, tz=CN_TZ).isoformat(timespec="seconds")
+
+
 def _raw_meta(data_dir: Path, table: str, day: str, old: dict[str, Any] | None) -> dict[str, Any]:
-    """分区文件路径 / 大小 / SHA-256；文件未变时复用旧摘要，避免重复读大文件。"""
+    """分区文件路径 / 大小 / SHA-256 / 实际落盘时间；文件未变时复用旧摘要。"""
     files = _part_files(data_dir, table, day)
     if not files:
-        return {"raw_path": None, "raw_size": None, "raw_sha256": None}
+        return {"raw_path": None, "raw_size": None, "raw_sha256": None, "updated_at": None}
     paths = [p.relative_to(data_dir).as_posix() for p in files]
     raw_path = paths[0] if len(paths) == 1 else (data_dir / table / f"date={day}").relative_to(data_dir).as_posix()
     size = sum(p.stat().st_size for p in files)
     mtime = max(p.stat().st_mtime for p in files)
+    updated_at = _mtime_iso(mtime)
     if (
         old
         and old.get("raw_size") == size
@@ -194,6 +207,7 @@ def _raw_meta(data_dir: Path, table: str, day: str, old: dict[str, Any] | None) 
             "raw_size": size,
             "raw_sha256": old["raw_sha256"],
             "_raw_mtime": mtime,
+            "updated_at": updated_at,
         }
     digest = hashlib.sha256()
     for p in files:
@@ -205,6 +219,7 @@ def _raw_meta(data_dir: Path, table: str, day: str, old: dict[str, Any] | None) 
         "raw_size": size,
         "raw_sha256": digest.hexdigest(),
         "_raw_mtime": mtime,
+        "updated_at": updated_at,
     }
 
 
@@ -403,14 +418,7 @@ def _build_entry(
         key, expected=expected, actual=actual, stage_error=stage_error, skipped=skipped, strict=strict,
     )
     payload = _missing_payload(expected, actual)
-    raw = _raw_meta(data_dir, {
-        "stock_daily": "kline_daily",
-        "stock_enriched": "kline_daily_enriched",
-        "index_daily": "kline_index_daily",
-        "index_enriched": "kline_index_enriched",
-        "etf_daily": "kline_etf_daily",
-        "etf_enriched": "kline_etf_enriched",
-    }[key], day, old)
+    raw = _raw_meta(data_dir, DATASET_TABLES[key], day, old)
     return {
         "key": key,
         "label": DATASET_LABELS[key],
@@ -419,6 +427,7 @@ def _build_entry(
         "actual_count": len(actual),
         **payload,
         "source": source,
+        "updated_at": raw["updated_at"],
         "fetched_at": _now_iso(),
         "raw_path": raw["raw_path"],
         "raw_size": raw["raw_size"],
@@ -595,6 +604,17 @@ def _strip_private(entry: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in entry.items() if not k.startswith("_")}
 
 
+def _partition_updated_at(root: Path, key: str, ds: str) -> str | None:
+    """旧 manifest 没存 updated_at 时，按当前分区文件 mtime 回填给 API。"""
+    table = DATASET_TABLES.get(key)
+    if not table:
+        return None
+    files = _part_files(root, table, ds)
+    if not files:
+        return None
+    return _mtime_iso(max(p.stat().st_mtime for p in files))
+
+
 def overview(data_dir: Path | str, days: int = 10) -> dict[str, Any]:
     root = Path(data_dir)
     day_list = sorted(_available_days(root, days), reverse=True)
@@ -618,6 +638,9 @@ def overview(data_dir: Path | str, days: int = 10) -> dict[str, Any]:
             for k, v in (manifest.get("datasets") or {}).items()
             if isinstance(v, dict)
         }
+        for key, entry in datasets.items():
+            if not entry.get("updated_at"):
+                entry["updated_at"] = _partition_updated_at(root, key, ds)
         row = {"date": ds, "manifest_exists": True, "datasets": datasets, "note": ""}
         rows.append(row)
         for key in DATASET_KEYS:

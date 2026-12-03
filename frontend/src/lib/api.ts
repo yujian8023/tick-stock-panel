@@ -5118,6 +5118,7 @@ export interface DataQualityEntry {
   extra_count: number
   extra_symbols?: string[]
   source: string
+  updated_at?: string | null
   fetched_at: string
   raw_path: string | null
   raw_size: number | null

@@ -37,6 +37,7 @@ data/quality/date=YYYY-MM-DD/manifest.json
       "extra_count": 1,
       "extra_symbols": ["..."],
       "source": "fuyao",
+      "updated_at": "...",
       "fetched_at": "...",
       "raw_path": "kline_daily/date=2026-12-02/part.parquet",
       "raw_size": 123,
@@ -125,11 +126,13 @@ data/quality/date=YYYY-MM-DD/manifest.json
 
 `frontend/src/components/data/DataHealthPanel.tsx`：
 
-- 最近 10 个交易日 × 6 个数据集着色矩阵。
-- 单元格显示实际 / 应有、缺口数、`stale` 标记。
-- 点开看缺失标的（最多 200）、来源、抓取时间、raw 路径 / 大小 / SHA-256、阶段错误、重试次数。
+- 最近 10 个交易日 × 6 个数据集着色矩阵；每个单元格下方显示数据更新时间。
+- 单元格显示实际 / 应有、缺口数、`stale` 标记，以及该数据集分区实际落盘时间。
+- 点开看缺失标的（最多 200）、来源、数据更新时间、台账记录时间、raw 路径 / 大小 / SHA-256、阶段错误、重试次数。
 - `partial` / `failed` / `stale` 日可“立即重试该日”。
 - 顶部 summary：完整 / 不完整 / 失败 / 待重试；底部列出重试队列前 5 条。
+- 面板提示“日期为数据所属交易日，单元格下方为各数据集分区实际落盘时间”，避免把六个数据集误读成同一时刻更新。
+- `updated_at` 取分区 Parquet 文件的最大 mtime；旧 manifest 未存该字段时，`overview` 按当前分区 mtime 只读回填。
 - 数据页内由 `DataPanel` 在“数据画像”之后、“同步历史”之前渲染，仅管理员可见。
 
 公开连板页：

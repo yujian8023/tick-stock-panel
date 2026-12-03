@@ -70,6 +70,7 @@ def test_capture_day_marks_partial_and_missing(tmp_path, etf_universe):
     stock = manifest["datasets"]["stock_daily"]
     assert stock["status"] == "partial"
     assert stock["missing_count"] == 1
+    assert stock["updated_at"]  # 实际分区落盘时间，供管理员判断各数据集更新差异
     assert stock["missing_symbols"] == ["000002.SZ"]
 
     enriched = manifest["datasets"]["stock_enriched"]
@@ -198,12 +199,18 @@ def test_overview_summary_and_pending_retry(tmp_path, etf_universe):
         etf_actual=["510300.SH"],
     )
     dq.capture_day(tmp_path, DAY)
+    # 旧 manifest 没有 updated_at 时，overview 应按分区 mtime 回填
+    path = dq.manifest_path(tmp_path, DAY)
+    manifest = json.loads(path.read_text("utf-8"))
+    manifest["datasets"]["stock_daily"].pop("updated_at", None)
+    path.write_text(json.dumps(manifest), encoding="utf-8")
     overview = dq.overview(tmp_path, days=1)
     assert overview["days"][0]["date"] == DAY.isoformat()
     assert overview["summary"]["partial"] >= 1
     assert overview["summary"]["pending_retry"] >= 1
     assert any(x["dataset"] == "index_daily" for x in overview["pending_retries"])
     assert overview["dataset_order"][0]["key"] == "stock_daily"
+    assert overview["days"][0]["datasets"]["stock_daily"]["updated_at"]
 
 
 def test_consume_retry_days_only_recent_pending(tmp_path, etf_universe):
