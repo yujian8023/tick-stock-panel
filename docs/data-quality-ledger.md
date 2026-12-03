@@ -274,6 +274,18 @@ ETF 复权因子从“每天 0/20”改为由天天基金分红送配页推导�
 
 验收：把 2026-12-03 的 `stock_daily` 临时改为 `partial / missing_count=3`，三个页面（`/`、`/screener`、`/stock-analysis`）均显示“当日数据覆盖不完整 / 股票日K缺3 + 各自文案”；恢复台账后三页均不再出现，`manifest.json` md5 前后一致（`07e16039ae5390dc463d08759ab46214`）。`AdminCoverageNotice.test.tsx` 3 项覆盖非管理员不请求不渲染、鉴权未完成不请求、管理员在缺口日展示本页相关提示。
 
+## 涨跌停口径变更与 enriched 重算（2026-12-04）
+
+创业板 2020-08-24 注册制改革前的涨跌幅口径修复（详见 `upstream-review-2026-12.md` §2.1）改的是“历史判定规则”，enriched 里已落盘的 `consecutive_limit_ups/downs` 不会自动跟着变，必须重算。
+
+- 脚本：`scripts/rebuild_enriched.py`（容器内 `/app/.venv/bin/python scripts/rebuild_enriched.py`）。
+  - 不带参数 = 全量重算：读全部 `kline_daily` + `adj_factor`，重写 `kline_daily_enriched` 约 5,000 个日期分区。实测 275 秒、1,605 万行。
+  - `--symbols 300750.SZ,300059.SZ` = 只对这些标的重算并合并回已有分区；全部分区文件 mtime 都会变，但其它标的值不变，不能用来验证全局口径。
+- 执行顺序：确认没有 pipeline job 在跑 → 跑脚本 → `docker restart tsp`（丢弃进程内缓存与 DuckDB 旧视图）。
+- 验收口径：抽一个改革前的涨停日（如 2020-08-21），创业板 `consecutive_limit_ups>0` 的标的数应大于 0（重算前为 0，重算后 24）。
+
+同类变更（复权因子口径、涨停价取整规则、ST 判定规则）都应走同一条路径，不要只改代码不重算历史。
+
 ## 已知限制
 
 - 覆盖提示目前仍是“管理员可见”状态：普通用户看到的页面不会提示 `partial`，只是靠后端接口降级返回已有数据。后续若要放开，只需把页面里的 `AdminCoverageNotice` 换成直接传 `quality` 的 `CoverageNotice`，不需要改后端。

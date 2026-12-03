@@ -9,6 +9,9 @@ import numpy as np
 import polars as pl
 
 MAIN_BOARD_ST_LIMIT_CHANGE_DATE = date(2026, 7, 6)
+# 创业板注册制改革首日: 此前 300/301 与主板同为 ±10% (风险警示 ±5%),
+# 此后统一 ±20% (含 ST)。改革前按 20% 判涨停会把历史涨停漏掉一半以上。
+GEM_20PCT_LIMIT_START_DATE = date(2020, 8, 24)
 
 MAIN_BOARD_LIMIT = 0.10
 LEGACY_MAIN_BOARD_ST_LIMIT = 0.05
@@ -20,7 +23,13 @@ def is_risk_warning_name(name: str | None) -> bool:
     return "ST" in str(name or "").upper()
 
 
+def is_gem_symbol(symbol: str) -> bool:
+    """是否创业板 (300/301)。科创板 688/689 开板即 20%, 无历史分支。"""
+    return symbol.startswith(("300", "301"))
+
+
 def board_limit_pct(symbol: str) -> float:
+    """当前 (最新交易日) 的板块涨跌幅; 历史口径用 price_limit_pct。"""
     if symbol.endswith(".BJ"):
         return BEIJING_BOARD_LIMIT
     if symbol.startswith(("300", "301", "688", "689")):
@@ -34,6 +43,11 @@ def price_limit_pct(
     *,
     is_risk_warning: bool = False,
 ) -> float:
+    # 创业板 2020-08-24 前: 普通 ±10%, ST ±5%
+    if is_gem_symbol(symbol) and trade_date < GEM_20PCT_LIMIT_START_DATE:
+        if is_risk_warning:
+            return LEGACY_MAIN_BOARD_ST_LIMIT
+        return MAIN_BOARD_LIMIT
     base = board_limit_pct(symbol)
     if (
         base == MAIN_BOARD_LIMIT
@@ -136,18 +150,22 @@ def polars_price_limit_pct(
     is_star = symbol.str.starts_with("688") | symbol.str.starts_with("689")
     is_beijing = symbol.str.ends_with(".BJ")
     is_non_main = is_growth | is_star | is_beijing
+    rw = is_risk_warning.fill_null(False)
+    gem_pre_reform = is_growth & (trade_date < pl.lit(GEM_20PCT_LIMIT_START_DATE))
     base = (
         pl.when(is_growth | is_star).then(GROWTH_BOARD_LIMIT)
         .when(is_beijing).then(BEIJING_BOARD_LIMIT)
         .otherwise(MAIN_BOARD_LIMIT)
     )
     legacy_main_st = (
-        is_risk_warning.fill_null(False)
+        rw
         & ~is_non_main
         & (trade_date < pl.lit(MAIN_BOARD_ST_LIMIT_CHANGE_DATE))
     )
     return (
-        pl.when(legacy_main_st).then(LEGACY_MAIN_BOARD_ST_LIMIT)
+        pl.when(gem_pre_reform & rw).then(LEGACY_MAIN_BOARD_ST_LIMIT)
+        .when(gem_pre_reform).then(MAIN_BOARD_LIMIT)
+        .when(legacy_main_st).then(LEGACY_MAIN_BOARD_ST_LIMIT)
         .otherwise(base)
         .cast(pl.Float64)
     )
@@ -169,8 +187,12 @@ def polars_limit_price(previous: pl.Expr, limit_pct: pl.Expr, *, up: bool) -> pl
 def numpy_limit_pct_vectors(
     symbols: Sequence[str],
     names: Sequence[str],
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return pre/post-change vectors once; callers select one per date."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return (创业板改革前, 主板ST旧规, 现行) 三套向量; 按日期选用。
+
+    三个时代的分界: GEM_20PCT_LIMIT_START_DATE(2020-08-24) 与
+    MAIN_BOARD_ST_LIMIT_CHANGE_DATE(2026-07-06)。
+    """
     current = np.fromiter(
         (board_limit_pct(str(symbol)) for symbol in symbols),
         dtype=np.float64,
@@ -180,7 +202,27 @@ def numpy_limit_pct_vectors(
     for asset_id, (_symbol, name) in enumerate(zip(symbols, names, strict=True)):
         if current[asset_id] == MAIN_BOARD_LIMIT and is_risk_warning_name(name):
             legacy[asset_id] = LEGACY_MAIN_BOARD_ST_LIMIT
-    return legacy, current
+    # 创业板改革前的主板 ST 口径与 legacy 相同, 直接继承
+    early = legacy.copy()
+    for asset_id, (symbol, name) in enumerate(zip(symbols, names, strict=True)):
+        if is_gem_symbol(str(symbol)):
+            early[asset_id] = (
+                LEGACY_MAIN_BOARD_ST_LIMIT if is_risk_warning_name(name) else MAIN_BOARD_LIMIT
+            )
+    return early, legacy, current
+
+
+def numpy_limit_pct_for_date(
+    vectors: tuple[np.ndarray, np.ndarray, np.ndarray],
+    trade_date: date,
+) -> np.ndarray:
+    """从 :func:`numpy_limit_pct_vectors` 的三套向量里按日期取一套。"""
+    early, legacy, current = vectors
+    if trade_date < GEM_20PCT_LIMIT_START_DATE:
+        return early
+    if trade_date < MAIN_BOARD_ST_LIMIT_CHANGE_DATE:
+        return legacy
+    return current
 
 
 def numpy_price_limit_matrix(
@@ -208,15 +250,23 @@ def write_numpy_price_limit_matrix(
     if valid is not None and valid.shape != expected_shape:
         raise ValueError("price-limit validity mask shape mismatch")
 
-    legacy, current = numpy_limit_pct_vectors(symbols, names)
-    target[:] = current.astype(np.float32, copy=False)
-    legacy_rows = np.fromiter(
+    vectors = numpy_limit_pct_vectors(symbols, names)
+    early, legacy, current = vectors
+    gem_switch = np.fromiter(
+        (value < GEM_20PCT_LIMIT_START_DATE for value in trading_dates),
+        dtype=bool,
+        count=len(trading_dates),
+    )
+    st_switch = np.fromiter(
         (value < MAIN_BOARD_ST_LIMIT_CHANGE_DATE for value in trading_dates),
         dtype=bool,
         count=len(trading_dates),
     )
-    if legacy_rows.any():
-        target[legacy_rows] = legacy.astype(np.float32, copy=False)
+    target[:] = current.astype(np.float32, copy=False)
+    if st_switch.any():
+        target[st_switch] = legacy.astype(np.float32, copy=False)
+    if gem_switch.any():
+        target[gem_switch] = early.astype(np.float32, copy=False)
     if valid is not None:
         target[~valid] = np.nan
     return target

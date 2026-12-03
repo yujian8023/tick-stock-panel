@@ -29,7 +29,7 @@ import pyarrow.dataset as pads
 from app.backtest.minute_trigger import build_minute_exit_reference
 from app.backtest.numba_runtime import run_numba_parallel
 from app.price_limits import (
-    MAIN_BOARD_ST_LIMIT_CHANGE_DATE,
+    numpy_limit_pct_for_date,
     numpy_limit_pct_vectors,
     numpy_limit_price,
     write_numpy_price_limit_matrix,
@@ -2174,17 +2174,13 @@ def _limit_lock_matrices(
         raise ValueError("price-limit date axis mismatch")
     up_locked.fill(0)
     down_locked.fill(0)
-    legacy_pct, current_pct = numpy_limit_pct_vectors(symbols, names)
+    limit_vectors = numpy_limit_pct_vectors(symbols, names)
 
     previous_close = np.full(shape[1], np.nan, dtype=np.float64)
     previous_raw = np.full(shape[1], np.nan, dtype=np.float64)
     previous_adjustment = np.full(shape[1], np.nan, dtype=np.float64)
     for time_id in range(shape[0]):
-        limit_pct = (
-            legacy_pct
-            if trading_dates[time_id] < MAIN_BOARD_ST_LIMIT_CHANGE_DATE
-            else current_pct
-        )
+        limit_pct = numpy_limit_pct_for_date(limit_vectors, trading_dates[time_id])
         present = seen[time_id]
         current_close = close[time_id].astype(np.float64, copy=False)
         current_raw = raw_close[time_id].astype(np.float64, copy=False)

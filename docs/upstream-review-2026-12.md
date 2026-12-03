@@ -92,6 +92,17 @@
 - **注意**：科创板 2019-07-22 开板即 20%，无需历史分支；北交所 30% 不受影响。
 - **成本**：0.5 人日。
 
+**落地记录（2026-12-04，已上线）**
+
+- `backend/app/price_limits.py`：新增 `GEM_20PCT_LIMIT_START_DATE` 与 `is_gem_symbol`；`price_limit_pct` 增加创业板改革前分支（普通 10%、ST 5%）；`polars_price_limit_pct` 同步按日期取值（St 5% → 10% → 20% 三条 when 分支）；`numpy_limit_pct_vectors` 由两套向量扩为三套（创业板改革前 / 主板 ST 旧规 / 现行），新增 `numpy_limit_pct_for_date`，矩阵写入按两个分界日分三段赋值。
+- `backend/app/backtest/matrix.py`：涨停锁定改为按日调用 `numpy_limit_pct_for_date`，不再只判主板 ST 分界日。
+- `scripts/rebuild_enriched.py`：新增维护脚本，全量或按标的重算 `kline_daily_enriched`。
+- 测试：`test_price_limits.py` 增加 5 个标量用例与「跨 2020-08-24 三处口径一致」矩阵用例（标量 / Polars / NumPy 三方比对）。
+
+**影响量化**（本地日K，2019-01-02 ~ 2020-08-21，835 只创业板）：共 309,946 行，其中涨幅 ≥9.8% 的 7,904 行旧口径（20%）全部漏判，≥19.6% 的 0 行——即这段历史里创业板涨停信号原本一条都没有。
+
+**数据重算**：口径变了，已有 enriched 缓存必须重算，否则连板数仍是旧值。执行 `/app/.venv/bin/python scripts/rebuild_enriched.py`（全量 275 秒，写入 1,605 万行）后重启服务。重算前后抽检：2020-08-21 创业板连板数 >0 的标的 0 → 24 只；300750.SZ 2020-01-22 连板 0 → 1；最新交易日 2026-12-03 最大连板数仍为 6（现行口径未受影响）。
+
 ### 2.2 分钟分区合并仍是旧实现，且没有缺口体检
 
 - **我们的现状**：

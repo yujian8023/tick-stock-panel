@@ -29,6 +29,12 @@ from app.price_limits import (
         ("688001.SH", date(2026, 7, 3), True, 0.20),
         ("689001.SH", date(2026, 7, 3), True, 0.20),
         ("830001.BJ", date(2026, 7, 3), True, 0.30),
+        # 创业板 2020-08-24 注册制改革前: 与主板同为 10%, 风险警示 5%
+        ("300001.SZ", date(2020, 8, 21), False, 0.10),
+        ("300001.SZ", date(2020, 8, 21), True, 0.05),
+        ("300001.SZ", date(2020, 8, 24), False, 0.20),
+        ("300001.SZ", date(2020, 8, 24), True, 0.20),
+        ("301001.SZ", date(2021, 6, 1), False, 0.20),
     ],
 )
 def test_scalar_price_limit_rules(symbol, trade_date, is_st, expected):
@@ -57,6 +63,41 @@ def test_polars_and_numpy_price_limit_rules_match():
     polars_values = panel["limit_pct"].to_numpy().reshape(len(dates), len(symbols))
     numpy_values = numpy_price_limit_matrix(dates, symbols, names)
     np.testing.assert_allclose(polars_values, numpy_values)
+
+
+def test_polars_and_numpy_price_limit_rules_match_across_gem_reform():
+    """跨 2020-08-24 创业板改革: 标量 / Polars / NumPy 三处口径一致。"""
+    dates = [date(2020, 8, 21), date(2020, 8, 24), date(2026, 7, 3)]
+    symbols = ["300001.SZ", "300002.SZ", "600001.SH", "688001.SH"]
+    names = ["创业普通", "*ST创业", "*st主板", "科创普通"]
+    panel = pl.DataFrame({
+        "date": [value for value in dates for _ in symbols],
+        "symbol": symbols * len(dates),
+        "name": names * len(dates),
+    }).with_columns(
+        polars_is_risk_warning_name(pl.col("name")).alias("is_st")
+    ).with_columns(
+        polars_price_limit_pct(
+            pl.col("symbol"), pl.col("date"), pl.col("is_st"),
+        ).alias("limit_pct")
+    )
+    polars_values = panel["limit_pct"].to_numpy().reshape(len(dates), len(symbols))
+    numpy_values = numpy_price_limit_matrix(dates, symbols, names)
+    np.testing.assert_allclose(polars_values, numpy_values)
+
+    scalars = [
+        [price_limit_pct(s, d, is_risk_warning="ST" in n.upper()) for s, n in zip(symbols, names, strict=True)]
+        for d in dates
+    ]
+    np.testing.assert_allclose(polars_values, np.array(scalars))
+    np.testing.assert_allclose(
+        polars_values,
+        np.array([
+            [0.10, 0.05, 0.05, 0.20],
+            [0.20, 0.20, 0.05, 0.20],
+            [0.20, 0.20, 0.05, 0.20],
+        ]),
+    )
 
 
 def test_polars_and_numpy_limit_prices_use_identical_half_up_rounding():
