@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowUpRight, Check, Database, Gauge, GripVertical, Info, Loader2, Play, RefreshCw, RotateCcw, Sparkles, Timer } from 'lucide-react'
 import { DatePicker } from '@/components/DatePicker'
+import { AdminCoverageNotice } from '@/components/AdminCoverageNotice'
 import { api, type AlertEvent } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { DimensionMembersDialog, type DimensionMembersTarget } from '@/components/DimensionMembersDialog'
@@ -315,6 +316,13 @@ export function Dashboard() {
           )}
         </div>
       </div>
+
+      <AdminCoverageNotice
+        day={currentDate}
+        keys={['stock_daily', 'stock_enriched', 'index_daily', 'index_enriched', 'etf_daily', 'etf_enriched']}
+        hint="看板基于盘后数据，缺口会让涨跌分布与情绪分失真"
+        className="mb-1.5"
+      />
 
       {/* 自选实时模式提示: 大盘看板为盘后数据, 仅自选股实时。避免用户误读为全市场实时。 */}
       {quoteMode === 'watchlist' && (

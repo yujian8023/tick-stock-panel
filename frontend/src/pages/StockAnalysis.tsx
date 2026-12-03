@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Sparkles, LineChart, History as HistoryIcon, Loader2, ExternalLink, Bell, AlertTriangle, Star } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
+import { AdminCoverageNotice } from '@/components/AdminCoverageNotice'
 import { EmptyState } from '@/components/EmptyState'
 import { WatchlistAddMenu } from '@/components/WatchlistAddMenu'
 import { StockFinancialSearch } from '@/components/financials/StockFinancialSearch'
@@ -169,6 +170,11 @@ export function StockAnalysis() {
       />
 
       <div className="w-full px-8 py-6 space-y-6">
+        <AdminCoverageNotice
+          keys={['stock_daily', 'stock_enriched']}
+          hint="个股分析基于日K与 enriched 表，缺口会让指标与信号滞后"
+        />
+
         {/* 搜索栏 */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="w-72 shrink-0">

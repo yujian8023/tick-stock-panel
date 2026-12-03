@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "test:indices": "vitest run src/pages/Indices.test.tsx",
     "test:mascot": "vitest run src/custom/mascot",
-    "test:coverage-notice": "vitest run src/components/CoverageNotice.test.tsx"
+    "test:coverage-notice": "vitest run src/components/CoverageNotice.test.tsx",
+    "test:admin-coverage-notice": "vitest run src/components/AdminCoverageNotice.test.tsx"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

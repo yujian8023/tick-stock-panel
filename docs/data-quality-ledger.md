@@ -261,8 +261,22 @@ ETF 复权因子从“每天 0/20”改为由天天基金分红送配页推导�
 
 验收：真实页面在 `overall=ok` 的 2026-12-03 不弹条；把该日 `index_daily` 临时标为 `partial` 后，指数页与市场指标页均显示“当日数据覆盖不完整 / 指数日K缺3”并带各自文案，恢复台账后不再出现（manifest md5 前后一致）。组件 4 项测试覆盖无数据、全 ok、无关数据集过滤、相关缺口、failed 标题。
 
+## 覆盖提示推广到看板 / 策略 / 个股（管理员优先，2026-12-03）
+
+上一轮只覆盖连板、指数、市场指标三页，看板、策略、个股分析仍会把 `partial` 当完整数据展示。本轮把提示推到这三页，但**先只对管理员可见**，避免把内部数据质量细节直接暴露给普通用户。
+
+- 新增 `frontend/src/components/AdminCoverageNotice.tsx`：内部调 `useIsAdmin()`，只有 `role=admin` 才发 `GET /api/data/quality/day/{date}` 请求并渲染 `CoverageNotice`；管理员鉴权未加载完成（`undefined`）时按非管理员处理，不发请求、不渲染。
+- 接入位置与日期口径：
+  - 看板 `Dashboard.tsx`：日期取当前展示的 `currentDate`（`selectedDate ?? data.as_of`），`keys` 为股票 / 指数 / ETF 的 daily 与 enriched 六个数据集，文案“看板基于盘后数据，缺口会让涨跌分布与情绪分失真”。
+  - 策略 `Screener.tsx`：日期取策略结果的 `asOf`，为空时回落当日；只关心 `stock_daily` / `stock_enriched`，文案“策略命中基于 enriched 表，当日缺口会让命中数偏少”。
+  - 个股分析 `StockAnalysis.tsx`：日期取当日（北京时间），同样只看股票两个数据集，文案“个股分析基于日K与 enriched 表，缺口会让指标与信号滞后”。
+- 三页都放在页面头部第一屏内，提示条不进入滚动区域之外，避免管理员必须翻到底才知道当天数据有问题。
+
+验收：把 2026-12-03 的 `stock_daily` 临时改为 `partial / missing_count=3`，三个页面（`/`、`/screener`、`/stock-analysis`）均显示“当日数据覆盖不完整 / 股票日K缺3 + 各自文案”；恢复台账后三页均不再出现，`manifest.json` md5 前后一致（`07e16039ae5390dc463d08759ab46214`）。`AdminCoverageNotice.test.tsx` 3 项覆盖非管理员不请求不渲染、鉴权未完成不请求、管理员在缺口日展示本页相关提示。
+
 ## 已知限制
 
+- 覆盖提示目前仍是“管理员可见”状态：普通用户看到的页面不会提示 `partial`，只是靠后端接口降级返回已有数据。后续若要放开，只需把页面里的 `AdminCoverageNotice` 换成直接传 `quality` 的 `CoverageNotice`，不需要改后端。
 - 当前管道只保留规范化后的 Parquet，没有供应商原始响应；`raw_path` 指向 Parquet 分区，`raw_sha256` 是分区文件哈希，不是原始 HTTP 响应哈希。
 - `source` 是“管道来源组合”标注（如 `fuyao`、`tickflow/东财`、`本地计算`），不是逐请求供应商审计。
 - 指数“长期缺 1 只”已定位为债券指数零成交日被停牌过滤误删，修复后不再复现；若后续再出现同类 `partial`，先查是否又走了 `drop_halt=True` 的同步路径。
