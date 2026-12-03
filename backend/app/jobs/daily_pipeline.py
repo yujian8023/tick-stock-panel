@@ -258,6 +258,40 @@ def run_now(
         except Exception as e:  # noqa: BLE001
             logger.warning("integrity scan failed (soft, 按无坏数据处理): %s", e)
             integrity_issues = []
+
+    # 数据质量台账的缺口重试：按数据集隔离，避免“指数缺 1 只”每天把股票全量回补。
+    # 只消费最近 5 天的 pending；更早的缺口留给管理员在数据健康页手动修复。
+    quality_retry: dict[str, _date] = {}
+    if override_start_date is None:
+        try:
+            from app.services.data_quality import consume_retry_days
+            quality_retry = consume_retry_days(repo.store.data_dir, today)
+            if quality_retry:
+                logger.info("quality retry: %s", {k: str(v) for k, v in quality_retry.items()})
+                if _prefs.get_pipeline_pull_a_share():
+                    stock_retry = min(
+                        (d for k, d in quality_retry.items() if k in ("stock_daily", "stock_enriched")),
+                        default=None,
+                    )
+                    if stock_retry and (stale_day is None or stock_retry < stale_day):
+                        stale_day = stock_retry
+                if _prefs.get_pipeline_pull_index():
+                    index_retry = min(
+                        (d for k, d in quality_retry.items() if k in ("index_daily", "index_enriched")),
+                        default=None,
+                    )
+                    if index_retry and (index_stale_day is None or index_retry < index_stale_day):
+                        index_stale_day = index_retry
+                if _prefs.get_pipeline_pull_etf():
+                    etf_retry = min(
+                        (d for k, d in quality_retry.items() if k in ("etf_daily", "etf_enriched")),
+                        default=None,
+                    )
+                    if etf_retry and (etf_stale_day is None or etf_retry < etf_stale_day):
+                        etf_stale_day = etf_retry
+        except Exception as e:  # noqa: BLE001
+            logger.warning("quality retry scan failed (soft): %s", e)
+            quality_retry = {}
     # 日K范围拉取的起点(分支3补缺口/分支4首次/数据修正); 实时增量/跳过时为 None。
     # 供 Step 1.5 除权因子回溯范围对齐: 范围拉取→用日K范围, 非范围→最近N天兜底。
     daily_range_start: _date | None = None
@@ -980,6 +1014,45 @@ def run_now(
         "skipped_stages": skipped,
         "stage_errors": stage_errors,
     }
+
+    # 数据质量台账：无论阶段成功/软失败都留 manifest；失败日保留上次 ok 数据。
+    # 正常盘后只记今天；缺口重试 / 手动修复时补记被拉取区间（最多回看 30 天）。
+    try:
+        from app.services import data_quality
+        enabled = {
+            "stock_daily": bool(pull_a_share),
+            "stock_enriched": bool(pull_a_share),
+            "index_daily": bool(pull_index),
+            "index_enriched": bool(pull_index),
+            "etf_daily": bool(pull_etf),
+            "etf_enriched": bool(pull_etf),
+        }
+        sources = {
+            "stock_daily": _prefs.get_daily_data_provider() or "tickflow",
+            "stock_enriched": "本地计算",
+            "index_daily": "tickflow/东财",
+            "index_enriched": "本地计算",
+            "etf_daily": "tickflow",
+            "etf_enriched": "本地计算",
+        }
+        data_quality.capture_day(
+            repo.store.data_dir, today,
+            stage_errors=stage_errors,
+            skipped_stages=skipped,
+            enabled=enabled,
+            source_map=sources,
+        )
+        range_start = min((d for d in (override_start_date, *quality_retry.values()) if d), default=None)
+        if range_start is not None:
+            range_start = max(range_start, today - _td(days=30))
+            if range_start < today:
+                data_quality.capture_range(
+                    repo.store.data_dir, range_start, today - _td(days=1),
+                    enabled=enabled,
+                    source_map=sources,
+                )
+    except Exception as e:  # noqa: BLE001
+        logger.warning("data quality capture failed (soft): %s", e)
 
     # 有阶段软失败: 进度协议已走完(done/100, 前端进度条正常收尾), 但数据可能陈旧,
     # 抛出让上层 job_store 把终态标记为 failed —— 不再"部分失败却报成功"。

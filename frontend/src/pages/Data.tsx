@@ -47,6 +47,7 @@ import { SettingsModal } from '@/components/data/SettingsModal'
 import { ScheduleEditor } from '@/components/data/ScheduleEditor'
 import { ExtendHistoryPanel } from '@/components/data/ExtendHistoryPanel'
 import { RepairDailyPanel } from '@/components/data/RepairDailyPanel'
+import { DataHealthPanel } from '@/components/data/DataHealthPanel'
 import { EnrichedRebuildPanel } from '@/components/data/EnrichedRebuildPanel'
 import { MinuteSyncConfig } from '@/components/data/MinuteSyncConfig'
 import { RegimeConfigCard } from '@/components/data/RegimeConfigCard'
@@ -156,6 +157,16 @@ function DataPanel() {
     onSuccess: ({ job_id }) => {
       setActiveJobId(job_id)
       startTime.current = Date.now()
+    },
+  })
+
+  // 数据健康页“立即重试该日”：复用现有补数据端点，从该日起补拉并重算指标。
+  const retryQualityDay = useMutation({
+    mutationFn: (date: string) => api.repairDaily(date),
+    onSuccess: ({ job_id }) => {
+      setActiveJobId(job_id)
+      startTime.current = Date.now()
+      qc.invalidateQueries({ queryKey: QK.dataQuality })
     },
   })
 
@@ -335,6 +346,7 @@ function DataPanel() {
   useEffect(() => {
     if (job.data && (job.data.status === 'succeeded' || job.data.status === 'failed')) {
       qc.invalidateQueries({ queryKey: QK.dataStatus })
+      qc.invalidateQueries({ queryKey: QK.dataQuality })
       qc.invalidateQueries({ queryKey: QK.pipelineJobs })
       // 同步任务结束后 regime 覆盖范围可能变化, 一并刷新画像
       qc.invalidateQueries({ queryKey: QK.regimeCoverage })
@@ -980,6 +992,12 @@ function DataPanel() {
             ))}
           </div>
         </div>
+
+        {/* 数据健康 */}
+        <DataHealthPanel
+          isRunning={!!activeJobId || retryQualityDay.isPending}
+          onRetry={(date) => retryQualityDay.mutate(date)}
+        />
 
         {/* 同步历史 */}
         <div>

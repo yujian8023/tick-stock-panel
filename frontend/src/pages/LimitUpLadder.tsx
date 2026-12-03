@@ -1,9 +1,9 @@
 import React, { useState, useCallback, useMemo, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { RefreshCw, ChevronDown, Flame, Settings2, X, Bell, BellOff, AlertCircle } from 'lucide-react'
+import { RefreshCw, ChevronDown, Flame, Settings2, X, Bell, BellOff, AlertCircle, AlertTriangle } from 'lucide-react'
 import { DatePicker } from '@/components/DatePicker'
-import { api, type LimitLadderTier, type LimitLadderStock, type MonitorRule } from '@/lib/api'
+import { api, type LimitLadderTier, type LimitLadderStock, type MonitorRule, type DataQualityDayPublic } from '@/lib/api'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import { toNavItems, type NavItem } from '@/lib/listNav'
 import { DimensionMembersDialog, type DimensionKind, type DimensionMembersTarget } from '@/components/DimensionMembersDialog'
@@ -18,6 +18,29 @@ import { useCapabilities, usePreferences } from '@/lib/useSharedQueries'
 import { SealedBadge } from '@/components/SealedBadge'
 import { useDialogBackdrop } from '@/lib/useDialogBackdrop'
 import type { ExtColumnDisplayConfig } from '@/lib/watchlist-columns'
+
+/** 公开页覆盖提示：partial/failed 日不把 0 家当成“真实无涨停”。 */
+function CoverageNotice({ quality }: { quality: DataQualityDayPublic | undefined }) {
+  if (!quality || !quality.exists || !['partial', 'failed'].includes(quality.overall)) return null
+  const issues = quality.datasets.filter(d => d.status !== 'ok' && d.status !== 'skipped')
+  const failed = quality.overall === 'failed'
+  return (
+    <div className={`mx-4 mt-2 rounded-md border px-3 py-2 text-[11px] ${
+      failed ? 'border-danger/25 bg-danger/8 text-danger' : 'border-warn/25 bg-warn/8 text-warn'
+    }`}>
+      <div className="flex items-center gap-1.5 font-medium">
+        <AlertTriangle className="h-3.5 w-3.5" />
+        {failed ? '当日数据抓取失败' : quality.stale ? '当日抓取失败，展示上次确认数据' : '当日数据覆盖不完整'}
+      </div>
+      {issues.length > 0 && (
+        <div className="mt-0.5 text-secondary">
+          {issues.map(i => `${i.label}${i.missing_count ? `缺${i.missing_count}` : i.status}`).join(' · ')}
+          {' · '}空值/0 不代表真实无涨停
+        </div>
+      )}
+    </div>
+  )
+}
 
 // ===== Ext 字段配置 =====
 
@@ -1560,6 +1583,16 @@ export function LimitUpLadder() {
     setDimensionTarget({ kind, value, sourceField, date: (data?.as_of ?? asOf) || undefined })
   }, [asOf, data?.as_of])
 
+  // 用户选定的日期优先：空数据时后端可能回退到最近交易日，若用 data.as_of
+  // 会把“12-02 覆盖不完整”的提示错查成 12-03。
+  const qualityDate = asOf || data?.as_of
+  const quality = useQuery({
+    queryKey: QK.dataQualityDay(qualityDate || ''),
+    queryFn: () => api.dataQualityDay(qualityDate || ''),
+    enabled: !!qualityDate,
+    staleTime: 60_000,
+  })
+
   const rawTiers = data?.tiers ?? []
   // filterTiers 每次返回新数组, 不 memo 会破坏 React.memo(StockCard) 且全梯队二次排序
   const tiers = useMemo(() => filterTiers(rawTiers, filterKeys, extFields.bf), [rawTiers, filterKeys, extFields.bf])
@@ -1624,6 +1657,7 @@ export function LimitUpLadder() {
     return (
       <div className="flex flex-col h-full">
         <PageHeader title={direction === 'down' ? '连跌梯队' : '连板梯队'} />
+        <CoverageNotice quality={quality.data} />
         <EmptyState icon={Flame} title={direction === 'down' ? '暂无连跌数据' : '暂无连板数据'} hint={direction === 'down' ? '该日期无跌停股或 enriched 数据未就绪' : '该日期无涨停股或 enriched 数据未就绪'} />
       </div>
     )
@@ -1773,6 +1807,8 @@ export function LimitUpLadder() {
           </div>
         }
       />
+
+      <CoverageNotice quality={quality.data} />
 
       {/* 总览条 + 日期 */}
       <OverviewBar tiers={tiers} dateValue={dateValue} onDateChange={setAsOf} filterKeys={filterKeys} bf={extFields.bf} direction={direction} />

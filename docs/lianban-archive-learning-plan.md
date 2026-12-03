@@ -158,6 +158,8 @@ date / code / name / market / industry / boards / close / pct_change / turnover
 
 ### 阶段 0：数据可信度底座（P0，4–6 人日）
 
+**实施状态（2026-12-03）**：已完成。实现说明与验收记录见 `docs/data-quality-ledger.md`；`backend/tests/test_data_quality.py` 10 项通过，相关回归 60 项通过，前端构建与真实页面验收通过。
+
 **目标**：任何一天、任何一张表，都能回答“数据全不全、缺哪些、来源是谁、什么时候抓的、失败会不会重试”。
 
 **范围**

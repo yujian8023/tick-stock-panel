@@ -42,6 +42,37 @@ async def trigger_pipeline_job(repo, capset, quote_service=None) -> dict:
     若已有任务在跑,**返回该任务 id 而不是开新任务**(防止并发拉数据撞限流)。
     卡死判定按「进度停滞」而非总时长(慢带宽下长任务不会被误杀), 见 reap_stale。
     """
+    def _capture_quality_failure(error: str) -> None:
+        """异常/取消路径也留 manifest；不覆盖已确认的 ok 数据。"""
+        try:
+            from app.market_time import cn_today
+            from app.services import data_quality
+            from app.services import preferences as _prefs
+
+            enabled = {
+                "stock_daily": bool(_prefs.get_pipeline_pull_a_share()),
+                "stock_enriched": bool(_prefs.get_pipeline_pull_a_share()),
+                "index_daily": bool(_prefs.get_pipeline_pull_index()),
+                "index_enriched": bool(_prefs.get_pipeline_pull_index()),
+                "etf_daily": bool(_prefs.get_pipeline_pull_etf()),
+                "etf_enriched": bool(_prefs.get_pipeline_pull_etf()),
+            }
+            sources = {
+                "stock_daily": _prefs.get_daily_data_provider() or "tickflow",
+                "stock_enriched": "本地计算",
+                "index_daily": "tickflow/东财",
+                "index_enriched": "本地计算",
+                "etf_daily": "tickflow",
+                "etf_enriched": "本地计算",
+            }
+            data_quality.capture_day(
+                repo.store.data_dir, cn_today(),
+                stage_errors=[f"pipeline abort: {error}"],
+                enabled=enabled,
+                source_map=sources,
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("quality capture on pipeline failure failed (soft)", exc_info=True)
     # 检测卡死的 running job (如 reload 后孤儿 task / 网络读无限阻塞)。
     # reap_stale 会在 /run 和 /jobs/{id} 轮询端点都调用,保证卡死后能自愈。
     job_store.reap_stale()
@@ -82,8 +113,16 @@ async def trigger_pipeline_job(repo, capset, quote_service=None) -> dict:
             # 已被 reap/手动取消终止: job 状态已由 terminate() 写为 failed,
             # 拉取线程在分块回调处自行退出, 这里无需(也无法)再写状态。
             logger.warning("pipeline job %s cancelled", job_id)
+            _capture_quality_failure("cancelled")
+        except daily_pipeline.PipelineStageError as e:
+            # run_now 已在抛错前写 manifest；阶段错误已映射到具体数据集，
+            # 这里不能再走“整体中止”capture，否则会把无关数据集误降为 partial。
+            logger.warning("pipeline stage failed: %s", e)
+            job_store.fail(job_id, str(e))
+            invalidate_storage_cache()
         except Exception as e:  # noqa: BLE001
             logger.exception("pipeline failed")
+            _capture_quality_failure(str(e))
             job_store.fail(job_id, str(e))
             invalidate_storage_cache()
         finally:

@@ -5,11 +5,11 @@ import logging
 import os
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.api.admin_users import require_admin, require_login
 from app.enriched_generation import EnrichedPublication
@@ -615,6 +615,62 @@ def status(request: Request) -> dict:
     }
 
 
+@router.get("/quality/day/{day}")
+def quality_day_public(request: Request, day: str) -> dict:
+    """公开日级覆盖摘要（不含标的清单 / 原始路径），供公开页面显示“覆盖不完整”。"""
+    from fastapi import HTTPException
+    from app.services import data_quality
+
+    try:
+        parsed = date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="invalid date, expect YYYY-MM-DD")
+    return data_quality.day_public(request.app.state.repo.store.data_dir, parsed)
+
+
+@router.get("/quality")
+def quality_overview(
+    request: Request,
+    days: int = Query(10, ge=1, le=60),
+    _: dict = Depends(require_admin),
+) -> dict:
+    """日级数据质量台账：最近 N 个交易日的状态、缺口与重试队列。"""
+    from app.services import data_quality
+
+    return data_quality.overview(request.app.state.repo.store.data_dir, days=days)
+
+
+@router.post("/quality/scan")
+def quality_scan(
+    request: Request,
+    days: int = Query(10, ge=1, le=60),
+    _: dict = Depends(require_admin),
+) -> dict:
+    """回填最近 N 个交易日的 manifest（管理员“重新扫描”）；不触发行情拉取。"""
+    from app.services import data_quality
+    from app.services import preferences as _prefs
+
+    data_dir = request.app.state.repo.store.data_dir
+    enabled = {
+        "stock_daily": bool(_prefs.get_pipeline_pull_a_share()),
+        "stock_enriched": bool(_prefs.get_pipeline_pull_a_share()),
+        "index_daily": bool(_prefs.get_pipeline_pull_index()),
+        "index_enriched": bool(_prefs.get_pipeline_pull_index()),
+        "etf_daily": bool(_prefs.get_pipeline_pull_etf()),
+        "etf_enriched": bool(_prefs.get_pipeline_pull_etf()),
+    }
+    sources = {
+        "stock_daily": _prefs.get_daily_data_provider() or "tickflow",
+        "stock_enriched": "本地计算",
+        "index_daily": "tickflow/东财",
+        "index_enriched": "本地计算",
+        "etf_daily": "tickflow",
+        "etf_enriched": "本地计算",
+    }
+    data_quality.capture_recent(data_dir, days=days, enabled=enabled, source_map=sources)
+    return {"ok": True, **data_quality.overview(data_dir, days=days)}
+
+
 @router.post("/clear")
 def clear_data(request: Request, _: dict = Depends(require_admin)):
     """清除所有本地 Parquet 数据（保留 capabilities.json 和目录结构）。"""
@@ -659,6 +715,11 @@ def clear_data(request: Request, _: dict = Depends(require_admin)):
             if publication is not None:
                 publication.abandon()
             raise
+
+    # 清除数据质量台账（清库后旧 manifest 不应继续展示）
+    quality_dir = data_dir / "quality"
+    if quality_dir.exists():
+        shutil.rmtree(quality_dir, ignore_errors=True)
 
     # 清除同步历史（内存 + 磁盘 job_store/ 文件夹）
     from app.services.pipeline_jobs import job_store

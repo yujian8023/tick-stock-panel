@@ -69,6 +69,8 @@ export const QK = {
 
   // Data / Pipeline
   dataStatus:           ['data-status'] as const,
+  dataQuality:          ['data-quality'] as const,
+  dataQualityDay:       (day: string) => ['data-quality-day', day] as const,
   pipelineJobs:         ['pipeline-jobs'] as const,
   pipelineJob:          (id: string) => ['pipeline-job', id] as const,
   extData:              ['ext-data'] as const,

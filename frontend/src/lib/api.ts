@@ -4013,6 +4013,14 @@ export const api = {
     ),
 
   dataStatus: () => request<DataStatus>('/api/data/status'),
+  dataQuality: (days = 10) =>
+    request<DataQualityOverview>(`/api/data/quality?days=${days}`),
+  dataQualityDay: (day: string) =>
+    request<DataQualityDayPublic>(`/api/data/quality/day/${day}`),
+  scanDataQuality: (days = 10) =>
+    request<DataQualityOverview>(`/api/data/quality/scan?days=${days}`, {
+      method: 'POST',
+    }),
   dataClear: () => request<{ deleted_files: number }>('/api/data/clear', { method: 'POST' }),
   refreshCache: () => request<{ ok: boolean }>('/api/data/refresh-cache', { method: 'POST' }),
   enrichedSchema: (table: string) => request<EnrichedField[]>(`/api/data/schema/${table}`),
@@ -5085,6 +5093,97 @@ export interface EnrichedField {
   name: string
   type: string
   desc: string
+}
+
+// ===== 数据质量台账 =====
+export type DataQualityStatus = 'ok' | 'partial' | 'failed' | 'empty' | 'unknown' | 'skipped'
+
+export interface DataQualityRetry {
+  status: 'pending' | 'exhausted' | 'not_needed' | string
+  attempts: number
+  next_retry_at: string | null
+  last_attempt_at?: string | null
+  last_error?: string | null
+}
+
+export interface DataQualityEntry {
+  key: string
+  label: string
+  status: DataQualityStatus
+  expected_count: number
+  actual_count: number
+  missing_count: number
+  missing_symbols: string[]
+  missing_truncated: boolean
+  extra_count: number
+  extra_symbols?: string[]
+  source: string
+  fetched_at: string
+  raw_path: string | null
+  raw_size: number | null
+  raw_sha256: string | null
+  note: string
+  stage_error?: string | null
+  stale?: boolean
+  last_ok_at?: string | null
+  last_attempt?: {
+    status: string
+    at: string
+    note?: string
+    source?: string | null
+  } | null
+  retry?: DataQualityRetry
+}
+
+export interface DataQualityDay {
+  date: string
+  manifest_exists: boolean
+  datasets: Record<string, DataQualityEntry | undefined>
+  note: string
+}
+
+export interface DataQualityPendingRetry {
+  date: string
+  dataset: string
+  label: string
+  status: DataQualityStatus
+  attempts: number
+  next_retry_at: string | null
+  last_error: string | null
+  missing_count: number
+}
+
+export interface DataQualityOverview {
+  ok?: boolean
+  window_days: number
+  generated_at: string
+  dataset_order: { key: string; label: string }[]
+  summary: Record<string, number> & {
+    ok: number
+    partial: number
+    failed: number
+    empty: number
+    unknown: number
+    skipped: number
+    pending_retry: number
+  }
+  days: DataQualityDay[]
+  pending_retries: DataQualityPendingRetry[]
+}
+
+export interface DataQualityDayPublic {
+  date: string
+  exists: boolean
+  overall: 'ok' | 'partial' | 'failed' | 'empty' | 'unknown'
+  stale: boolean
+  datasets: {
+    key: string
+    label: string
+    status: DataQualityStatus
+    missing_count: number
+    note: string
+  }[]
+  note: string
 }
 
 // ===== 扩展数据 =====
