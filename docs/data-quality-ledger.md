@@ -162,11 +162,40 @@ data/quality/date=YYYY-MM-DD/manifest.json
 - 容器内 `data_quality.day_public('2026-12-02')` 返回 `overall=partial`，只包含 `index_daily` 缺口 1，不含 `missing_symbols` / `raw_path`。
 - 容器重启后 `/api/data/quality/day/2026-12-02` 路由已注册；未登录返回 401 是全局会话中间件行为，登录用户可访问。
 
+## 指数零成交日与停牌过滤（2026-12-03）
+
+指数日 K / ETF 日 K 不再套用个股的停牌过滤。
+
+- 个股：`kline_sync._normalize_daily(drop_halt=True)` 继续按 `open==0 & high==0` 或 `volume==0 & amount==0` 丢弃停牌日，防止污染 MA/ATR。
+- 指数 / ETF：`sync_and_persist_index_daily`、`sync_and_persist_etf_daily` 传 `drop_halt=False`。原因是债券指数常有整日零成交、零成交额的**合法** bar（收盘价沿用平盘），按停牌丢弃会让指数序列出现空洞，台账也会误判为缺口且永远重试不回来。
+- 指标层同口径：`compute_enriched(..., drop_halt=False)` 也跳过停牌过滤，否则日K补齐了、`index_enriched` 仍会少一只，台账继续 `partial`。
+
+真实案例：`399289.SZ 碳中和债` 2026-12-02 的 bar 为开高低收 `124.509`、`volume=0`、`amount=0`，被旧逻辑当作停牌删除 → `index_daily` 长期 `598/599 partial`。`399299.SZ 深信中低` 在 11-11、11-13、11-23、11-30、12-01 同理。
+
+新入维表自动回补：
+
+- `sync_index_instruments` 对比同步前后的指数代码集合，新增代码 ≤ 100 只时自动回补最近 400 天日 K（覆盖 MA250 所需历史），只补新代码，不动其余标的。
+- 超过 100 只视为首次建库 / 大换血，跳过自动回补，交给盘后管道全量同步，避免 instruments 作业里跑重任务。
+- 回补失败只记 WARNING，不阻断维表同步；缺口由次日台账暴露。
+
+一次性回补脚本 `backend/scripts/backfill_index_daily.py`（merge-upsert，可重复执行）：
+
+```bash
+.venv/bin/python -m scripts.backfill_index_daily \
+    --symbols 399289.SZ,399299.SZ --start 2023-01-01
+```
+
+2026-12-03 实测：
+
+- 6 只新入维表指数（`932000.SH`、`988006/988007/988106/988107.SZ`、`988201.SZ`）回补 2025-11-01 起，+1590 行，11-06～11-13 从 592～593 恢复为 599。
+- 2 只债券指数回补 2023-01-01 起，+1898 行，12-02 与 11-30、12-01 恢复为 599；`399289.SZ` 12-02 的零成交 bar 已入库。
+- `test_index_daily_zero_volume.py`：5 项通过（个股仍过滤 / 指数保留 / 指数同步传参 / ETF 同步传参 / 新代码触发回补）；`test_data_quality.py` + `test_data_integrity.py` 47 项通过。
+
 ## 已知限制
 
 - 当前管道只保留规范化后的 Parquet，没有供应商原始响应；`raw_path` 指向 Parquet 分区，`raw_sha256` 是分区文件哈希，不是原始 HTTP 响应哈希。
 - `source` 是“管道来源组合”标注（如 `fuyao`、`tickflow/东财`、`本地计算`），不是逐请求供应商审计。
-- 指数长期缺 1 只时，每日都会是 `partial`，3 次后 `exhausted`；这属于真实持续缺口，需人工确认是否应从预期池剔除。
+- 指数“长期缺 1 只”已定位为债券指数零成交日被停牌过滤误删，修复后不再复现；若后续再出现同类 `partial`，先查是否又走了 `drop_halt=True` 的同步路径。
 - 股票日 K 的 3% 阈值是启发式：大幅停牌 / 退市潮可能超过阈值，需结合 `missing_symbols` 人工判断。
 - 重试只覆盖最近 5 天；更早缺口不自动回补，避免盘后管道每天全量拉历史。
 - 管理员“立即重试该日”会从该日起跑完整盘后管道，可能较慢；目前没有单数据集级重试按钮。

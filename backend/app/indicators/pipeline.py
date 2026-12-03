@@ -1129,18 +1129,25 @@ def compute_enriched(
     factors: pl.DataFrame | None = None,
     instruments: pl.DataFrame | None = None,
     historical_shares: pl.DataFrame | None = None,
+    *,
+    drop_halt: bool = True,
 ) -> pl.DataFrame:
     """对原始日 K 应用前复权 + 全量计算指标 + 信号, 产出完整 enriched (含全部指标列)。
 
     输入应包含至少: symbol, date, open, high, low, close, volume (可选 amount)。
     如果提供了 factors, 先应用前复权再算指标。
     如果提供了 instruments, 计算涨跌停信号和换手率。
+
+    drop_halt: 个股默认 True(停牌日会污染指标); 指数/ETF 传 False ——
+    债券指数零成交日仍是合法 bar, 丢掉会让 enriched 与日K口径不一致,
+    质量台账的 index_enriched 会永远少一只。
     """
     if raw.is_empty():
         return raw
 
     # 过滤停牌日 (会污染指标计算)
-    raw = filter_halt_days(raw)
+    if drop_halt:
+        raw = filter_halt_days(raw)
 
     if raw.is_empty():
         return raw

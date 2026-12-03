@@ -25,6 +25,13 @@ logger = logging.getLogger(__name__)
 # exchanges.get_instruments 查询的交易所(沪深京)
 _EXCHANGES = ["SH", "SZ", "BJ"]
 
+# 新入指数维表的代码自动回补窗口: 覆盖 MA250 所需历史, 避免新代码进表后
+# 最近几天全是空洞(2026-11-14 新增 932000/988xxx 时的真实问题)。
+NEW_INDEX_BACKFILL_DAYS = 400
+# 一次性新增超过该数量视为「首次建库/大换血」, 不在维表同步里回补,
+# 交给盘后管道的全量同步处理, 避免在 instruments 作业里跑重任务。
+NEW_INDEX_BACKFILL_MAX = 100
+
 
 def _quotes_to_index_instruments(resp) -> pl.DataFrame:
     """将 TickFlow quotes 响应(get_by_universes)规范为指数 instruments。
@@ -125,6 +132,16 @@ def sync_index_instruments(
     index_parts: list[pl.DataFrame] = []
     etf_parts: list[pl.DataFrame] = []
 
+    # 记录同步前的指数代码, 用于识别「新入维表」并自动回补历史日K
+    prev_index_symbols: set[str] = set()
+    if pull_index:
+        try:
+            prev_inst = repo.get_index_instruments()
+            if not prev_inst.is_empty() and "symbol" in prev_inst.columns:
+                prev_index_symbols = set(prev_inst["symbol"].to_list())
+        except Exception as e:  # noqa: BLE001
+            logger.debug("读取既有指数维表失败(按首次建库处理): %s", e)
+
     # 1) 免费通道:按开关分别拉 index / etf
     if pull_index:
         index_df = _fetch_instruments_by_type("index", "index")
@@ -160,11 +177,14 @@ def sync_index_instruments(
                     logger.debug("CN_Index universe supplement failed: %s", e)
 
     total = 0
+    new_index_symbols: list[str] = []
     if index_parts:
         index_inst = pl.concat(index_parts, how="diagonal_relaxed").unique(subset=["symbol"], keep="last").sort("symbol")
         if not index_inst.is_empty():
             repo.save_index_instruments(index_inst)
             total += index_inst.height
+            if prev_index_symbols:
+                new_index_symbols = sorted(set(index_inst["symbol"].to_list()) - prev_index_symbols)
     if etf_parts:
         etf_inst = pl.concat(etf_parts, how="diagonal_relaxed").unique(subset=["symbol"], keep="last").sort("symbol")
         if not etf_inst.is_empty():
@@ -176,7 +196,50 @@ def sync_index_instruments(
         return 0
     repo.refresh_index_views()
     logger.info("指数/ETF 标的同步完成: %d 只", total)
+
+    if new_index_symbols:
+        if len(new_index_symbols) <= NEW_INDEX_BACKFILL_MAX:
+            _backfill_new_index_daily(repo, new_index_symbols)
+        else:
+            logger.warning(
+                "新入指数维表 %d 只, 超过单次回补上限 %d, 交给盘后管道全量同步: 样例 %s",
+                len(new_index_symbols), NEW_INDEX_BACKFILL_MAX, new_index_symbols[:5],
+            )
     return total
+
+
+def _backfill_new_index_daily(repo: KlineRepository, symbols: list[str]) -> int:
+    """新入维表的指数: 自动回补最近 NEW_INDEX_BACKFILL_DAYS 天日K。
+
+    只补这些代码, 不动其余 599 只; 回补窗口覆盖 MA250, 保证 enriched 指标正确。
+    """
+    try:
+        from app.tickflow import policy
+        capset = policy.detect_capabilities(force=False)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("新指数回补跳过: 能力探测失败 (%s)", e)
+        return 0
+    if capset is None or not capset.has(Cap.KLINE_DAILY_BATCH):
+        logger.warning("新指数回补跳过: 当前档位无日K批量权限")
+        return 0
+
+    end_time = datetime.now()
+    start_time = end_time - timedelta(days=NEW_INDEX_BACKFILL_DAYS)
+    logger.info("新入指数维表 %d 只, 回补 %s 起日K: %s",
+                len(symbols), start_time.date(), symbols[:10])
+    try:
+        rows = sync_and_persist_index_daily(
+            repo, capset,
+            start_date=start_time,
+            end_date=end_time,
+            symbols_override=symbols,
+        )
+        logger.info("新入指数回补完成: %d 只 / +%d 行", len(symbols), rows)
+        return rows
+    except Exception as e:  # noqa: BLE001
+        # 回补失败不能阻断维表同步 —— 台账会在次日把缺口暴露出来
+        logger.warning("新入指数回补失败(不阻断维表同步): %s", e)
+        return 0
 
 
 def sync_etf_instruments(repo: KlineRepository) -> int:
@@ -237,12 +300,13 @@ def sync_and_persist_index_daily(
             batch_size=None,
             start_time=start_time,
             end_time=end_time,
+            drop_halt=False,  # 指数无停牌概念: 债券指数零成交日仍是合法 bar
         )
         if raw.is_empty():
             continue
 
         repo.append_index_daily(raw)
-        enriched = compute_enriched(raw, factors=None, instruments=None)
+        enriched = compute_enriched(raw, factors=None, instruments=None, drop_halt=False)
         repo.append_index_enriched(enriched)
         total_rows += raw.height
         logger.info("index/etf daily synced: %d/%d chunks, +%d rows", i + 1, len(chunks), raw.height)
@@ -372,6 +436,7 @@ def sync_and_persist_etf_daily(
             batch_size=None,
             start_time=start_time,
             end_time=end_time,
+            drop_halt=False,  # ETF 零成交日同样保留, 与指数同口径
         )
         if raw.is_empty():
             continue
@@ -383,7 +448,7 @@ def sync_and_persist_etf_daily(
         local = _load_local_etf_daily(repo, chunk)
         hist = local if not local.is_empty() else raw
         # ETF 使用复权和通用技术指标; 不传 instruments, 避免套用 A股涨跌停/连板逻辑。
-        enriched = compute_enriched(hist, factors=batch_factors, instruments=None)
+        enriched = compute_enriched(hist, factors=batch_factors, instruments=None, drop_halt=False)
         repo.append_etf_enriched(enriched)
         total_rows += raw.height
         logger.info("etf daily synced: %d/%d chunks, +%d rows", i + 1, len(chunks), raw.height)
