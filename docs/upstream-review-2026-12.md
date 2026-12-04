@@ -121,6 +121,23 @@
 - **验收**：构造毫秒/微秒混存分区，合并后无 schema 报错、无重复键；公开缺口接口能在本地数据里正确列出 12-03 那类“只有 1 根”的分区；停牌股不进入缺口清单。
 - **成本**：合并 0.5 人日，缺口体检 1 人日。
 
+**落地记录（2026-12-04，第一步：合并函数）**
+
+- `backend/app/services/kline_sync.py`：新增 `_minute_datetime_us()`（统一 `Datetime("us")`，含空帧也转 schema）、`_align_columns()`（按旧分区 schema 补齐/裁剪列）、`_merge_minute_frames()`。合并语义：默认新值覆盖同键旧值，但新帧缺列（如免费源无 `amount`）时沿用旧值，不再用 null 冲掉已有数据；`overwrite=False` 可切成"只补缺键"。
+- `_write_minute_partition` 改用新合并；未触及标的仍原样保留（issue #305 的写放大修复不回退）。
+- 现状核实：本地 25 个分钟分区当前全部是微秒精度，毫秒混存是**潜在**问题而非已发生事故；但 `pl.concat(ms, us)` 实测直接抛 `SchemaError: Datetime('μs') is incompatible with expected type Datetime('ms')`，历史迁移产物或第三方毫秒源一旦写入就会命中。
+- 测试：`test_minute_partition_merge.py` 增至 7 例（毫秒旧分区 + 微秒新写入、缺列不覆盖旧值、`overwrite=False` 只补缺、原有单股补齐/跨日/空 datetime 用例）。
+
+**落地记录（2026-12-04，第二步：缺口体检 + 管理端）**
+
+- 新增 `backend/app/services/minute_gaps.py`：按"交易日 × 标的"数根数，基准 240、容差 0.9（<216 记为"根数不足"）；当天按已开盘分钟折算；预期标的取当日日 K `volume > 0` 的标的，有日 K 无分钟行 → "整日缺失"；停牌（volume=0）不计缺口；明细上限 2000，默认返回 200。
+- `scope` 两档：`covered`（默认，只体检窗口内有分钟数据的标的，避免"分钟只预热 21 只"被误报成 99.6% 全市场缺失）、`all`（全市场日 K 分母，用于覆盖率审计）。
+- 新增只读接口 `GET /api/kline/minute-gaps?days&max_items&scope`（`require_admin`，不写数据、不触发拉取）。
+- 管理端：`frontend/src/components/data/MinuteGapsPanel.tsx`，挂在数据页「数据健康」下方；近 5/10/20 天切换、按日汇总（预期根数/体检标的/整日缺失/根数不足/覆盖率/中位根数）+ 问题明细徽章（前 40 条）。
+- 真实数据体检（覆盖近 4 天，`covered`）：`2026-12-03` 体检 20 只、仅 1 只有数据（19 整日缺失 + 1 根数不足，覆盖率 5%）；`2026-12-02` 全员有数据但 5 只根数不足（`300550.SZ` 51 根、`688206.SH` 76 根、`600015.SH` 142 根等）；`12-01` 全部 241 根正常。`all` 口径下 5576 只标的中仅 21 只有分钟数据，说明分钟 K 本身只覆盖预热子集——这不是缺口，是覆盖范围，默认口径已按此区分。
+- 测试：`test_minute_gaps.py` 6 例（covered 只报残缺、all 报整日缺失且排除停牌、当日按已开盘折算、明细截断不影响总数、交易时段边界 0/1/120/121/240）；回归 100 passed（`test_openapi_contract` 仍为既有漂移：`/api/paper/*` 5 个端点未同步快照）。
+- 部署验证：容器重启后首页 200、匿名访问缺口接口 401、路由已注册；前端 `index-BliAER3z.js` 已替换，`minute_gaps.py` 容器内 sha256 与本地一致。
+
 ---
 
 ## 三、P2：回测可信度（价值最高，建议分期，3 ~ 5 人日）

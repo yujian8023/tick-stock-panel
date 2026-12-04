@@ -872,13 +872,85 @@ def _datetime_to_ms(dt: datetime) -> int:
     return int(dt.timestamp() * 1000)
 
 
+_MINUTE_KEY = ["symbol", "datetime"]
+
+
+def _minute_datetime_us(df: pl.DataFrame) -> pl.DataFrame:
+    """把分钟帧的 datetime 统一成 Datetime("us")。
+
+    本地 TickFlow 分区写的是微秒, 新浪免费分钟源/历史迁移产物可能是毫秒;
+    两种精度直接 concat 会抛 schema 冲突, 表现为"某天分时突然白屏"。
+    """
+    if "datetime" not in df.columns:
+        return df
+    dtype = df.schema["datetime"]
+    if isinstance(dtype, pl.Datetime):
+        if dtype.time_unit == "us" and dtype.time_zone is None:
+            return df
+        return df.with_columns(pl.col("datetime").cast(pl.Datetime("us")))
+    if isinstance(dtype, pl.Date):
+        return df.with_columns(pl.col("datetime").cast(pl.Datetime("us")))
+    return df
+
+
+def _align_columns(df: pl.DataFrame, target: pl.DataFrame) -> pl.DataFrame:
+    """把 df 的列对齐到 target 的列集合/顺序: 缺列补 null(沿用 target dtype), 多列丢弃。"""
+    missing = [c for c in target.columns if c not in df.columns]
+    if missing:
+        df = df.with_columns([pl.lit(None, dtype=target.schema[c]).alias(c) for c in missing])
+    return df.select(target.columns)
+
+
+def _merge_minute_frames(
+    existing: pl.DataFrame, new_rows: pl.DataFrame, *, overwrite: bool = True,
+) -> pl.DataFrame:
+    """合并同一交易日的分钟帧: 统一微秒精度, 按 symbol+datetime 去重。
+
+    - overwrite=True (默认): 同键以新帧为准, 但新帧缺列(如免费源无 amount)时
+      保留旧值, 不用 null 覆盖已有数据。
+    - overwrite=False: 只插入缺失键, 已有行原值保留 (上游 32d90927 语义,
+      用于"重复拉取不应把本地更完整的行冲掉"的场景)。
+
+    两侧列集合不一致时按 existing 的 schema 补齐/裁剪, 避免 diagonal 拼接后
+    "新行缺列 → 旧值被 null 覆盖"。
+    """
+    existing = _minute_datetime_us(existing)
+    new_rows = _minute_datetime_us(new_rows)
+    new_rows = new_rows.unique(subset=_MINUTE_KEY, keep="last")
+    new_rows = _align_columns(new_rows, existing)
+
+    keys = new_rows.select(_MINUTE_KEY)
+    missing = new_rows.join(existing.select(_MINUTE_KEY), on=_MINUTE_KEY, how="anti")
+    if not overwrite:
+        return pl.concat([existing, missing], how="vertical_relaxed").sort(*_MINUTE_KEY)
+
+    kept = existing.join(keys, on=_MINUTE_KEY, how="anti")
+    overlap = existing.join(keys, on=_MINUTE_KEY, how="semi")
+    if not overlap.is_empty():
+        repaired = overlap.join(new_rows, on=_MINUTE_KEY, how="left", suffix="__new")
+        repaired = repaired.select(
+            [pl.col(c) for c in _MINUTE_KEY]
+            + [
+                pl.coalesce(pl.col(f"{c}__new"), pl.col(c)).alias(c)
+                for c in existing.columns
+                if c not in _MINUTE_KEY
+            ]
+        )
+    else:
+        repaired = overlap
+    merged = pl.concat([kept, repaired, missing], how="vertical_relaxed")
+    return merged.sort(*_MINUTE_KEY)
+
+
 def _write_minute_partition(df: pl.DataFrame, minute_dir) -> int:
-    """按 _trade_date 分区落盘分钟 K (读旧→concat→unique→原子写)。返回写入行数。
+    """按 _trade_date 分区落盘分钟 K (读旧→合并→原子写)。返回写入行数。
 
     抽自原 sync_and_persist_minute 末尾的循环, 供流式落盘 (每段一次) 与一次性迁移共用。
+    合并走 _merge_minute_frames: 毫秒/微秒混存不再 schema 冲突, 重复键只补缺。
     """
     if df.is_empty():
         return 0
+    df = _minute_datetime_us(df)
     df = df.with_columns(pl.col("datetime").dt.date().alias("_trade_date"))
     written = 0
     for day_df in df.partition_by("_trade_date"):
@@ -890,15 +962,15 @@ def _write_minute_partition(df: pl.DataFrame, minute_dir) -> int:
             if "datetime" in existing.columns:
                 existing = existing.filter(pl.col("datetime").is_not_null())
             new_rows = day_df.drop("_trade_date")
-            # 只对本次触及的 symbol 合并去重, 未触及行原样保留: 单股补齐时避免
+            # 只对本次触及的 symbol 合并, 未触及行原样保留: 单股补齐时避免
             # 为合并几行数据把全市场分区整体 unique 的写放大 (issue #305)。
             touched = new_rows["symbol"].unique().to_list()
             same = existing.filter(pl.col("symbol").is_in(touched))
             other = existing.filter(~pl.col("symbol").is_in(touched))
-            merged = pl.concat([same, new_rows]).unique(
-                subset=["symbol", "datetime"], keep="last",
+            merged = _merge_minute_frames(same, new_rows)
+            day_df = pl.concat(
+                [_minute_datetime_us(other), merged], how="vertical_relaxed",
             )
-            day_df = pl.concat([other, merged])
         else:
             day_df = day_df.drop("_trade_date")
         day_df = day_df.sort("symbol", "datetime")

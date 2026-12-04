@@ -48,6 +48,7 @@ import { ScheduleEditor } from '@/components/data/ScheduleEditor'
 import { ExtendHistoryPanel } from '@/components/data/ExtendHistoryPanel'
 import { RepairDailyPanel } from '@/components/data/RepairDailyPanel'
 import { DataHealthPanel } from '@/components/data/DataHealthPanel'
+import { MinuteGapsPanel } from '@/components/data/MinuteGapsPanel'
 import { EnrichedRebuildPanel } from '@/components/data/EnrichedRebuildPanel'
 import { MinuteSyncConfig } from '@/components/data/MinuteSyncConfig'
 import { RegimeConfigCard } from '@/components/data/RegimeConfigCard'
@@ -998,6 +999,9 @@ function DataPanel() {
           isRunning={!!activeJobId || retryQualityDay.isPending}
           onRetry={(date) => retryQualityDay.mutate(date)}
         />
+
+        {/* 分钟K完整性 */}
+        <MinuteGapsPanel />
 
         {/* 同步历史 */}
         <div>

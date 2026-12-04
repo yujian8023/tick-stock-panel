@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from functools import lru_cache
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
@@ -1206,6 +1206,28 @@ def get_minute(
             "prev_close": prev_close,
         },
         pref_key="minute_batch_compress",
+    )
+
+
+@router.get("/minute-gaps")
+def minute_gaps(
+    request: Request,
+    days: int = Query(10, ge=1, le=60, description="回看自然日数"),
+    max_items: int = Query(200, ge=1, le=2000, description="明细上限"),
+    scope: Literal["covered", "all"] = Query(
+        "covered", description="covered=只体检有分钟数据的标的; all=全市场日K标的",
+    ),
+    _: dict = Depends(require_admin),
+):
+    """分钟K缺口体检 (只读): 按日汇总覆盖情况 + 残缺/整日缺失明细。
+
+    判据见 app/services/minute_gaps.py; 修复仍走 POST /api/kline/sync_minute_single。
+    """
+    from app.services import minute_gaps as svc
+
+    return svc.scan_minute_gaps(
+        request.app.state.repo.store.data_dir,
+        days=days, max_items=max_items, scope=scope,
     )
 
 

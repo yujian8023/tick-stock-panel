@@ -106,3 +106,70 @@ def test_existing_null_datetime_rows_are_dropped_on_merge(tmp_path):
     stored = _read(out)
     assert stored["datetime"].null_count() == 0
     assert stored.height == 2
+
+
+# ── 毫秒/微秒混存 (本地 TickFlow 分区 vs 新浪免费源) ────────────────────────
+
+def _bars_us(spec, unit="us"):
+    rows = [
+        {"symbol": sym, "datetime": datetime.fromisoformat(dt), "close": px}
+        for sym, bars in spec.items()
+        for dt, px in bars
+    ]
+    df = pl.DataFrame(rows)
+    return df.with_columns(pl.col("datetime").cast(pl.Datetime(unit)))
+
+
+def test_ms_partition_merges_with_us_input(tmp_path):
+    """旧分区是毫秒精度时, 写入微秒帧不能抛 schema 冲突, 且不产生重复键。"""
+    minute_dir = tmp_path / "kline_minute"
+    out = minute_dir / "date=2026-01-05" / "part.parquet"
+    out.parent.mkdir(parents=True)
+    _bars_us({"000001.SZ": [("2026-01-05 09:31:00", 10.0)]}, unit="ms").write_parquet(out)
+
+    _write_minute_partition(
+        _bars_us({"000001.SZ": [("2026-01-05 09:31:00", 10.1),
+                                ("2026-01-05 09:32:00", 10.2)]}),
+        minute_dir,
+    )
+
+    stored = _read(out)
+    assert str(stored.schema["datetime"]) == "Datetime(time_unit='us', time_zone=None)"
+    assert stored.height == 2
+    assert stored["close"].to_list() == [10.1, 10.2]
+    assert stored.select(["symbol", "datetime"]).unique().height == stored.height
+
+
+def test_missing_columns_do_not_null_out_existing_values(tmp_path):
+    """新帧缺 amount 列时, 同键旧行的 amount 必须保留, 不能被 null 覆盖。"""
+    from app.services.kline_sync import _merge_minute_frames
+
+    existing = pl.DataFrame({
+        "symbol": ["000001.SZ", "000001.SZ"],
+        "datetime": [
+            datetime(2026, 1, 5, 9, 31),
+            datetime(2026, 1, 5, 9, 32),
+        ],
+        "close": [10.0, 10.1],
+        "amount": [1000.0, 2000.0],
+    })
+    new = pl.DataFrame({
+        "symbol": ["000001.SZ"],
+        "datetime": [datetime(2026, 1, 5, 9, 31)],
+        "close": [10.05],
+    })
+    merged = _merge_minute_frames(existing, new)
+    row = merged.filter(pl.col("datetime") == datetime(2026, 1, 5, 9, 31)).row(0, named=True)
+    assert row["close"] == 10.05      # 新值覆盖
+    assert row["amount"] == 1000.0    # 缺列沿用旧值
+
+
+def test_overwrite_false_keeps_existing_values(tmp_path):
+    """overwrite=False 时重复拉取只补缺, 不改已有键。"""
+    from app.services.kline_sync import _merge_minute_frames
+
+    existing = _bars_us({"000001.SZ": [("2026-01-05 09:31:00", 10.0)]})
+    new = _bars_us({"000001.SZ": [("2026-01-05 09:31:00", 99.0),
+                                  ("2026-01-05 09:32:00", 10.2)]})
+    merged = _merge_minute_frames(existing, new, overwrite=False)
+    assert merged["close"].to_list() == [10.0, 10.2]

@@ -4024,6 +4024,8 @@ export const api = {
   dataStatus: () => request<DataStatus>('/api/data/status'),
   dataQuality: (days = 10) =>
     request<DataQualityOverview>(`/api/data/quality?days=${days}`),
+  minuteGaps: (days = 10, scope: 'covered' | 'all' = 'covered') =>
+    request<MinuteGapReport>(`/api/kline/minute-gaps?days=${days}&scope=${scope}`),
   dataQualityDay: (day: string) =>
     request<DataQualityDayPublic>(`/api/data/quality/day/${day}`),
   scanDataQuality: (days = 10) =>
@@ -5102,6 +5104,37 @@ export interface EnrichedField {
   name: string
   type: string
   desc: string
+}
+
+// ===== 分钟K缺口体检 =====
+export type MinuteGapKind = 'short' | 'missing'
+
+export interface MinuteGapIssue {
+  date: string
+  symbol: string
+  bars: number
+  expected: number
+  kind: MinuteGapKind
+}
+
+export interface MinuteGapDay {
+  date: string
+  expected_bars: number
+  universe: number
+  covered: number
+  missing: number
+  short: number
+  coverage_pct: number | null
+  median_bars: number
+  min_bars: number
+}
+
+export interface MinuteGapReport {
+  days_scanned: number
+  total_issues: number
+  summary: MinuteGapDay[]
+  issues: MinuteGapIssue[]
+  truncated: boolean
 }
 
 // ===== 数据质量台账 =====
