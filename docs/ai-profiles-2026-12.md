@@ -103,9 +103,9 @@ current_ai_context_window / generate_ai_text / 助手流式` 都经由这几个�
 
 ## 验证
 
-- 新增 `backend/tests/test_ai_profiles.py` 17 例：CRUD、首个模型自动启用、切换、脱敏、旧配置迁移幂等、
+- 新增 `backend/tests/test_ai_profiles.py` 18 例：CRUD、首个模型自动启用、切换、脱敏、旧配置迁移幂等、
   Key 留空沿用、删除启用项顺位、删除最后一个回落旧配置、上限、非法入参、悬空 `active_id`、
-  启用模型缺数值字段时用默认值而非旧配置。
+  启用模型缺数值字段时用默认值而非旧配置；compat 模型不允许保存成无 Key 状态。
 - 回归：`tests/test_ai_provider.py` 等 AI 相关用例中，除容器缺 `pytest-asyncio` 导致的 `async def` 用例失败外，
   其余通过；全量 `tests/test_*.py` 失败项均为既有环境问题（无 pytest-asyncio、401 会话、缓存/数据依赖），
   未出现指向 `ai_profiles / get_ai_config / secrets_store` 的失败。
