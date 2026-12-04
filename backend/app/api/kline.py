@@ -1231,6 +1231,47 @@ def minute_gaps(
     )
 
 
+@router.post("/minute-gap-fill")
+async def minute_gap_fill(
+    request: Request,
+    body: dict | None = None,
+    _: dict = Depends(require_admin),
+):
+    """手动触发分钟K缺口补缺: 体检 → 免费源取数 → 合并落盘。
+
+    定时任务每天 16:45 自动跑一次 (preferences.minute_gap_fill_enabled);
+    本接口供管理端「立即补缺」按钮使用。body 可选:
+    { "days": 3, "max_symbols": 200, "dry_run": false }
+    """
+    import asyncio
+
+    from app.services import minute_gap_fill as svc
+    from app.services import preferences
+
+    payload = body or {}
+    days = payload.get("days", preferences.get_minute_gap_fill_days())
+    max_symbols = payload.get("max_symbols", preferences.get_minute_gap_fill_max_symbols())
+    dry_run = payload.get("dry_run", False)
+    for name, value in (("days", days), ("max_symbols", max_symbols)):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise HTTPException(status_code=400, detail=f"{name} 必须是整数")
+    if not 1 <= days <= 6:
+        raise HTTPException(status_code=400, detail="days 必须在 1 到 6 之间")
+    if not 1 <= max_symbols <= 2000:
+        raise HTTPException(status_code=400, detail="max_symbols 必须在 1 到 2000 之间")
+    if not isinstance(dry_run, bool):
+        raise HTTPException(status_code=400, detail="dry_run 必须是布尔值")
+
+    repo = request.app.state.repo
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(
+        _long_task_executor,
+        lambda: svc.run(
+            repo, days=days, max_symbols=max_symbols, dry_run=dry_run,
+        ),
+    )
+
+
 @router.post("/sync")
 def sync_symbol(
     request: Request,

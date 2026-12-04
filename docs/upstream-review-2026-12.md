@@ -145,6 +145,15 @@
 - 回补后 `scan_minute_gaps(days=4, covered)` 的 issue 归零：`12-03` 由 20 只里仅 1 只有数据（5%）恢复到 20 只全覆盖，单日最少 237 根、`12-02` 21 只最少 239 根；免费源本身无 09:30 竞价根，故达不到本地 241 根，但在 216 根容差内。
 - 这条链路也是后续自动补缺的默认方案：免费源取数 → `_write_minute_partition` 合并，不依赖分钟 SDK 能力。
 
+**第三步：自动补缺任务（2026-12-04）**
+
+- 新增 `backend/app/services/minute_gap_fill.py`：`plan()` 复用缺口体检（`scope=covered`）产出"日期从旧到新"的补缺清单，`run()` 逐票拉免费源、按日切片、经合并函数落盘。老日期先补，因为免费源窗口只有约 5 个交易日，拖一天就永远拉不到了。
+- 安全阀：①口径校验——用本地已有交易日的收盘价与免费源比对，偏差 >0.5% 视为复权口径不一致，整只跳过（宁缺勿错，混口径会画断分时）；②`covered` 口径，不对全市场扫射；③单轮标的默认 200、耗时上限 900s；④进程内互斥，上一轮没跑完直接跳过；⑤单票失败不阻断其余；⑥无法校验口径的标的计入 `basis_unverified` 但仍写入（该票没有历史分钟，不存在混口径断裂）。
+- 定时：工作日 **16:45** 注册 `minute_gap_fill` job（排在盘后管道之后，避免同时写分区）；开关 `minute_gap_fill_enabled`（默认开，与需要 `kline.minute.batch` 的 `minute_sync_enabled` 解耦）、回看天数 `minute_gap_fill_days`（默认 3）、单轮上限 `minute_gap_fill_max_symbols`（默认 200）。
+- 手动：`POST /api/kline/minute-gap-fill`（admin，body `{days,max_symbols,dry_run}`），管理端缺口面板加「立即补缺」按钮，完成后回显"计划/落盘/口径不符/无源/失败/剩余缺口"。
+- 测试：`test_minute_gap_fill.py` 7 例（缺失优先排序、落盘清缺口且不碰未触及标的、二次运行幂等、口径不符跳过、上限截断、dry-run 不写、无源计数）；补缺链路 + 接口回归 23 passed（`test_openapi_contract` 仍为既有 `/api/paper/*` 漂移）。
+- 部署验证：容器重启后首页 200、匿名 POST 该接口 401、`app.routes` 含 `/api/kline/minute-gap-fill`；线上 `index-BE5tu8Ye.js` + `Data-B2Lusr0H.js` 引用均 200，真实数据 `dry_run` 试跑 `planned=0`（当前无缺口）。
+
 ---
 
 ## 三、P2：回测可信度（价值最高，建议分期，3 ~ 5 人日）

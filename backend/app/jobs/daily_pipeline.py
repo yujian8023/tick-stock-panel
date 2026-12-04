@@ -1653,6 +1653,40 @@ def start_scheduler(repo: KlineRepository, capset: CapabilitySet) -> AsyncIOSche
         replace_existing=True,
     )
 
+    # 盘后(16:45): 分钟K缺口自动补缺。放在盘后管道(默认 15:35 起, 通常 <60 分钟)
+    # 之后, 避免和日K/分钟批量同时写同一批分区。只补"窗口内有过分钟数据"的标的,
+    # 走免费源按日回填; 无 kline.minute.batch 能力时这是唯一的分钟补数通道。
+    def _minute_gap_fill_task():
+        from app.services import minute_gap_fill
+        from app.services import preferences as _prefs_gap
+
+        if not _prefs_gap.get_minute_gap_fill_enabled():
+            logger.info("minute_gap_fill skipped: disabled")
+            return {"skipped": "disabled"}
+        app_state = _get_app_state()
+        repo_live = getattr(app_state, "repo", None) or repo
+        stat = minute_gap_fill.run(
+            repo_live,
+            days=_prefs_gap.get_minute_gap_fill_days(),
+            max_symbols=_prefs_gap.get_minute_gap_fill_max_symbols(),
+        )
+        logger.info(
+            "scheduled minute_gap_fill: status=%s planned=%s filled=%s bars=%s remaining=%s",
+            stat.get("status"), stat.get("planned"), stat.get("filled"),
+            stat.get("bars"), stat.get("remaining_issues"),
+        )
+        return stat
+
+    scheduler.add_job(
+        _minute_gap_fill_task,
+        trigger=CronTrigger(day_of_week="mon-fri",
+                            hour=16, minute=45,
+                            timezone="Asia/Shanghai"),
+        id="minute_gap_fill",
+        misfire_grace_time=3600,
+        replace_existing=True,
+    )
+
     # 晚间: ETF 净申购当日补算。上交所 ETF 份额在 T 日晚间(约 23:00)才披露,
     # 15:35 的盘后管道只能拿到 T-1, 宽表 etf_net_sub_* 因此常年滞后一天。
     # 这里 23:10 补拉当日份额并强制 rebuild(不能用 sync_after_pipeline: 它按

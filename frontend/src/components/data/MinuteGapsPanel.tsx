@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Activity, AlertTriangle, CheckCircle2, Loader2, RefreshCw } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Activity, AlertTriangle, CheckCircle2, Loader2, RefreshCw, Wrench } from 'lucide-react'
 import { api } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { SectionTitle } from '@/components/data/SectionTitle'
@@ -14,11 +14,19 @@ function kindLabel(kind: string) {
 
 export function MinuteGapsPanel() {
   const [days, setDays] = useState<number>(10)
+  const qc = useQueryClient()
   const gaps = useQuery({
     queryKey: QK.minuteGaps(days),
     queryFn: () => api.minuteGaps(days),
     staleTime: 60_000,
   })
+  const fill = useMutation({
+    mutationFn: () => api.minuteGapFill({ days }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: QK.minuteGaps(days) })
+    },
+  })
+  const fillResult = fill.data
 
   const report = gaps.data
   const issues = report?.issues ?? []
@@ -49,6 +57,18 @@ export function MinuteGapsPanel() {
           ))}
           <button
             type="button"
+            disabled={fill.isPending}
+            onClick={() => fill.mutate()}
+            className="inline-flex items-center gap-1.5 rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-[11px] text-accent transition-colors hover:bg-accent/15 disabled:opacity-50"
+            title="用免费源回填近 3 天缺口（每天 16:45 也会自动跑一次）"
+          >
+            {fill.isPending
+              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              : <Wrench className="h-3.5 w-3.5" />}
+            {fill.isPending ? '补缺中…' : '立即补缺'}
+          </button>
+          <button
+            type="button"
             disabled={gaps.isFetching}
             onClick={() => gaps.refetch()}
             className="inline-flex items-center gap-1.5 rounded-md border border-border bg-elevated/40 px-2.5 py-1.5 text-[11px] text-secondary transition-colors hover:text-foreground disabled:opacity-50"
@@ -67,6 +87,26 @@ export function MinuteGapsPanel() {
       <p className="mt-0.5 text-[10px] text-muted/80">
         只体检近窗口内有分钟数据的标的，避免把“分钟 K 本就只预热部分标的”误报成全市场缺失。
       </p>
+
+      {fillResult && (
+        <div className={`mt-2 rounded-md border px-2.5 py-1.5 text-[10px] ${
+          fillResult.status === 'ok' && fillResult.failed === 0
+            ? 'border-bear/30 bg-bear/10 text-bear'
+            : 'border-warn/30 bg-warn/10 text-warn'
+        }`}>
+          补缺完成：计划 {fillResult.planned} 条（{fillResult.symbols} 只），落盘 {fillResult.filled} 条 / {fillResult.bars} 根
+          {' · '}口径不符 {fillResult.basis_mismatch} 条
+          {' · '}无源 {fillResult.skipped_no_source} 条
+          {' · '}失败 {fillResult.failed} 条
+          {' · '}剩余缺口 {fillResult.remaining_issues ?? '—'} 条
+          {' · '}耗时 {fillResult.elapsed_s}s
+        </div>
+      )}
+      {fill.isError && (
+        <div className="mt-2 rounded-md border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-[10px] text-danger">
+          补缺失败：{String(fill.error)}
+        </div>
+      )}
 
       <div className="mt-3 rounded-card border border-border overflow-hidden">
         {gaps.isLoading ? (
@@ -161,7 +201,7 @@ export function MinuteGapsPanel() {
         )}
       </div>
       <p className="mt-1.5 text-[10px] text-muted/80">
-        修复：在下方「分钟同步」按标的/日期重拉（`POST /api/kline/sync_minute_single`），重拉后重新体检即可看到覆盖恢复。
+        修复：点「立即补缺」用免费源回填近 3 天缺口（每天 16:45 也会自动跑一次）；也可在下方「分钟同步」按标的重拉，重拉后重新体检即可看到覆盖恢复。
       </p>
     </div>
   )

@@ -4026,6 +4026,12 @@ export const api = {
     request<DataQualityOverview>(`/api/data/quality?days=${days}`),
   minuteGaps: (days = 10, scope: 'covered' | 'all' = 'covered') =>
     request<MinuteGapReport>(`/api/kline/minute-gaps?days=${days}&scope=${scope}`),
+  minuteGapFill: (body?: { days?: number; max_symbols?: number; dry_run?: boolean }) =>
+    request<MinuteGapFillResult>('/api/kline/minute-gap-fill', {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+      timeoutMs: 900_000,
+    }),
   dataQualityDay: (day: string) =>
     request<DataQualityDayPublic>(`/api/data/quality/day/${day}`),
   scanDataQuality: (days = 10) =>
@@ -5135,6 +5141,25 @@ export interface MinuteGapReport {
   summary: MinuteGapDay[]
   issues: MinuteGapIssue[]
   truncated: boolean
+}
+
+export interface MinuteGapFillResult {
+  status: string
+  dry_run: boolean
+  days: number
+  scanned_issues: number
+  planned: number
+  truncated: boolean
+  symbols: number
+  filled: number
+  bars: number
+  skipped_no_source: number
+  basis_mismatch: number
+  basis_unverified: number
+  failed: number
+  elapsed_s: number
+  remaining_issues: number | null
+  error?: string
 }
 
 // ===== 数据质量台账 =====

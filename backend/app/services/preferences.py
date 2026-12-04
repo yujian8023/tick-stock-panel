@@ -213,6 +213,26 @@ def get_minute_sync_segment_days() -> int:
     """
     return max(5, min(30, load().get("minute_sync_segment_days", 20)))
 
+
+def get_minute_gap_fill_enabled() -> bool:
+    """盘后分钟K自动补缺开关, 默认开。
+
+    与 minute_sync_enabled 解耦: 后者控制"全市场批量同步", 需要
+    kline.minute.batch 能力; 本开关只控制"用免费源补已发现的缺口",
+    免费源环境下也能用, 因此默认开启。
+    """
+    return bool(load().get("minute_gap_fill_enabled", True))
+
+
+def get_minute_gap_fill_days() -> int:
+    """自动补缺回看的自然日数。默认 3, 上限 6 (免费源 1 分钟线约 5 个交易日)。"""
+    return max(1, min(6, load().get("minute_gap_fill_days", 3)))
+
+
+def get_minute_gap_fill_max_symbols() -> int:
+    """单轮补缺的标的上限。默认 200, 范围 [1, 2000]。"""
+    return max(1, min(2000, load().get("minute_gap_fill_max_symbols", 200)))
+
 # ===== 盘中分钟增量刷新 (Expert 专有) =====
 
 # 稳态轮为 intraday.universe 单请求增量, 无脉冲并发, 间隔可低至 3s;
