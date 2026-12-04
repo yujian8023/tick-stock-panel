@@ -3,10 +3,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Save, Loader2, Check, Wifi, WifiOff, Eye, EyeOff, Shield,
   Shuffle, Plug, Zap, Settings2, ExternalLink, Trash2,
-  Terminal, ChevronDown,
+  Terminal, ChevronDown, Plus, Pencil, Boxes, Gauge,
 } from 'lucide-react'
 import { useSettings } from '@/lib/useSharedQueries'
-import { api, type SettingsState } from '@/lib/api'
+import { api, type AiProfile } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { useCardFlash, cardFlashCls } from '@/lib/useCardFlash'
 
@@ -82,6 +82,17 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
   const settings = useSettings()
   const s = settings.data
 
+  // 模型库
+  const [profiles, setProfiles] = useState<AiProfile[]>([])
+  const [activeId, setActiveId] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [profileName, setProfileName] = useState('')
+  const [listBusy, setListBusy] = useState('')
+  const [profileMsg, setProfileMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<AiProfile | null>(null)
+  const [confirmClear, setConfirmClear] = useState(false)
+
+  // 当前编辑的模型字段
   const [provider, setProvider] = useState(OPENAI_COMPAT_PROVIDER)
   const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
@@ -89,15 +100,17 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
   const [reasoningEffort, setReasoningEffort] = useState(DEFAULT_REASONING_EFFORT)
   const [codexModel, setCodexModel] = useState('')
   const [codexReasoningEffort, setCodexReasoningEffort] = useState('')
-  const [codexCommand, setCodexCommand] = useState(CODEX_COMMAND)
+  const [maxOutputTokens, setMaxOutputTokens] = useState('16384')
+  const [contextWindow, setContextWindow] = useState('128000')
+  const [showKey, setShowKey] = useState(false)
+  const [modelSaved, setModelSaved] = useState(false)
+
+  // 全局运行设置 (不属于某个模型)
   const [customUa, setCustomUa] = useState(false)
   const [userAgent, setUserAgent] = useState('')
-  const [maxOutputTokens, setMaxOutputTokens] = useState('')
-  const [contextWindow, setContextWindow] = useState('')
-  const [roundCheckpoint, setRoundCheckpoint] = useState('')
-  const [showKey, setShowKey] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [confirmClear, setConfirmClear] = useState(false)
+  const [roundCheckpoint, setRoundCheckpoint] = useState('100')
+  const [globalsSaved, setGlobalsSaved] = useState(false)
+
   // 赞助商预设的模型列表下拉（/models 接口 + 关键词过滤）
   const [modelsOpen, setModelsOpen] = useState(false)
   const [modelsLoading, setModelsLoading] = useState(false)
@@ -106,159 +119,238 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
   const [modelFilter, setModelFilter] = useState('')
   const modelBoxRef = useRef<HTMLDivElement | null>(null)
   const [testing, setTesting] = useState(false)
+  const [formTesting, setFormTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null)
   const [selectedPresetLabel, setSelectedPresetLabel] = useState(PRESETS[0].label)
   const directDrafts = useRef({
     custom: { baseUrl: '', model: '' },
     openai: { baseUrl: 'https://api.openai.com/v1', model: DEFAULT_OPENAI_MODEL },
   })
-  const draftsInitialized = useRef(false)
 
   const isCodexProvider = provider === CODEX_PROVIDER
   const isOpenAIProvider = provider === OPENAI_PROVIDER
+  const isNewProfile = editingId === null
   const savedCodexProvider = s?.ai_provider === CODEX_PROVIDER
   const configured = s?.ai_configured ?? (savedCodexProvider ? !!(s?.ai_codex_command ?? CODEX_COMMAND) : s?.has_ai_key)
   const selectedPreset = PRESETS.find(p => p.label === selectedPresetLabel) ?? PRESETS[0]
-  const configTitle = isCodexProvider ? 'Codex CLI 配置' : isOpenAIProvider ? 'OpenAI 配置' : selectedPreset.custom ? '自定义配置' : `${selectedPreset.label} 配置`
-  const savedCodexModel = s?.ai_codex_model ?? (savedCodexProvider ? (s?.ai_model ?? '') : '')
-  const savedCodexEffort = s?.ai_codex_reasoning_effort ?? ''
-  const savedCodexOptionKnown = CODEX_MODEL_OPTIONS.some(option =>
-    option.model === savedCodexModel && option.effort === savedCodexEffort,
+
+  const codexOptionKnown = CODEX_MODEL_OPTIONS.some(option =>
+    option.model === codexModel && option.effort === codexReasoningEffort,
   )
-  const savedCodexOption: CodexModelOption | null =
-    (savedCodexModel || savedCodexEffort) && !savedCodexOptionKnown
+  const formCodexOption: CodexModelOption | null =
+    (codexModel || codexReasoningEffort) && !codexOptionKnown
       ? {
-          label: `${codexModelLabel(savedCodexModel, savedCodexEffort)}（当前配置）`,
+          label: `${codexModelLabel(codexModel, codexReasoningEffort)}（当前配置）`,
           value: SAVED_CODEX_OPTION_VALUE,
-          model: savedCodexModel,
-          effort: savedCodexEffort,
-          hint: '保留项目中已保存的模型与推理档；此兼容项不可编辑',
+          model: codexModel,
+          effort: codexReasoningEffort,
+          hint: '保留该模型已保存的模型与推理档；此兼容项不可编辑',
         }
       : null
-  const codexModelOptions = savedCodexOption
-    ? [savedCodexOption, ...CODEX_MODEL_OPTIONS]
+  const codexModelOptions = formCodexOption
+    ? [formCodexOption, ...CODEX_MODEL_OPTIONS]
     : CODEX_MODEL_OPTIONS
   const selectedCodexModelOption = codexModelOptions.find(option =>
     option.model === codexModel && option.effort === codexReasoningEffort,
   ) ?? CODEX_MODEL_OPTIONS[0]
   const codexModelSelectValue = selectedCodexModelOption.value
-  const canSave = isCodexProvider ? true : !!baseUrl.trim() && !!model.trim()
 
+
+  const canSave = !!profileName.trim() && (isCodexProvider
+    ? true
+    : !!baseUrl.trim() && !!model.trim() && (!isNewProfile || !!apiKey.trim()))
+
+  function applyLocalDefaults() {
+    setProvider(OPENAI_COMPAT_PROVIDER)
+    setSelectedPresetLabel(PRESETS[0].label)
+    setBaseUrl('')
+    setModel('')
+    setApiKey('')
+    setReasoningEffort(DEFAULT_REASONING_EFFORT)
+    setCodexModel('')
+    setCodexReasoningEffort('')
+    setMaxOutputTokens('16384')
+    setContextWindow('128000')
+    setTestResult(null)
+  }
+
+  function resetDraft() {
+    setEditingId(null)
+    setProfileName('')
+    applyLocalDefaults()
+  }
+
+  function applyProfile(p: AiProfile) {
+    const codex = p.provider === CODEX_PROVIDER
+    const preset = findPreset(p.provider, p.base_url, p.codex_command || CODEX_COMMAND)
+    setEditingId(p.id)
+    setProfileName(p.name)
+    setProvider(p.provider)
+    setSelectedPresetLabel(preset.label)
+    setBaseUrl(codex ? '' : p.base_url)
+    setModel(codex ? '' : p.model)
+    setReasoningEffort(p.reasoning_effort || DEFAULT_REASONING_EFFORT)
+    setCodexModel(codex ? p.model : '')
+    setCodexReasoningEffort(codex ? (p.codex_reasoning_effort || '') : '')
+    setMaxOutputTokens(String(p.max_output_tokens ?? 16384))
+    setContextWindow(String(p.context_window ?? 128000))
+    setApiKey('')
+    setTestResult(null)
+    if (preset.custom) directDrafts.current.custom = { baseUrl: p.base_url, model: p.model }
+    if (p.provider === OPENAI_PROVIDER) directDrafts.current.openai = { baseUrl: p.base_url, model: p.model }
+  }
+
+  const reloadList = async () => {
+    const data = await api.aiProfiles()
+    setProfiles(data.profiles)
+    setActiveId(data.active_id)
+    return data
+  }
+
+  // 首次进入: 拉模型库 (后端会把旧单套配置自动迁移成「默认模型」), 并载入启用模型
+  useEffect(() => {
+    let cancelled = false
+    api.aiProfiles()
+      .then(data => {
+        if (cancelled) return
+        setProfiles(data.profiles)
+        setActiveId(data.active_id)
+        const active = data.profiles.find(p => p.id === data.active_id)
+        if (active) applyProfile(active)
+        else resetDraft()
+        if (data.migrated_legacy) {
+          setProfileMsg({ ok: true, text: '已把原有 AI 配置迁移为「默认模型」' })
+          qc.invalidateQueries({ queryKey: QK.settings })
+        }
+      })
+      .catch((e: any) => setProfileMsg({ ok: false, text: String(e?.message ?? '读取模型库失败') }))
+    return () => { cancelled = true }
+  }, [])
+
+  // 全局项从 settings 同步 (与模型无关)
   useEffect(() => {
     if (!s) return
-    // 未配置过 AI (无 api_key): 字段留空, 默认选中"自定义"预设, 不预填充后端默认值
-    const unconfigured = !s.has_ai_key && !s.ai_configured
-    const savedProvider = s.ai_provider ?? OPENAI_COMPAT_PROVIDER
-    const savedBaseUrl = unconfigured ? '' : (s.ai_base_url ?? '')
-    const savedOpenAIModel = unconfigured ? '' : (s.ai_openai_model ?? (savedProvider !== CODEX_PROVIDER ? s.ai_model : '') ?? '')
-    const savedPreset = unconfigured ? PRESETS[0] : findPreset(savedProvider, savedBaseUrl, s.ai_codex_command ?? CODEX_COMMAND)
-    if (!draftsInitialized.current) {
-      const officialOpenAI = PRESETS.find(p => p.provider === OPENAI_PROVIDER)
-      if (savedProvider === OPENAI_PROVIDER || (savedProvider === CODEX_PROVIDER && savedBaseUrl === officialOpenAI?.url)) {
-        directDrafts.current.openai = { baseUrl: savedBaseUrl, model: savedOpenAIModel }
-      } else if (findPreset(OPENAI_COMPAT_PROVIDER, savedBaseUrl, CODEX_COMMAND).custom) {
-        directDrafts.current.custom = { baseUrl: savedBaseUrl, model: savedOpenAIModel }
-      }
-      draftsInitialized.current = true
-    }
-    setProvider(savedProvider)
-    setSelectedPresetLabel(savedPreset.label)
-    setBaseUrl(savedBaseUrl)
-    setModel(savedOpenAIModel)
-    setReasoningEffort(s.ai_reasoning_effort ?? DEFAULT_REASONING_EFFORT)
-    setCodexModel(s.ai_codex_model ?? (savedProvider === CODEX_PROVIDER ? s.ai_model : '') ?? '')
-    setCodexReasoningEffort(s.ai_codex_reasoning_effort ?? '')
-    setCodexCommand(s.ai_codex_command ?? CODEX_COMMAND)
     const ua = s.ai_user_agent ?? ''
     setCustomUa(!!ua)
     setUserAgent(ua)
-    setMaxOutputTokens(String(s?.ai_max_output_tokens ?? 16384))
-    setContextWindow(String(s?.ai_context_window ?? 128000))
-    setRoundCheckpoint(String(s?.ai_round_checkpoint ?? 100))
-  }, [s])
+    setRoundCheckpoint(String(s.ai_round_checkpoint ?? 100))
+  }, [s?.ai_user_agent, s?.ai_round_checkpoint])
 
-  const payload = () => ({
+  const profilePayload = () => ({
+    name: profileName.trim(),
     provider,
-    base_url: baseUrl,
-    api_key: apiKey || undefined,
-    model: isCodexProvider ? codexModel : model,
-    ...(isOpenAIProvider ? { reasoning_effort: reasoningEffort } : {}),
-    codex_command: isCodexProvider ? CODEX_COMMAND : codexCommand,
+    base_url: isCodexProvider ? '' : baseUrl.trim(),
+    api_key: apiKey.trim() || undefined,
+    model: (isCodexProvider ? codexModel : model).trim(),
+    reasoning_effort: reasoningEffort,
+    codex_command: isCodexProvider ? CODEX_COMMAND : '',
     codex_reasoning_effort: isCodexProvider ? codexReasoningEffort : '',
-    user_agent: customUa ? userAgent : '',
     max_output_tokens: toPositiveInt(maxOutputTokens),
     context_window: toPositiveInt(contextWindow),
-    round_checkpoint: toIntAllowZero(roundCheckpoint),
   })
 
-  const save = useMutation({
-    mutationFn: () => api.saveAiSettings(payload()),
-    onSuccess: (result) => {
-      setSaved(true)
+  // 保存模型: 新增 → 创建并启用; 编辑 → 更新该模型 (不改当前启用项)
+  const saveModel = useMutation({
+    mutationFn: () => (isNewProfile
+      ? api.createAiProfile({ ...profilePayload(), activate: true })
+      : api.updateAiProfile(editingId as string, profilePayload())),
+    onSuccess: async (result) => {
       setApiKey('')
-      qc.setQueryData<SettingsState>(QK.settings, prev => prev ? {
-        ...prev,
-        ai_provider: result.ai_provider ?? provider,
-        ai_base_url: baseUrl,
-        ai_model: result.ai_model ?? (isCodexProvider ? codexModel : model),
-        ai_openai_model: result.ai_openai_model ?? model,
-        ai_reasoning_effort: result.ai_reasoning_effort ?? reasoningEffort,
-        ai_codex_model: result.ai_codex_model ?? codexModel,
-        ai_codex_command: result.ai_codex_command ?? (isCodexProvider ? CODEX_COMMAND : codexCommand),
-        ai_codex_reasoning_effort: result.ai_codex_reasoning_effort ?? (isCodexProvider ? codexReasoningEffort : ''),
-        ai_configured: result.ai_configured ?? (isCodexProvider ? true : (apiKey ? true : prev.ai_configured)),
-        ai_max_output_tokens: result.ai_max_output_tokens ?? toPositiveInt(maxOutputTokens),
-        ai_context_window: result.ai_context_window ?? toPositiveInt(contextWindow),
-        ai_round_checkpoint: result.ai_round_checkpoint ?? toIntAllowZero(roundCheckpoint),
-        ...(apiKey ? {
-          has_ai_key: true,
-          ai_api_key_masked: `${apiKey.slice(0, 4)}......${apiKey.slice(-4)}`,
-        } : {}),
-      } : prev)
+      setModelSaved(true)
+      setTimeout(() => setModelSaved(false), 2000)
+      const data = await reloadList()
+      if (isNewProfile) {
+        const p = data.profiles.find(x => x.id === result.profile.id)
+        if (p) applyProfile(p)
+        setProfileMsg({ ok: true, text: `已新增并启用「${result.profile.name}」` })
+      } else {
+        setProfileMsg({ ok: true, text: `已保存「${result.profile.name}」` })
+      }
       qc.invalidateQueries({ queryKey: QK.settings })
-      setTimeout(() => setSaved(false), 2000)
     },
+    onError: (e: any) => setProfileMsg({ ok: false, text: String(e?.message ?? '保存失败') }),
   })
+
+  // 切换当前模型: 只改启用项, 立即生效
+  const switchTo = async (p: AiProfile) => {
+    setListBusy(p.id)
+    setProfileMsg(null)
+    try {
+      await api.activateAiProfile(p.id)
+      const data = await reloadList()
+      setActiveId(data.active_id)
+      applyProfile(p)
+      setProfileMsg({ ok: true, text: `已切换到「${p.name}」` })
+      qc.invalidateQueries({ queryKey: QK.settings })
+    } catch (e: any) {
+      setProfileMsg({ ok: false, text: String(e?.message ?? '切换失败') })
+    } finally {
+      setListBusy('')
+    }
+  }
+
+  const removeProfile = async (p: AiProfile) => {
+    setListBusy(p.id)
+    setProfileMsg(null)
+    try {
+      await api.deleteAiProfile(p.id)
+      const data = await reloadList()
+      setConfirmDelete(null)
+      if (p.id === activeId) {
+        const next = data.profiles.find(x => x.id === data.active_id)
+        if (next) applyProfile(next)
+        else resetDraft()
+      }
+      setProfileMsg({ ok: true, text: `已删除「${p.name}」` })
+      qc.invalidateQueries({ queryKey: QK.settings })
+    } catch (e: any) {
+      setProfileMsg({ ok: false, text: String(e?.message ?? '删除失败') })
+    } finally {
+      setListBusy('')
+    }
+  }
 
   const clear = useMutation({
     mutationFn: () => api.clearAiSettings(),
     onSuccess: () => {
       setConfirmClear(false)
-      setProvider(OPENAI_COMPAT_PROVIDER)
-      setSelectedPresetLabel(PRESETS[0].label)
-      setBaseUrl('')
-      setApiKey('')
-      setModel('')
-      setReasoningEffort(DEFAULT_REASONING_EFFORT)
-      setCodexModel('')
-      setCodexReasoningEffort('')
-      setCodexCommand(CODEX_COMMAND)
+      setProfiles([])
+      setActiveId('')
+      resetDraft()
       directDrafts.current = {
         custom: { baseUrl: '', model: '' },
         openai: { baseUrl: 'https://api.openai.com/v1', model: DEFAULT_OPENAI_MODEL },
       }
-      setMaxOutputTokens('16384')
-      setContextWindow('128000')
-      setRoundCheckpoint('100')
       setTestResult(null)
-      qc.setQueryData<SettingsState>(QK.settings, prev => prev ? {
-        ...prev,
-        ai_provider: OPENAI_COMPAT_PROVIDER,
-        ai_base_url: '',
-        ai_model: '',
-        ai_openai_model: '',
-        ai_reasoning_effort: DEFAULT_REASONING_EFFORT,
-        ai_codex_model: '',
-        ai_codex_command: CODEX_COMMAND,
-        ai_codex_reasoning_effort: '',
-        ai_max_output_tokens: 16384,
-        ai_context_window: 128000,
-        has_ai_key: false,
-        ai_configured: false,
-        ai_api_key_masked: '',
-      } : prev)
+      setProfileMsg({ ok: true, text: '已清空模型库与 AI 配置' })
       qc.invalidateQueries({ queryKey: QK.settings })
     },
+    onError: (e: any) => setProfileMsg({ ok: false, text: String(e?.message ?? '清空失败') }),
+  })
+
+  // 全局设置: 只写 user_agent / 轮次检查点, 模型字段按当前服务端值原样回传, 不改模型
+  const globalPayload = () => {
+    const sp = s?.ai_provider ?? OPENAI_COMPAT_PROVIDER
+    return {
+      provider: sp,
+      base_url: s?.ai_base_url ?? '',
+      model: sp === CODEX_PROVIDER ? (s?.ai_codex_model ?? s?.ai_model ?? '') : (s?.ai_model ?? ''),
+      reasoning_effort: s?.ai_reasoning_effort ?? DEFAULT_REASONING_EFFORT,
+      codex_command: s?.ai_codex_command ?? CODEX_COMMAND,
+      codex_reasoning_effort: s?.ai_codex_reasoning_effort ?? '',
+      user_agent: customUa ? userAgent : '',
+      round_checkpoint: toIntAllowZero(roundCheckpoint),
+    }
+  }
+
+  const saveGlobals = useMutation({
+    mutationFn: () => api.saveAiSettings(globalPayload()),
+    onSuccess: () => {
+      setGlobalsSaved(true)
+      setTimeout(() => setGlobalsSaved(false), 2000)
+      qc.invalidateQueries({ queryKey: QK.settings })
+    },
+    onError: (e: any) => setProfileMsg({ ok: false, text: `全局设置保存失败: ${String(e?.message ?? '')}` }),
   })
 
   const genRandomUa = () => {
@@ -284,8 +376,7 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
       setProvider(CODEX_PROVIDER)
       setCodexModel(p.model)
       setCodexReasoningEffort(DEFAULT_CODEX_REASONING_EFFORT)
-      setCodexCommand(CODEX_COMMAND)
-      return
+        return
     }
     const nextProvider = p.provider ?? OPENAI_COMPAT_PROVIDER
     setProvider(nextProvider)
@@ -342,13 +433,13 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
     return () => document.removeEventListener('mousedown', onDocMouseDown)
   }, [modelsOpen])
 
-  const handleTest = async () => {
+  // 只测当前启用模型 (不保存草稿)
+  const testActive = async () => {
     setTesting(true)
     setTestResult(null)
     try {
-      if (canSave) await api.saveAiSettings(payload())
       const r = await api.strategyAiTest()
-      setTestResult({ ok: r.ok, msg: r.ok ? `连通成功 · ${r.model ?? provider}` : (r.error ?? '未知错误') })
+      setTestResult({ ok: r.ok, msg: r.ok ? `连通成功 · ${r.model ?? ''}`.trim() : (r.error ?? '未知错误') })
     } catch (e: any) {
       setTestResult({ ok: false, msg: String(e?.message ?? '测试失败') })
     } finally {
@@ -356,15 +447,105 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
     }
   }
 
+  // 保存当前表单 → 启用它 → 测试连通性
+  const testForm = async () => {
+    if (!canSave) return
+    setFormTesting(true)
+    setTestResult(null)
+    try {
+      let id = editingId
+      if (!id) {
+        const created = await api.createAiProfile({ ...profilePayload(), activate: true })
+        id = created.profile.id
+      } else {
+        await api.updateAiProfile(id, profilePayload())
+        if (id !== activeId) await api.activateAiProfile(id)
+      }
+      setApiKey('')
+      const data = await reloadList()
+      const saved = data.profiles.find(x => x.id === id)
+      if (saved) applyProfile(saved)
+      qc.invalidateQueries({ queryKey: QK.settings })
+      const r = await api.strategyAiTest()
+      setTestResult({ ok: r.ok, msg: r.ok ? `连通成功 · ${r.model ?? (isCodexProvider ? 'codex' : model)}` : (r.error ?? '未知错误') })
+    } catch (e: any) {
+      setTestResult({ ok: false, msg: String(e?.message ?? '测试失败') })
+    } finally {
+      setFormTesting(false)
+    }
+  }
+
   return (
     <HighlightContext.Provider value={highlight ?? ''}>
     <div className="space-y-5 max-w-2xl">
+      <Card icon={Boxes} title="模型库" anchor="ai-profiles" right={
+        <button onClick={() => { resetDraft(); setProfileMsg(null) }}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-btn bg-elevated hover:bg-elevated/80 text-xs text-secondary transition-colors duration-150 ease-smooth">
+          <Plus className="h-3 w-3" /> 新增模型
+        </button>
+      }>
+        <p className="mb-3 text-[11px] leading-relaxed text-muted">
+          可保存多个模型并随时切换，切换后所有 AI 功能立即使用新模型，无需重启。
+        </p>
+        {profiles.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border/50 px-3 py-6 text-center text-xs text-muted">
+            还没有模型，点右上角「新增模型」添加第一个。
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {profiles.map(p => (
+              <div key={p.id}
+                className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors ${p.active ? 'border-accent/40 bg-accent/[0.04]' : editingId === p.id ? 'border-border bg-base/50' : 'border-border/40 bg-base/30'}`}>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-xs font-medium text-foreground">{p.name}</span>
+                    {p.active && (
+                      <span className="shrink-0 rounded-full bg-accent/15 px-1.5 py-px text-[9px] font-medium text-accent">使用中</span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 truncate font-mono text-[10px] text-muted">
+                    {p.provider === CODEX_PROVIDER
+                      ? `codex exec · ${p.codex_model || '默认模型'}`
+                      : `${p.model} · ${p.base_url}`}
+                  </div>
+                  <div className="truncate text-[10px] text-muted/60">
+                    {p.provider === CODEX_PROVIDER ? '本机 CLI，无需 Key' : (p.api_key_masked || '未设置 Key')}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {!p.active && (
+                    <button onClick={() => switchTo(p)} disabled={!!listBusy}
+                      className="rounded-btn px-2 py-1 text-[11px] text-accent hover:bg-accent/10 disabled:opacity-40 transition-colors">
+                      {listBusy === p.id ? '切换中' : '切换'}
+                    </button>
+                  )}
+                  <button onClick={() => { applyProfile(p); setProfileMsg(null) }} title="编辑该模型"
+                    className="rounded-btn p-1.5 text-muted hover:bg-elevated hover:text-foreground transition-colors">
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button onClick={() => setConfirmDelete(p)} title="删除该模型"
+                    className="rounded-btn p-1.5 text-muted hover:bg-danger/10 hover:text-danger transition-colors">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {profileMsg && (
+          <div className={`mt-3 flex items-center gap-2 rounded-btn border px-3 py-2 text-xs ${profileMsg.ok ? 'border-emerald-400/20 bg-emerald-400/[0.04] text-emerald-500' : 'border-danger/20 bg-danger/[0.04] text-danger'}`}>
+            <div className={`h-1.5 w-1.5 shrink-0 rounded-full ${profileMsg.ok ? 'bg-emerald-400' : 'bg-danger'}`} />
+            {profileMsg.text}
+          </div>
+        )}
+      </Card>
+
       <Card icon={Plug} title="连接状态" anchor="ai-connection" right={
         configured && (
-          <button onClick={handleTest} disabled={testing}
+          <button onClick={testActive} disabled={testing}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-btn bg-elevated hover:bg-elevated/80 text-xs text-secondary transition-colors duration-150 ease-smooth disabled:opacity-50">
             {testing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wifi className="h-3 w-3" />}
-            {testing ? '测试中' : '测试'}
+            {testing ? '测试中' : '测试当前模型'}
           </button>
         )
       }>
@@ -379,7 +560,7 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
                 ? (savedCodexProvider
                   ? `${s?.ai_codex_command ?? CODEX_COMMAND} · ${codexModelLabel(s?.ai_model, s?.ai_codex_reasoning_effort)}`
                   : `${s?.ai_model} · ${s?.ai_api_key_masked}`)
-                : (isCodexProvider ? '使用本机 codex exec, 此处无需填写 API Key。' : '配置 API Key 后即可使用 AI 功能。')}
+                : (isCodexProvider ? '使用本机 codex exec, 此处无需填写 API Key。' : '新增并启用一个模型后即可使用 AI 功能。')}
             </div>
           </div>
         </div>
@@ -422,7 +603,7 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
 
       <Card
         icon={Settings2}
-        title={configTitle}
+        title={isNewProfile ? '新增模型' : `编辑模型 · ${profileName || '未命名'}`}
         right={
           <span className="inline-flex items-center gap-1.5 text-[10px] text-muted/60" title={isCodexProvider ? 'Use local Codex CLI via codex exec' : 'Use OpenAI-compatible Chat Completions API'}>
             <span className="rounded-full border border-border/40 bg-base/50 px-1.5 py-px font-mono">{isCodexProvider ? 'codex exec' : 'Chat Completions'}</span>
@@ -431,6 +612,18 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
         }
       >
         <div className="space-y-4">
+          {!isNewProfile && (
+            <div className="rounded-btn border border-border/30 bg-base/30 px-3 py-2 text-[11px] text-muted">
+              {editingId === activeId
+                ? '正在编辑当前启用模型，保存后立即生效。'
+                : '正在编辑未启用的模型；保存不会切换当前模型，可回模型库点「切换」启用。'}
+            </div>
+          )}
+
+          <Field label="名称" hint="仅用于模型库展示，例如「DeepSeek 主力」「Codex 旗舰」">
+            <input type="text" value={profileName} onChange={e => setProfileName(e.target.value)} placeholder="给这个模型起个名字" maxLength={40} className={INPUT_CLS} />
+          </Field>
+
           {isCodexProvider ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="CLI 命令" hint="固定使用默认 codex 命令, 由后端自动解析本机 Codex Desktop/CLI, 不支持自定义可执行路径。">
@@ -515,38 +708,20 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
                 </div>
               )}
 
-              <Field label="API Key">
+              <Field label="API Key" hint={isNewProfile ? '新建模型需填写 Key' : '留空表示沿用该模型已保存的 Key'}>
                 <div className="flex gap-2">
                   <div className="flex-1 relative">
-                    <input type={showKey ? 'text' : 'password'} value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={configured ? `${s?.ai_api_key_masked} · 留空不修改` : 'sk-...'} className={`${INPUT_CLS} pr-9`} />
+                    <input type={showKey ? 'text' : 'password'} value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={isNewProfile ? 'sk-...' : (profiles.find(p => p.id === editingId)?.api_key_masked ? `${profiles.find(p => p.id === editingId)?.api_key_masked} · 留空不修改` : 'sk-...')} className={`${INPUT_CLS} pr-9`} />
                     <button onClick={() => setShowKey(v => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted/40 hover:text-muted" tabIndex={-1} aria-label={showKey ? '隐藏' : '显示'}>
                       {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </button>
                   </div>
-                  <button onClick={handleTest} disabled={testing || !apiKey} className="h-9 px-3 rounded-lg border border-border/50 text-xs text-secondary hover:text-accent hover:border-accent/30 disabled:opacity-40 transition-all flex items-center gap-1.5 shrink-0">
-                    {testing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wifi className="h-3 w-3" />}
-                    测试
+                  <button onClick={testForm} disabled={formTesting || !canSave} className="h-9 px-3 rounded-lg border border-border/50 text-xs text-secondary hover:text-accent hover:border-accent/30 disabled:opacity-40 transition-all flex items-center gap-1.5 shrink-0">
+                    {formTesting ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wifi className="h-3 w-3" />}
+                    保存并测试
                   </button>
                 </div>
               </Field>
-
-              <div className="border-t border-border/20" />
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Field label="自定义 User-Agent" inline>
-                    <Toggle checked={customUa} onChange={() => setCustomUa(v => !v)} />
-                  </Field>
-                </div>
-                {customUa && (
-                  <div className="flex gap-2">
-                    <input type="text" value={userAgent} onChange={e => setUserAgent(e.target.value)} placeholder="粘贴浏览器 User-Agent" className={`${INPUT_CLS} flex-1`} />
-                    <button type="button" onClick={genRandomUa} title="随机生成浏览器 User-Agent" className="h-9 px-2.5 rounded-lg border border-border/50 text-xs text-secondary hover:text-accent hover:border-accent/30 transition-all flex items-center gap-1.5 shrink-0">
-                      <Shuffle className="h-3 w-3" /> 随机
-                    </button>
-                  </div>
-                )}
-              </div>
             </>
           )}
 
@@ -558,11 +733,36 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
               <Field label="上下文窗口 (输入上限)" hint="输入估算超出此窗口时会报错并提示调大; 默认 128000">
                 <input type="number" min={1} value={contextWindow} onChange={e => setContextWindow(e.target.value)} placeholder="128000" className={INPUT_CLS} />
               </Field>
-              <Field label="助手工具轮数检查点" hint="AI 助手连续 N 轮工具调用未完成时询问是否继续; 0 = 不检查(无限轮); 最小 5, 默认 100">
-                <input type="number" min={0} value={roundCheckpoint} onChange={e => setRoundCheckpoint(e.target.value)} placeholder="100" className={INPUT_CLS} />
-              </Field>
             </div>
           </div>
+        </div>
+      </Card>
+
+      <Card icon={Gauge} title="全局运行设置">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <Field label="自定义 User-Agent" inline hint="对所有模型生效">
+              <Toggle checked={customUa} onChange={() => setCustomUa(v => !v)} />
+            </Field>
+          </div>
+          {customUa && (
+            <div className="flex gap-2">
+              <input type="text" value={userAgent} onChange={e => setUserAgent(e.target.value)} placeholder="粘贴浏览器 User-Agent" className={`${INPUT_CLS} flex-1`} />
+              <button type="button" onClick={genRandomUa} title="随机生成浏览器 User-Agent" className="h-9 px-2.5 rounded-lg border border-border/50 text-xs text-secondary hover:text-accent hover:border-accent/30 transition-all flex items-center gap-1.5 shrink-0">
+                <Shuffle className="h-3 w-3" /> 随机
+              </button>
+            </div>
+          )}
+          <div className="max-w-xs">
+            <Field label="助手工具轮数检查点" hint="AI 助手连续 N 轮工具调用未完成时询问是否继续; 0 = 不检查(无限轮); 最小 5, 默认 100">
+              <input type="number" min={0} value={roundCheckpoint} onChange={e => setRoundCheckpoint(e.target.value)} placeholder="100" className={INPUT_CLS} />
+            </Field>
+          </div>
+          <button onClick={() => saveGlobals.mutate()} disabled={saveGlobals.isPending || !s}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-border/50 px-3 text-xs text-secondary transition-all hover:border-accent/30 hover:text-accent disabled:opacity-40">
+            {saveGlobals.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : globalsSaved ? <Check className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
+            {saveGlobals.isPending ? '保存中...' : globalsSaved ? '已保存' : '保存全局设置'}
+          </button>
         </div>
       </Card>
 
@@ -576,17 +776,37 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
       </div>
 
       <div className="flex gap-2">
-        <button onClick={() => save.mutate()} disabled={save.isPending || !canSave} className="flex-1 h-10 rounded-xl bg-accent text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-accent/90 disabled:opacity-40 transition-all">
-          {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : saved ? <Check className="h-4 w-4" /> : <Save className="h-4 w-4" />}
-          {save.isPending ? '保存中...' : saved ? '已保存' : '保存配置'}
+        <button onClick={() => saveModel.mutate()} disabled={saveModel.isPending || !canSave} className="flex-1 h-10 rounded-xl bg-accent text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-accent/90 disabled:opacity-40 transition-all">
+          {saveModel.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : modelSaved ? <Check className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+          {saveModel.isPending ? '保存中...' : modelSaved ? '已保存' : (isNewProfile ? '新增并启用' : '保存模型')}
         </button>
-        {configured && (
-          <button onClick={() => setConfirmClear(true)} disabled={clear.isPending} className="h-10 px-4 rounded-xl bg-elevated text-secondary hover:text-danger text-sm flex items-center justify-center gap-1.5 hover:bg-elevated/80 disabled:opacity-50 transition-all shrink-0" title="Clear AI provider configuration">
+        {(configured || profiles.length > 0) && (
+          <button onClick={() => setConfirmClear(true)} disabled={clear.isPending} className="h-10 px-4 rounded-xl bg-elevated text-secondary hover:text-danger text-sm flex items-center justify-center gap-1.5 hover:bg-elevated/80 disabled:opacity-50 transition-all shrink-0" title="清空模型库与 AI 配置">
             <Trash2 className="h-4 w-4" />
             清空
           </button>
         )}
       </div>
+
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setConfirmDelete(null)} />
+          <div className="relative w-[90vw] max-w-[380px] rounded-card border border-border bg-base shadow-2xl p-6">
+            <h3 className="text-sm font-medium text-foreground mb-2">删除模型</h3>
+            <p className="text-xs text-secondary mb-5 leading-relaxed">
+              确认删除「{confirmDelete.name}」？{confirmDelete.active ? '它是当前启用模型，删除后会自动启用最近更新的另一个模型。' : '该操作不可撤销。'}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button onClick={() => setConfirmDelete(null)} className="px-3 py-1.5 rounded-btn bg-elevated text-secondary hover:bg-elevated/80 text-sm transition-colors">
+                取消
+              </button>
+              <button onClick={() => removeProfile(confirmDelete)} disabled={!!listBusy} className="px-3 py-1.5 rounded-btn bg-danger/15 text-danger hover:bg-danger/25 text-sm font-medium transition-colors disabled:opacity-50">
+                {listBusy ? '删除中...' : '确认删除'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmClear && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
@@ -594,7 +814,7 @@ export function SettingsAIPanel({ highlight }: { highlight?: string } = {}) {
           <div className="relative w-[90vw] max-w-[380px] rounded-card border border-border bg-base shadow-2xl p-6">
             <h3 className="text-sm font-medium text-foreground mb-2">清空 AI 配置</h3>
             <p className="text-xs text-secondary mb-5 leading-relaxed">
-              这会清空已保存的 provider、API Key、API 地址、模型和 Codex CLI 命令。之后可以重新配置。
+              这会清空模型库里的全部模型（含 API Key、地址、模型名）和 Codex CLI 命令。之后可以重新配置。
             </p>
             <div className="flex items-center justify-end gap-2">
               <button onClick={() => setConfirmClear(false)} className="px-3 py-1.5 rounded-btn bg-elevated text-secondary hover:bg-elevated/80 text-sm transition-colors">

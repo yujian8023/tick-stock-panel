@@ -89,8 +89,32 @@ def get_tickflow_key() -> str:
     return settings.tickflow_api_key or ""
 
 
+# 模型库管理的字段; 之外的 ai_* (user_agent / round_checkpoint) 仍是全局配置
+_PROFILE_KEYS = {
+    "ai_provider", "ai_base_url", "ai_api_key", "ai_model", "ai_reasoning_effort",
+    "ai_codex_model", "ai_codex_command", "ai_codex_reasoning_effort",
+    "ai_max_output_tokens", "ai_context_window",
+}
+
+
+def _active_ai_profile() -> dict | None:
+    """当前启用的 AI 模型; 没有模型库/未启用时返回 None (回落单套配置)。
+
+    延迟导入服务层, 避免 secrets_store ←→ ai_profiles 循环。
+    """
+    try:
+        from app.services import ai_profiles
+        return ai_profiles.active_profile()
+    except Exception as e:  # noqa: BLE001 — 配置损坏不应让 AI 读取整体失败
+        logger.warning("读取启用 AI 模型失败(回落单套配置): %s", e)
+        return None
+
+
 def get_ai_key() -> str:
-    """取当前 AI Key:secrets.json 优先,否则 .env。"""
+    """取当前 AI Key:启用模型优先, 其次 secrets.json, 最后 .env。"""
+    profile = _active_ai_profile()
+    if profile is not None:
+        return str(profile.get("ai_api_key") or "")
     val = load().get("ai_api_key")
     if val:
         return val
@@ -99,7 +123,14 @@ def get_ai_key() -> str:
 
 
 def get_ai_config(key: str, default: str = "") -> str:
-    """取 AI 配置项:secrets.json 优先,否则 config。"""
+    """取 AI 配置项:启用模型优先, 否则 secrets.json, 最后 config。
+
+    启用模型的字段即使为空也直接返回空 —— 不能拿另一套配置的值兜底,
+    否则切换模型后会混入旧模型地址/模型名。
+    """
+    profile = _active_ai_profile()
+    if profile is not None and key in _PROFILE_KEYS:
+        return str(profile.get(key) or "")
     val = load().get(key)
     if val:
         return val
@@ -108,7 +139,16 @@ def get_ai_config(key: str, default: str = "") -> str:
 
 
 def get_ai_config_int(key: str, default: int) -> int:
-    """取 AI 数值配置项 (如 ai_max_output_tokens): secrets.json 优先,否则 config。"""
+    """取 AI 数值配置项 (如 ai_max_output_tokens): 启用模型 > secrets.json > config。"""
+    profile = _active_ai_profile()
+    if profile is not None and key in _PROFILE_KEYS:
+        value = profile.get(key)
+        if value is None:
+            return int(default)
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            logger.warning("active ai profile 的 %s 不是整数: %r", key, value)
     val = load().get(key)
     if val is not None:
         try:

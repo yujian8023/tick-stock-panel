@@ -129,12 +129,11 @@ def current_openai_model() -> str:
 
 
 def current_codex_model() -> str:
-    stored = secrets_store.load()
-    model = stored.get("ai_codex_model")
-    # 旧版本的两种 provider 共用 ai_model。仅在旧配置仍启用 Codex 时回退读取,
-    # 避免把正常的 OpenAI-compatible 模型误当作 Codex 模型。
-    if model is None and current_ai_provider() == CODEX_CLI_PROVIDER:
-        model = stored.get("ai_model")
+    model = secrets_store.get_ai_config("ai_codex_model", "")
+    # 旧版本的两种 provider 共用 ai_model。仅在旧配置仍启用 Codex 且没有
+    # ai_codex_model 时回退读取, 避免把正常的 OpenAI-compatible 模型误当作 Codex 模型。
+    if not model and current_ai_provider() == CODEX_CLI_PROVIDER:
+        model = secrets_store.get_ai_config("ai_model", "")
     return normalize_codex_model(str(model or ""))
 
 

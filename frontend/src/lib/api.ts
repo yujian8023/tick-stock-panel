@@ -2218,6 +2218,45 @@ export interface EndpointManifest {
   source?: 'remote' | 'fallback'
 }
 
+export interface AiProfile {
+  id: string
+  name: string
+  provider: 'openai_compat' | 'openai' | 'codex_cli'
+  base_url: string
+  model: string
+  api_key_masked: string
+  has_key: boolean
+  reasoning_effort: string
+  codex_model: string
+  codex_command: string
+  codex_reasoning_effort: string
+  max_output_tokens: number | null
+  context_window: number | null
+  active: boolean
+  updated_at?: string
+}
+
+export interface AiProfilesState {
+  profiles: AiProfile[]
+  active_id: string
+  migrated_legacy: boolean
+  max_profiles: number
+}
+
+export interface AiProfileInput {
+  name: string
+  provider: string
+  base_url?: string
+  api_key?: string
+  model?: string
+  reasoning_effort?: string
+  codex_command?: string
+  codex_reasoning_effort?: string
+  max_output_tokens?: number
+  context_window?: number
+  activate?: boolean
+}
+
 export interface SettingsState {
   mode: 'none' | 'free' | 'api_key'
   tickflow_api_key_masked: string
@@ -3010,6 +3049,27 @@ export const api = {
   /** 赞助商(RunningHub)模型列表(后端代理, 规避其网关按 Origin 过滤) */
   sponsorModels: () =>
     request<{ models: string[] }>('/api/settings/ai/sponsor-models'),
+
+  // ===== AI 模型库 (管理员可保存多个模型并切换) =====
+  aiProfiles: () => request<AiProfilesState>('/api/settings/ai/profiles'),
+  createAiProfile: (body: AiProfileInput) =>
+    request<{ profile: AiProfile; active_id: string }>('/api/settings/ai/profiles', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateAiProfile: (id: string, body: AiProfileInput) =>
+    request<{ profile: AiProfile; active_id: string }>(`/api/settings/ai/profiles/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  deleteAiProfile: (id: string) =>
+    request<{ active_id: string; deleted: string }>(`/api/settings/ai/profiles/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  activateAiProfile: (id: string) =>
+    request<{ active_id: string; profile: AiProfile }>(`/api/settings/ai/profiles/${encodeURIComponent(id)}/activate`, {
+      method: 'POST',
+    }),
 
   // ===== API Token 管理 (开放层; 仅 UI 会话可达) =====
   apiTokensList: () =>

@@ -350,6 +350,30 @@ def save_ai_settings(req: AiSettingsIn) -> dict:
     if updates:
         secrets_store.save(updates)
 
+    # 模型库存在启用模型时, 这套单配置接口也要写回该模型, 否则改动会被启用模型
+    # 盖住 (表现为"保存了但没生效")。user_agent / round_checkpoint 仍是全局项。
+    from app.services import ai_profiles
+
+    active = ai_profiles.active_profile()
+    if active is not None:
+        is_codex = (req.provider or active.get("ai_provider")) == "codex_cli"
+        merged = {
+            "name": active.get("name") or "默认模型",
+            "provider": req.provider or active.get("ai_provider"),
+            "base_url": req.base_url or active.get("ai_base_url") or "",
+            "model": req.model or (
+                active.get("ai_codex_model") if is_codex else active.get("ai_model")
+            ) or "",
+            "reasoning_effort": req.reasoning_effort,
+            "codex_reasoning_effort": req.codex_reasoning_effort,
+            "max_output_tokens": req.max_output_tokens,
+            "context_window": req.context_window,
+        }
+        try:
+            ai_profiles.update(active["id"], merged, api_key=req.api_key)
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"写回启用模型失败: {exc}") from exc
+
     provider = current_ai_provider()
     return {
         "ok": True,
@@ -365,6 +389,75 @@ def save_ai_settings(req: AiSettingsIn) -> dict:
         "ai_context_window": current_ai_context_window(),
         "ai_round_checkpoint": current_ai_round_checkpoint(),
     }
+
+
+class AiProfileIn(BaseModel):
+    """模型库条目。api_key 留空表示沿用原 Key (新建时必填, Codex 模式不需要)。"""
+    name: str = Field(..., max_length=40)
+    provider: str = "openai_compat"
+    base_url: str = ""
+    api_key: str | None = None
+    model: str = ""
+    reasoning_effort: str = Field(default="high", max_length=64)
+    codex_command: str = ""
+    codex_reasoning_effort: str = ""
+    max_output_tokens: int | None = None
+    context_window: int | None = None
+    activate: bool = False
+
+
+@router.get("/ai/profiles")
+def list_ai_profiles() -> dict:
+    """模型库列表 (Key 脱敏) + 当前启用模型。"""
+    from app.services import ai_profiles
+
+    return ai_profiles.list_public()
+
+
+@router.post("/ai/profiles")
+def create_ai_profile(req: AiProfileIn) -> dict:
+    """新增模型。默认不切换; activate=true 或当前没有启用模型时自动启用。"""
+    from app.services import ai_profiles
+
+    try:
+        return ai_profiles.create(req.model_dump(), activate=req.activate)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/ai/profiles/{profile_id}")
+def update_ai_profile(profile_id: str, req: AiProfileIn) -> dict:
+    """编辑模型。api_key 留空保留原 Key。"""
+    from app.services import ai_profiles
+
+    try:
+        return ai_profiles.update(profile_id, req.model_dump(), api_key=req.api_key)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="模型不存在") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/ai/profiles/{profile_id}")
+def delete_ai_profile(profile_id: str) -> dict:
+    """删除模型。删掉启用中的模型时顺位启用最近更新的一个。"""
+    from app.services import ai_profiles
+
+    try:
+        return ai_profiles.delete(profile_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="模型不存在") from exc
+
+
+@router.post("/ai/profiles/{profile_id}/activate")
+def activate_ai_profile(profile_id: str) -> dict:
+    """切换当前使用的模型, 立即生效 (无需重启)。"""
+    from app.services import ai_profiles
+
+    try:
+        return ai_profiles.activate(profile_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="模型不存在") from exc
 
 
 @router.delete("/ai")
@@ -386,6 +479,9 @@ def clear_ai_settings() -> dict:
         "ai_codex_reasoning_effort",
     )
     secrets_store.clear("ai_provider", "ai_base_url", "ai_api_key", "ai_model", "ai_codex_command", "ai_codex_reasoning_effort", "ai_max_output_tokens", "ai_context_window")
+    from app.services import ai_profiles
+
+    ai_profiles.clear_all()
     # 同步重置运行时内存(provider 回默认值,其余置空)
     settings.ai_provider = "openai_compat"
     settings.ai_base_url = ""
