@@ -1680,6 +1680,89 @@ export interface LimitLadderStock {
   sealed_vol?: number | null
   /** 最终状态为涨跌停且当天开高低收四价相同 */
   is_one_word?: boolean
+  /** 流通市值(亿), 按不复权收盘价 × 流通股本 */
+  float_mv_yi?: number | null
+  /** 市值口径: float=流通市值; null=缺少股本 */
+  mv_basis?: 'float' | null
+  /** 成交额(亿) */
+  amount_yi?: number | null
+  /** 换手率(%) */
+  turnover_rate?: number | null
+  /** 当前封单额(亿), fuyao 特色数据 */
+  seal_money_yi?: number | null
+  /** 封单/流通市值(%), 跨市值可比 */
+  seal_ratio_pct?: number | null
+  /** 峰值封单额(亿) */
+  peak_seal_yi?: number | null
+  /** 首封时间 HH:MM */
+  first_seal?: string | null
+  /** 末封时间 HH:MM (仅炸板池) */
+  last_seal?: string | null
+  /** 开板次数, null=未知(不能当 0) */
+  open_times?: number | null
+  /** 涨停原因 */
+  limit_reason?: string | null
+  /** fuyao 池归属: limit_up | limit_break */
+  fuyao_pool?: 'limit_up' | 'limit_break' | null
+}
+
+/** 情绪指标分位块: value 是当日 live 值, p10/p50/p90 来自历史分布 */
+export interface LimitLadderSentimentMetric {
+  value: number | null
+  pct: number | null
+  p10: number | null
+  p50: number | null
+  p90: number | null
+}
+
+export interface LimitLadderSentiment {
+  as_of: string
+  /** closed=盘后定版/历史日; intraday=盘中 */
+  mode: 'closed' | 'intraday'
+  live: {
+    limit_up: number
+    broken: number
+    failed: number
+    seal_rate: number | null
+    height: number | null
+    height_st: number | null
+    promo: null | {
+      pool: number
+      ok: number
+      rate: number | null
+      min_pool: number
+      by_tier: { from: number; to: number; pool: number; ok: number; rate: number | null }[]
+    }
+    premium: null | {
+      pool: number
+      close_median: number | null
+      close_avg: number | null
+      win_rate: number | null
+      open_avg: number | null
+      open_win_rate: number | null
+    }
+  }
+  history: null | {
+    source: string
+    as_of: string
+    stale: boolean
+    limit_up: LimitLadderSentimentMetric
+    seal_rate: LimitLadderSentimentMetric
+    max_consecutive: LimitLadderSentimentMetric
+    promo: LimitLadderSentimentMetric
+  }
+  phase: null | {
+    key: string
+    label: string
+    days: number
+    promo_rate: number | null
+    seal_rate: number | null
+    first_board: number | null
+    ge2_count: number | null
+    as_of: string
+    smoothed: boolean
+  }
+  notes?: string[]
 }
 
 export interface LimitLadderTier {
@@ -1705,6 +1788,8 @@ export interface LimitLadderResult {
   sealed_counts_up?: { real: number; fake: number; pending: number }
   /** 跌停侧 sealed 明细 */
   sealed_counts_down?: { real: number; fake: number; pending: number }
+  /** 打板情绪块 (仅涨停方向) */
+  sentiment?: LimitLadderSentiment | null
 }
 
 // ===== Backtest =====

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { RefreshCw, ChevronDown, Flame, Settings2, X, Bell, BellOff, AlertCircle } from 'lucide-react'
 import { DatePicker } from '@/components/DatePicker'
-import { api, type LimitLadderTier, type LimitLadderStock, type MonitorRule } from '@/lib/api'
+import { api, type LimitLadderTier, type LimitLadderStock, type LimitLadderSentiment, type MonitorRule } from '@/lib/api'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import { toNavItems, type NavItem } from '@/lib/listNav'
 import { DimensionMembersDialog, type DimensionKind, type DimensionMembersTarget } from '@/components/DimensionMembersDialog'
@@ -70,7 +70,13 @@ const DEFAULT_BF: BrokenFailedConfig = {
 }
 
 function loadExtFields(): ExtFieldConfig {
-  const raw = storage.limitLadderExtFields.get({}) as any
+  const raw = storage.limitLadderExtFields.get(null as any) as any
+  // 从未配置过(区别于用户主动清空为 {}) → 默认带出同花顺概念, 打板用户默认能看到题材
+  if (raw == null) {
+    return {
+      concept: { field: 'ext_gn_ths.所属概念', display: { displayMode: 'tag', separator: ';', maxTags: 4 } },
+    }
+  }
   if (!raw) return {}
   // 兼容旧格式 { concept: "id.field", conceptSep: "x" }
   if (typeof raw.concept === 'string') {
@@ -138,6 +144,13 @@ function fmtSealAmount(v: number): string {
   if (v >= 1e8) return (v / 1e8).toFixed(2) + '亿'
   if (v >= 1e4) return (v / 1e4).toFixed(0) + '万'
   return v.toFixed(0)
+}
+
+/** 亿元口径: >=100 取整, >=10 一位, 小额两位 (封单 300 万也能看出 0.03) */
+function fmtYi(v: number): string {
+  if (v >= 100) return v.toFixed(0)
+  if (v >= 10) return v.toFixed(1)
+  return v.toFixed(2)
 }
 
 // ===== 板块标识 =====
@@ -223,7 +236,7 @@ function useSealedDegrade(asOf: string, latestDate: string | undefined, sealedRe
 
 // ===== 单只股票卡片 =====
 
-const StockCard = React.memo(function StockCard({ stock, extFields, direction, sealMode, monitored, monitorRule, onMonitorChange, hasDepth, onClick, onDimensionClick, active }: {
+const StockCard = React.memo(function StockCard({ stock, extFields, direction, sealMode, monitored, monitorRule, onMonitorChange, hasDepth, onClick, onDimensionClick, active, leader }: {
   stock: LimitLadderStock
   extFields: ExtFieldConfig
   direction: Direction
@@ -236,6 +249,8 @@ const StockCard = React.memo(function StockCard({ stock, extFields, direction, s
   onDimensionClick: (kind: DimensionKind, value: string, sourceField?: string) => void
   /** 正在 K 线弹窗预览中 → 高亮卡片 */
   active?: boolean
+  /** 同概念最高板龙头 */
+  leader?: { concept: string; count: number } | null
 }) {
   const [showMonitorMenu, setShowMonitorMenu] = useState(false)
   const [menuAnchor, setMenuAnchor] = useState<DOMRect | null>(null)
@@ -317,6 +332,14 @@ const StockCard = React.memo(function StockCard({ stock, extFields, direction, s
     >
       {/* 名称行 */}
       <div className="flex items-center gap-1.5 w-full min-w-0 pr-4">
+        {leader && (
+          <span
+            title={`${leader.concept} 龙头（同概念 ${leader.count} 只涨停，按板数/封单取最高）`}
+            className="shrink-0 inline-flex items-center rounded-sm border border-amber-400/30 bg-amber-400/10 px-1 py-px text-[9px] font-semibold leading-none text-amber-500 dark:text-amber-300"
+          >
+            龙
+          </span>
+        )}
         <span className={`${style.nameCls} font-medium truncate`}
           title={name ? undefined : '名称数据缺失，请同步标的信息'}>
           {name || '名称待同步'}
@@ -361,6 +384,27 @@ const StockCard = React.memo(function StockCard({ stock, extFields, direction, s
           )}
         </span>
       </div>
+      {/* 封板质量行: 封单额 / 封单占流通 / 首封 / 开板次数 */}
+      {direction === 'up' && (stock.seal_money_yi != null || stock.seal_ratio_pct != null || stock.first_seal || stock.open_times != null) && (
+        <div className="flex items-center gap-1 w-full min-w-0 text-[9px] leading-none tabular-nums text-secondary/80">
+          {stock.seal_money_yi != null && <span className="shrink-0">封<b className="font-semibold text-accent/90">{fmtYi(stock.seal_money_yi)}</b>亿</span>}
+          {stock.seal_ratio_pct != null && <span className="shrink-0 text-accent/70">{stock.seal_ratio_pct.toFixed(2)}%流</span>}
+          {stock.first_seal && <span className="shrink-0 text-muted">{stock.first_seal}封</span>}
+          {stock.open_times != null && <span className={`shrink-0 ${stock.open_times >= 3 ? 'text-bear' : 'text-muted'}`}>开{stock.open_times}</span>}
+        </div>
+      )}
+      {direction === 'up' && stock.limit_reason && (
+        <div className="w-full min-w-0 truncate text-[9px] leading-none text-muted/80" title={stock.limit_reason}>
+          {stock.limit_reason}
+        </div>
+      )}
+      {(stock.float_mv_yi != null || stock.amount_yi != null || stock.turnover_rate != null) && (
+        <div className="flex items-center gap-1 w-full min-w-0 text-[9px] leading-none tabular-nums text-muted/70">
+          {stock.float_mv_yi != null && <span className="shrink-0">流通{fmtYi(stock.float_mv_yi)}亿</span>}
+          {stock.amount_yi != null && <span className="shrink-0">成交{fmtYi(stock.amount_yi)}亿</span>}
+          {stock.turnover_rate != null && <span className="shrink-0">换{stock.turnover_rate.toFixed(1)}%</span>}
+        </div>
+      )}
       {/* 标签行 */}
       {hasTags && (
         <div className="flex flex-col gap-0.5 w-full">
@@ -945,6 +989,8 @@ function sortLadderStocks(
   opts: {
     monitoredSymbols: Set<string>
     sealMode: 'vol' | 'amount'
+    /** 卡片排序: auto=封板质量(无则小市值优先) | seal=封单占流通 | float_mv=流通市值升序 | amount=成交额 | turnover=换手率 */
+    sortMode?: 'auto' | 'seal' | 'float_mv' | 'amount' | 'turnover'
     selectedTag: { fieldKey: 'concept' | 'industry'; tag: string } | null
     extFields: ExtFieldConfig
   },
@@ -970,9 +1016,40 @@ function sortLadderStocks(
       const oa = ord(a.status ?? '')
       const ob = ord(b.status ?? '')
       if (oa !== ob) return oa - ob
-      // 同状态(主状态=涨停/跌停)内: 按封单从高到低排, 无封单排末尾。
-      // 封单额 = sealed_vol(手) × 100 × close, 与展示口径一致。
+      // 同状态(主状态=涨停/跌停)内: 按所选排序键排, 空值一律排末尾。
       if (oa === 0) {
+        const desc = (va: number | null | undefined, vb: number | null | undefined) => {
+          if (va == null && vb == null) return 0
+          if (va == null) return 1
+          if (vb == null) return -1
+          return vb - va
+        }
+        const asc = (va: number | null | undefined, vb: number | null | undefined) => {
+          if (va == null && vb == null) return 0
+          if (va == null) return 1
+          if (vb == null) return -1
+          return va - vb
+        }
+        const mode = opts.sortMode || 'auto'
+        if (mode === 'seal') {
+          return desc(a.seal_ratio_pct, b.seal_ratio_pct) || desc(a.seal_money_yi, b.seal_money_yi)
+        }
+        if (mode === 'float_mv') {
+          return asc(a.float_mv_yi, b.float_mv_yi) || desc(a.seal_ratio_pct, b.seal_ratio_pct)
+        }
+        if (mode === 'amount') {
+          return desc(a.amount_yi, b.amount_yi) || desc(a.seal_ratio_pct, b.seal_ratio_pct)
+        }
+        if (mode === 'turnover') {
+          return desc(a.turnover_rate, b.turnover_rate) || desc(a.seal_ratio_pct, b.seal_ratio_pct)
+        }
+        // auto: fuyao 封板质量就绪 → 封单占流通降序; 否则 (炸板/无 fuyao) 小市值优先
+        if (a.seal_ratio_pct != null && b.seal_ratio_pct != null) return b.seal_ratio_pct - a.seal_ratio_pct
+        if (a.seal_ratio_pct != null) return -1
+        if (b.seal_ratio_pct != null) return 1
+        const mv = asc(a.float_mv_yi, b.float_mv_yi)
+        if (mv) return mv
+        // 再退到旧口径封单量
         const sealVal = (s: LimitLadderStock) => {
           if (s.sealed_vol == null) return -1
           return opts.sealMode === 'amount' && s.close
@@ -985,7 +1062,7 @@ function sortLadderStocks(
     })
 }
 
-function TierGroup({ tier, defaultOpen, extFields, filterKeys, bf, onStockClick, selectedTag, onSelectTag, onDimensionClick, direction, sealMode, monitoredSymbols, ladderRules, onMonitorChange, hasDepth, activeSymbol }: {
+function TierGroup({ tier, defaultOpen, extFields, filterKeys, bf, onStockClick, selectedTag, onSelectTag, onDimensionClick, direction, sealMode, monitoredSymbols, ladderRules, onMonitorChange, hasDepth, activeSymbol, leaderMap }: {
   tier: LimitLadderTier
   defaultOpen: boolean
   extFields: ExtFieldConfig
@@ -1003,6 +1080,8 @@ function TierGroup({ tier, defaultOpen, extFields, filterKeys, bf, onStockClick,
   hasDepth: boolean
   /** 正在 K 线弹窗预览中 → 高亮对应卡片 */
   activeSymbol?: string | null
+  /** 概念龙头: symbol → 概念/同概念涨停数 */
+  leaderMap?: Map<string, { concept: string; count: number }>
 }) {
   const isDarkTheme = useTheme() === 'dark'
   const [open, setOpen] = useState(defaultOpen)
@@ -1160,6 +1239,7 @@ function TierGroup({ tier, defaultOpen, extFields, filterKeys, bf, onStockClick,
                   onClick={onStockClick}
                   onDimensionClick={onDimensionClick}
                   active={activeSymbol === s.symbol}
+                  leader={leaderMap?.get(s.symbol)}
                 />
               ))}
             </div>
@@ -1460,12 +1540,164 @@ function ExtConfigDialog({ fields, onSave, onClose }: {
   )
 }
 
+// ===== 打板情绪条 / 排序菜单 =====
+
+type LadderSortMode = 'auto' | 'seal' | 'float_mv' | 'amount' | 'turnover'
+
+const SORT_OPTIONS: { key: LadderSortMode; label: string; hint: string }[] = [  { key: 'auto', label: '自动', hint: '封板质量优先；无封单数据时小市值优先' },
+  { key: 'seal', label: '封单占流通', hint: '封单额 / 流通市值，跨市值可比' },
+  { key: 'float_mv', label: '流通市值', hint: '由小到大，找小盘易拉标的' },
+  { key: 'amount', label: '成交额', hint: '由大到小，看资金承接强度' },
+  { key: 'turnover', label: '换手率', hint: '由大到小，看筹码交换充分度' },
+]
+
+/** 泛概念/资金属性/指数成分标签: 覆盖全市场, 不能代表题材主线 */
+const CONCEPT_BLACKLIST = new Set([
+  '融资融券', '沪股通', '深股通', '标普道琼斯A股', 'MSCI中国', '富时罗素', '标准普尔',
+  '预盈预增', '预亏预减', '业绩预升', '业绩预降', '扭亏为盈',
+  '基金重仓', '机构重仓', 'QFII重仓', '社保重仓', '券商重仓', '保险重仓', '信托重仓',
+  '昨日涨停', '昨日连板', '昨日触板', '昨日涨停_含一字', '昨日连板_含一字',
+  '次新股', '注册制次新股', '新股与次新股',
+  '央企改革', '国企改革', '地方国企改革', '混改', '参股银行', '参股券商', '参股保险', '参股期货',
+  '创投', '独角兽', '壳资源', 'ST板块', '举牌', '股权转让', '高送转', '送转预期', '破净股', '低价股',
+  '百元股', 'AH股', 'B股', 'AB股', '转债标的', '可转债',
+  '沪深300', '中证500', '中证1000', '上证50', '上证180', '上证380', '深证100R', '创业板综', '深成500',
+  '央视50', 'HS300_', 'MSCI概念', '富时A50',
+])
+
+function pctTone(p: number | null | undefined): string {  if (p == null) return 'text-muted'
+  if (p >= 70) return 'text-bull'
+  if (p <= 30) return 'text-bear'
+  return 'text-secondary'
+}
+
+function SortMenu({ value, onChange }: { value: LadderSortMode; onChange: (v: LadderSortMode) => void }) {
+  const [open, setOpen] = useState(false)
+  const current = SORT_OPTIONS.find(o => o.key === value) ?? SORT_OPTIONS[0]
+  return (
+    <div className="relative">
+      <button
+        onClick={() => setOpen(v => !v)}
+        className={`flex items-center gap-1 px-2 py-1 text-xs transition-colors ${open ? 'bg-surface text-foreground' : 'text-secondary hover:text-foreground hover:bg-surface'}`}
+        title="卡片排序"
+      >
+        <span>{current.label}</span>
+        <ChevronDown className={`h-3 w-3 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 top-full mt-1 z-50 w-56 rounded-md border border-border bg-elevated shadow-lg py-1">
+            {SORT_OPTIONS.map(o => (
+              <button
+                key={o.key}
+                onClick={() => { onChange(o.key); setOpen(false) }}
+                className={`w-full text-left px-2.5 py-1.5 transition-colors ${o.key === value ? 'bg-accent/10' : 'hover:bg-surface'}`}
+              >
+                <div className={`text-xs ${o.key === value ? 'text-accent font-medium' : 'text-foreground'}`}>{o.label}</div>
+                <div className="text-[10px] text-muted mt-0.5">{o.hint}</div>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** 顶部情绪条: 涨停/炸板/断板 + 封板率 + 高度 + 晋级率 + 昨日溢价 + 阶段 (均带近5年分位) */
+function SentimentStrip({ s }: { s: LimitLadderSentiment }) {
+  const live = s.live
+  const h = s.history
+  const sealPct = h?.seal_rate?.pct ?? null
+  const heightPct = h?.max_consecutive?.pct ?? null
+  const promoPct = h?.promo?.pct ?? null
+  const range = (m?: { p10: number | null; p50: number | null; p90: number | null } | null) =>
+    m && m.p50 != null ? `近5年获分布: 差${m.p10 ?? '—'} / 中${m.p50} / 好${m.p90 ?? '—'}` : '历史分布不足'
+
+  const fmt = (v: number | null | undefined, digits = 1, suffix = '') => (v == null ? '—' : v.toFixed(digits) + suffix)
+
+  return (
+    <div className="mx-4 mt-2 flex flex-wrap items-stretch gap-x-5 gap-y-2 rounded-md border border-border/60 bg-surface/40 px-3 py-2">
+      {/* 涨停/炸板/断板 */}
+      <div className="flex flex-col justify-center leading-tight min-w-[72px]">
+        <span className="text-[9px] text-muted">涨停 / 炸板</span>
+        <span className="text-sm font-semibold tabular-nums">
+          <span className="text-bull">{live.limit_up}</span>
+          <span className="text-muted/40 mx-0.5">/</span>
+          <span className="text-purple-400">{live.broken}</span>
+          <span className="ml-1 text-[10px] font-normal text-muted">断{live.failed}</span>
+        </span>
+      </div>
+
+      <div className="w-px bg-border/60" />
+
+      {/* 封板率 */}
+      <div className="flex flex-col justify-center leading-tight">
+        <span className="text-[9px] text-muted">封板率</span>
+        <span className="flex items-baseline gap-1">
+          <span className="text-sm font-semibold tabular-nums text-foreground">{fmt(live.seal_rate, 1, '%')}</span>
+          {sealPct != null && <span className={`text-[9px] tabular-nums ${pctTone(sealPct)}`} title={range(h?.seal_rate)}>分位{sealPct}%</span>}
+        </span>
+      </div>
+
+      {/* 高度 */}
+      <div className="flex flex-col justify-center leading-tight">
+        <span className="text-[9px] text-muted">高度</span>
+        <span className="flex items-baseline gap-1">
+          <span className="text-sm font-semibold tabular-nums text-orange-400">{live.height != null ? `${live.height}板` : '—'}</span>
+          {heightPct != null && <span className={`text-[9px] tabular-nums ${pctTone(heightPct)}`} title={range(h?.max_consecutive)}>分位{heightPct}%</span>}
+          {live.height_st != null && <span className="text-[9px] text-muted">ST {live.height_st}板</span>}
+        </span>
+      </div>
+
+      {/* 晋级率 */}
+      <div className="flex flex-col justify-center leading-tight">
+        <span className="text-[9px] text-muted">晋级率</span>
+        <span className="flex items-baseline gap-1">
+          <span className="text-sm font-semibold tabular-nums text-foreground">{live.promo ? fmt(live.promo.rate, 1, '%') : '—'}</span>
+          {promoPct != null && <span className={`text-[9px] tabular-nums ${pctTone(promoPct)}`} title={range(h?.promo)}>分位{promoPct}%</span>}
+          {live.promo && <span className="text-[9px] text-muted">{live.promo.ok}/{live.promo.pool}</span>}
+        </span>
+      </div>
+
+      {/* 昨日涨停溢价 */}
+      <div className="flex flex-col justify-center leading-tight">
+        <span className="text-[9px] text-muted">昨涨停溢价</span>
+        <span className="flex items-baseline gap-1 tabular-nums">
+          {live.premium?.close_median != null ? (
+            <>
+              <span className={`text-sm font-semibold ${live.premium.close_median >= 0 ? 'text-bull' : 'text-bear'}`}>{live.premium.close_median > 0 ? '+' : ''}{live.premium.close_median.toFixed(2)}%</span>
+              <span className="text-[9px] text-muted">胜率{live.premium.win_rate != null ? live.premium.win_rate.toFixed(0) + '%' : '—'}</span>
+              <span className="text-[9px] text-muted/80">开盘{live.premium.open_avg != null ? (live.premium.open_avg > 0 ? '+' : '') + live.premium.open_avg.toFixed(2) + '%' : '—'}</span>
+            </>
+          ) : (
+            <span className="text-sm text-muted">—</span>
+          )}
+        </span>
+      </div>
+
+      {/* 阶段 */}
+      {s.phase && (
+        <div className="flex flex-col justify-center leading-tight ml-auto">
+          <span className="text-[9px] text-muted">阶段{s.mode === 'intraday' ? ' · 盘中' : ''}</span>
+          <span className="flex items-baseline gap-1">
+            <span className="text-xs font-semibold text-accent">{s.phase.label}</span>
+            <span className="text-[9px] text-muted">· {s.phase.days}天</span>
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ===== 主页面 =====
 
 export function LimitUpLadder() {
   const [asOf, setAsOf] = useState('')
   const [direction, setDirection] = useState<Direction>(() => storage.limitLadderDirection.get('up'))
   const [sealMode, setSealMode] = useState<'vol' | 'amount'>(() => storage.limitLadderSealMode.get('vol'))
+  const [sortMode, setSortMode] = useState<LadderSortMode>(() => storage.limitLadderSort.get('auto'))
   const [filterKeys, setFilterKeys] = useState<Set<FilterKey>>(loadFilterKeys)
   const [extFields, setExtFields] = useState<ExtFieldConfig>(loadExtFields)
   const [showExtConfig, setShowExtConfig] = useState(false)
@@ -1583,9 +1815,46 @@ export function LimitUpLadder() {
     [extFields, showConcept, showIndustry],
   )
   const sortedTiers = useMemo(
-    () => tiers.map(t => ({ ...t, stocks: sortLadderStocks(t.stocks, { monitoredSymbols, sealMode, selectedTag, extFields: resolvedExtFields }) })),
-    [tiers, monitoredSymbols, sealMode, selectedTag, resolvedExtFields],
+    () => tiers.map(t => ({ ...t, stocks: sortLadderStocks(t.stocks, { monitoredSymbols, sealMode, sortMode, selectedTag, extFields: resolvedExtFields }) })),
+    [tiers, monitoredSymbols, sealMode, sortMode, selectedTag, resolvedExtFields],
   )
+
+  // 概念龙头: 同概念(黑名单剔除)涨停 ≥3 只, 取前 6 概念; 概念内按 板数→封单→成交额→小市值 取龙头。
+  // 依赖 extFields.concept 配置(与是否显示标签无关), 未配置概念字段时为空。
+  const leaderMap = useMemo(() => {
+    const item = extFields.concept
+    const out = new Map<string, { concept: string; count: number }>()
+    if (!item?.field) return out
+    // 龙头判定要看全量概念, 不能受「只显示前 N 个」影响
+    const fullItem: ExtFieldItem = { ...item, display: item.display ? { ...item.display, maxTags: undefined, hiddenIndices: undefined } : undefined }
+    const conceptStocks = new Map<string, LimitLadderStock[]>()
+    for (const t of tiers) {
+      for (const s of t.stocks) {
+        if (s.status && s.status !== 'limit_up') continue
+        if (/ST/i.test(s.name || '') || /\.BJ$/i.test(s.symbol)) continue
+        for (const tag of getExtTags(s, fullItem)) {
+          if (CONCEPT_BLACKLIST.has(tag)) continue
+          const arr = conceptStocks.get(tag)
+          if (!arr) conceptStocks.set(tag, [s])
+          else if (!arr.some(x => x.symbol === s.symbol)) arr.push(s)
+        }
+      }
+    }
+    const ranked = [...conceptStocks.entries()]
+      .filter(([, arr]) => arr.length >= 3)
+      .sort((a, b) => b[1].length - a[1].length)
+      .slice(0, 6)
+    for (const [concept, arr] of ranked) {
+      const leader = [...arr].sort((a, b) =>
+        (b.consecutive_limit_ups ?? 0) - (a.consecutive_limit_ups ?? 0)
+        || (b.seal_money_yi ?? -1) - (a.seal_money_yi ?? -1)
+        || (b.amount_yi ?? -1) - (a.amount_yi ?? -1)
+        || (a.float_mv_yi ?? Infinity) - (b.float_mv_yi ?? Infinity),
+      )[0]
+      if (leader && !out.has(leader.symbol)) out.set(leader.symbol, { concept, count: arr.length })
+    }
+    return out
+  }, [tiers, extFields.concept])
 
   // 切股导航列表: 由 sortedTiers 展平 (顺序 = 卡片展示顺序)
   const ladderNavItems = useMemo(
@@ -1796,8 +2065,20 @@ export function LimitUpLadder() {
         className="mx-4 mt-2"
       />
 
+      {/* 打板情绪条: 只在涨停方向显示 */}
+      {direction === 'up' && data.sentiment && <SentimentStrip s={data.sentiment} />}
+
       {/* 总览条 + 日期 */}
       <OverviewBar tiers={tiers} dateValue={dateValue} onDateChange={setAsOf} filterKeys={filterKeys} bf={extFields.bf} direction={direction} />
+
+      {/* 卡片排序 */}
+      <div className="flex items-center justify-end gap-1 px-4 pt-1">
+        <span className="text-[10px] text-muted">卡片排序</span>
+        <SortMenu
+          value={sortMode}
+          onChange={v => { setSortMode(v); storage.limitLadderSort.set(v) }}
+        />
+      </div>
 
       {/* 概念统计 */}
       {(extFields.showConceptStats ?? true) && (
@@ -1849,6 +2130,7 @@ export function LimitUpLadder() {
             onMonitorChange={refetchMonitorRules}
             hasDepth={sealedDegrade.hasDepth}
             activeSymbol={previewSymbol}
+            leaderMap={leaderMap}
           />
         ))}
       </div>

@@ -200,6 +200,33 @@ class ScreenerService:
                 return pl.DataFrame()
         return pl.DataFrame()
 
+    def load_prior_day_cols(self, as_of: date, cols: list[str]) -> pl.DataFrame:
+        """窄读前一交易日 enriched 分区的指定存储列 (不做指标重算)。
+
+        与 load_prior_consecutive 同口径取「早于 as_of 的最近一个已有分区」。
+        用于晋级率分母: 昨日涨停池必须包含今日停牌/无成交的票, 因此不能按
+        今日 df 的 symbol 过滤。返回实际存在的列; 分区或列缺失时返回空表。
+        """
+        enriched_dir = self.repo.store.data_dir / self._enriched_dirname
+        for candidate in self._prior_partition_dates(as_of, 1):
+            target_parquet = enriched_dir / f"date={candidate.isoformat()}" / "part.parquet"
+            if not target_parquet.exists():
+                continue
+            try:
+                schema = pl.scan_parquet(target_parquet).collect_schema().names()
+            except Exception as e:  # noqa: BLE001
+                logger.warning("load_prior_day_cols scan failed for %s: %s", candidate, e)
+                return pl.DataFrame()
+            wanted = [c for c in cols if c in schema]
+            if "symbol" not in wanted:
+                return pl.DataFrame()
+            try:
+                return pl.read_parquet(target_parquet, columns=wanted)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("load_prior_day_cols read failed for %s: %s", candidate, e)
+                return pl.DataFrame()
+        return pl.DataFrame()
+
     def _prior_partition_dates(self, as_of: date, limit: int) -> list[date]:
         """enriched 目录里早于 as_of 的分区日期, 由近到远最多 limit 个。
 

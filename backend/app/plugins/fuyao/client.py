@@ -265,6 +265,48 @@ class FuyaoClient:
             params["date"] = date
         return self._get("/api/a-share/auction/short-term-benchmark", params)
 
+    # ---- 特色数据: 涨停/炸板池 ----
+    def limit_up_pool(
+        self,
+        date_ms: int,
+        page: int = 1,
+        size: int = 200,
+        sort_field: str | None = None,
+        sort_dir: str = "desc",
+    ) -> dict:
+        """涨停/连板股票池 (特色数据)。
+
+        date_ms: 交易日北京时间零点的 epoch ms。size 上限 200, 全市场一页可覆盖。
+        返回 data 原始容器: {timestamp, pagination, item[]}。item 行含
+        limit_up_time(首封 HH:MM) / limit_up_reason / continue_day_cnt /
+        seal_money(当前封单额, 元) / max_seal_money(峰值封单额, 元)。
+        实测另带未文档化的 open_times(开板次数, 可能为 null)。
+        """
+        params: dict = {"date_ms": date_ms, "page": page, "size": size}
+        if sort_field:
+            params["sort_field"] = sort_field
+            params["sort_dir"] = sort_dir
+        return self._get("/api/a-share/special-data/limit-up-pool", params)
+
+    def limit_break_pool(
+        self,
+        date_ms: int,
+        page: int = 1,
+        size: int = 200,
+        sort_field: str | None = None,
+        sort_dir: str = "desc",
+    ) -> dict:
+        """炸板股票池 (特色数据)。参数与返回容器同上。
+
+        item 行文档字段: open_times / turnover_ratio_pct / turnover;
+        实测另带未文档化的 first_seal_time / last_seal_time。
+        """
+        params: dict = {"date_ms": date_ms, "page": page, "size": size}
+        if sort_field:
+            params["sort_field"] = sort_field
+            params["sort_dir"] = sort_dir
+        return self._get("/api/a-share/special-data/limit-break-pool", params)
+
     # ---- 市场 dump ----
     def dump_download_url(self, dump_kind: str) -> dict:
         """获取 dump 预签名下载信息(约 300s 有效)。

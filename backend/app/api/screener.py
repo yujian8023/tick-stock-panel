@@ -858,6 +858,9 @@ def limit_ladder(
     fake_down = 0
     sealed_up_ready = False
     sealed_down_ready = False
+    # depth 服务不可用时也要有值: 下方 _count_sealed 无条件读取 (原有潜在 UnboundLocalError)
+    up_map: dict = {}
+    down_map: dict = {}
     if depth_svc_global:
         up_map = depth_svc_global.get_sealed_map(as_of, is_down=False)
         down_map = depth_svc_global.get_sealed_map(as_of, is_down=True)
@@ -979,6 +982,57 @@ def limit_ladder(
 
     df = df.with_columns(_one_word_limit_expr(status_main, df.columns).alias("is_one_word"))
 
+    # 行指标: 流通市值 / 成交额 (市值用不复权收盘价, 与 float_shares 同口径)
+    if "float_shares" in df.columns and "raw_close" in df.columns:
+        df = df.with_columns([
+            (pl.col("float_shares").cast(pl.Float64) * pl.col("raw_close") / 1e8).round(2).alias("float_mv_yi"),
+            pl.when(pl.col("float_shares") > 0).then(pl.lit("float")).otherwise(None).alias("mv_basis"),
+            ((pl.col("amount") / 1e8).round(2) if "amount" in df.columns else pl.lit(None)).alias("amount_yi"),
+        ])
+    else:
+        df = df.with_columns([
+            pl.lit(None).cast(pl.Float64).alias("float_mv_yi"),
+            pl.lit(None).cast(pl.Utf8).alias("mv_basis"),
+            pl.lit(None).cast(pl.Float64).alias("amount_yi"),
+        ])
+
+    # ── fuyao 封板质量补数 (仅涨停方向; 拉取失败则整行字段为 null) ──
+    _ENRICH_COLS = [
+        "fuyao_pool", "seal_money", "max_seal_money", "first_seal",
+        "last_seal", "open_times", "limit_reason",
+    ]
+    emap: dict[str, dict] = {}
+    if not is_down:
+        try:
+            enrich = getattr(request.app.state, "limit_board_enrich", None)
+            if enrich is None:
+                from app.services.limit_board_enrich import LimitBoardEnrich
+                enrich = LimitBoardEnrich()
+                request.app.state.limit_board_enrich = enrich
+            emap = enrich.get(as_of)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("limit-ladder: fuyao 封板补数失败 %s", e)
+            emap = {}
+
+    if emap:
+        edf = pl.DataFrame([
+            {"symbol": sym, **{c: val.get(c) for c in _ENRICH_COLS}}
+            for sym, val in emap.items()
+        ])
+        df = df.join(edf, on="symbol", how="left")
+    else:
+        df = df.with_columns([pl.lit(None).alias(c) for c in _ENRICH_COLS])
+
+    df = df.with_columns([
+        (pl.col("seal_money") / 1e8).round(2).alias("seal_money_yi"),
+        (pl.col("max_seal_money") / 1e8).round(2).alias("peak_seal_yi"),
+        pl.when(
+            (pl.col("float_shares").cast(pl.Float64) > 0) & pl.col("raw_close").is_not_null()
+        ).then(
+            (pl.col("seal_money") / (pl.col("float_shares").cast(pl.Float64) * pl.col("raw_close")) * 100).round(2)
+        ).otherwise(None).alias("seal_ratio_pct"),
+    ])
+
     # 动态 JOIN 扩展数据
     ext_specs = _parse_ext_columns(ext_columns) if ext_columns else []
     ext_col_names: list[str] = []
@@ -1031,8 +1085,19 @@ def limit_ladder(
                     except Exception:
                         pass
 
+    # ── 打板情绪块 (只读现有 df + market_metrics/regime, 不新增请求) ──
+    sentiment = None
+    if not is_down:
+        try:
+            from app.services.limit_ladder_sentiment import build_sentiment
+            sentiment = build_sentiment(as_of, df, svc, repo.store.data_dir, svc.latest_date())
+        except Exception as e:  # noqa: BLE001
+            logger.warning("limit-ladder: sentiment 计算失败 %s", e)
+
     # 选择输出列
-    cols = ["symbol", "name", "close", "change_pct", "boards", "status", consec_col, "sealed_status", "sealed_vol", "is_one_word"] + ext_col_names
+    cols = ["symbol", "name", "close", "change_pct", "boards", "status", consec_col, "sealed_status", "sealed_vol", "is_one_word",
+            "float_mv_yi", "mv_basis", "amount_yi", "turnover_rate",
+            "seal_money_yi", "seal_ratio_pct", "peak_seal_yi", "first_seal", "last_seal", "open_times", "limit_reason", "fuyao_pool"] + ext_col_names
     df = df.select([c for c in cols if c in df.columns])
     # 排序: boards 降序, status 按主状态→炸/翘→断/止
     status_order = pl.when(pl.col("status") == status_main).then(0)
@@ -1061,6 +1126,7 @@ def limit_ladder(
         "as_of": str(as_of),
         "tiers": tier_list,
         "counts": {"up": count_up, "down": count_down},
+        "sentiment": sentiment,
         "counts_raw": {"up": count_up_raw, "down": count_down_raw},
         "sealed_ready": sealed_ready,
         "sealed_age": round(sealed_age, 0) if sealed_age is not None else None,
