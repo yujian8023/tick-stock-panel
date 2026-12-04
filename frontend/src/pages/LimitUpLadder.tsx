@@ -330,8 +330,8 @@ const StockCard = React.memo(function StockCard({ stock, extFields, direction, s
         e.currentTarget.style.boxShadow = style.cardStyle.boxShadow ?? ''
       }}
     >
-      {/* 名称行 */}
-      <div className="flex items-center gap-1.5 w-full min-w-0 pr-4">
+      {/* 名称行: 名称完整展示(可换行), 一字/板块标记移到代码行 */}
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 w-full min-w-0 pr-4">
         {leader && (
           <span
             title={`${leader.concept} 龙头（同概念 ${leader.count} 只涨停，按板数/封单取最高）`}
@@ -340,17 +340,10 @@ const StockCard = React.memo(function StockCard({ stock, extFields, direction, s
             龙
           </span>
         )}
-        <span className={`${style.nameCls} font-medium truncate`}
-          title={name ? undefined : '名称数据缺失，请同步标的信息'}>
+        <span className={`${style.nameCls} font-medium min-w-0 break-words leading-tight`}
+          title={name || '名称数据缺失，请同步标的信息'}>
           {name || '名称待同步'}
         </span>
-        {stock.is_one_word && (
-          <span className={`shrink-0 rounded-sm border px-1 py-px text-[9px] font-medium leading-none ${
-            direction === 'down'
-              ? 'border-bear/25 bg-bear/10 text-bear'
-              : 'border-bull/25 bg-bull/10 text-bull'
-          }`}>一字</span>
-        )}
         {tag && (
           <span className={`shrink-0 text-[9px] px-1 py-px rounded-full border leading-none ${tag.cls}`}>{tag.label}</span>
         )}
@@ -358,6 +351,13 @@ const StockCard = React.memo(function StockCard({ stock, extFields, direction, s
       {/* 代码 + 数字行 */}
       <div className="flex items-center gap-1.5 w-full">
         <span className={`${style.codeCls} font-mono text-[10px] tracking-tight`}>{code}</span>
+        {stock.is_one_word && (
+          <span className={`shrink-0 rounded-sm border px-1 py-px text-[9px] font-medium leading-none ${
+            direction === 'down'
+              ? 'border-bear/25 bg-bear/10 text-bear'
+              : 'border-bull/25 bg-bull/10 text-bull'
+          }`}>一字</span>
+        )}
         <span className="ml-auto flex items-center gap-1">
           {!isLimitHit ? (
             <span className={`text-[10px] font-semibold tabular-nums ${priceColorClass(stock.change_pct)}`}>
@@ -1224,7 +1224,7 @@ function TierGroup({ tier, defaultOpen, extFields, filterKeys, bf, onStockClick,
                 )}
               </div>
             )}
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-3 px-3 pb-3">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 px-3 pb-3">
               {tier.stocks.map(s => (
                 <StockCard
                   key={`${s.symbol}-${s.status}`}
