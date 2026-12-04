@@ -153,6 +153,13 @@ function fmtYi(v: number): string {
   return v.toFixed(2)
 }
 
+/** "09:25" → 当日分钟数; 空/非法返回 null (排最后) */
+function firstSealMinute(v?: string | null): number | null {
+  if (!v) return null
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v)
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
 // ===== 板块标识 =====
 
 function boardTag(symbol: string): { label: string; cls: string } | null {
@@ -989,7 +996,7 @@ function sortLadderStocks(
   opts: {
     monitoredSymbols: Set<string>
     sealMode: 'vol' | 'amount'
-    /** 卡片排序: auto=封板质量(无则小市值优先) | seal=封单占流通 | float_mv=流通市值升序 | amount=成交额 | turnover=换手率 */
+    /** 卡片排序: auto=首封时间升序(同刻看封单质量) | seal=封单占流通 | float_mv=流通市值升序 | amount=成交额 | turnover=换手率 */
     sortMode?: 'auto' | 'seal' | 'float_mv' | 'amount' | 'turnover'
     selectedTag: { fieldKey: 'concept' | 'industry'; tag: string } | null
     extFields: ExtFieldConfig
@@ -1043,10 +1050,19 @@ function sortLadderStocks(
         if (mode === 'turnover') {
           return desc(a.turnover_rate, b.turnover_rate) || desc(a.seal_ratio_pct, b.seal_ratio_pct)
         }
-        // auto: fuyao 封板质量就绪 → 封单占流通降序; 否则 (炸板/无 fuyao) 小市值优先
-        if (a.seal_ratio_pct != null && b.seal_ratio_pct != null) return b.seal_ratio_pct - a.seal_ratio_pct
-        if (a.seal_ratio_pct != null) return -1
-        if (b.seal_ratio_pct != null) return 1
+        // auto(默认): 首封时间为主, 越早越靠前; 同一时间按封单质量/小市值兜底
+        const fa = firstSealMinute(a.first_seal)
+        const fb = firstSealMinute(b.first_seal)
+        if (fa != null && fb != null && fa !== fb) return fa - fb
+        if (fa != null && fb == null) return -1
+        if (fa == null && fb != null) return 1
+        if (a.seal_ratio_pct != null && b.seal_ratio_pct != null && a.seal_ratio_pct !== b.seal_ratio_pct) {
+          return b.seal_ratio_pct - a.seal_ratio_pct
+        }
+        if (a.seal_ratio_pct != null && b.seal_ratio_pct == null) return -1
+        if (a.seal_ratio_pct == null && b.seal_ratio_pct != null) return 1
+        const sealAmt = desc(a.seal_money_yi, b.seal_money_yi)
+        if (sealAmt) return sealAmt
         const mv = asc(a.float_mv_yi, b.float_mv_yi)
         if (mv) return mv
         // 再退到旧口径封单量
@@ -1544,7 +1560,8 @@ function ExtConfigDialog({ fields, onSave, onClose }: {
 
 type LadderSortMode = 'auto' | 'seal' | 'float_mv' | 'amount' | 'turnover'
 
-const SORT_OPTIONS: { key: LadderSortMode; label: string; hint: string }[] = [  { key: 'auto', label: '自动', hint: '封板质量优先；无封单数据时小市值优先' },
+const SORT_OPTIONS: { key: LadderSortMode; label: string; hint: string }[] = [
+  { key: 'auto', label: '首封时间', hint: '首封越早越靠前；同一时间按封单占流通、封单额、小市值' },
   { key: 'seal', label: '封单占流通', hint: '封单额 / 流通市值，跨市值可比' },
   { key: 'float_mv', label: '流通市值', hint: '由小到大，找小盘易拉标的' },
   { key: 'amount', label: '成交额', hint: '由大到小，看资金承接强度' },

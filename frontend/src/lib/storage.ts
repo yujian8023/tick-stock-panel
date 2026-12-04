@@ -118,7 +118,7 @@ export const storage = {
   /** 连板梯队 封单显示模式: vol=按成交量(手), amount=按金额(元) */
   limitLadderSealMode:  kv<'vol' | 'amount'>('limit-ladder-seal-mode'),
 
-  /** 连板梯队 卡片排序: auto=封板质量/市值兜底 | seal=封单占流通 | float_mv=流通市值升序 | amount=成交额 | turnover=换手率 */
+  /** 连板梯队 卡片排序: auto=首封时间升序(同刻看封单质量) | seal=封单占流通 | float_mv=流通市值升序 | amount=成交额 | turnover=换手率 */
   limitLadderSort:      kv<'auto' | 'seal' | 'float_mv' | 'amount' | 'turnover'>('limit-ladder-sort'),
 
   /** 策略创建草稿（新建专用） */
