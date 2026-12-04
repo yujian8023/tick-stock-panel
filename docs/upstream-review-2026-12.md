@@ -138,6 +138,13 @@
 - 测试：`test_minute_gaps.py` 6 例（covered 只报残缺、all 报整日缺失且排除停牌、当日按已开盘折算、明细截断不影响总数、交易时段边界 0/1/120/121/240）；回归 100 passed（`test_openapi_contract` 仍为既有漂移：`/api/paper/*` 5 个端点未同步快照）。
 - 部署验证：容器重启后首页 200、匿名访问缺口接口 401、路由已注册；前端 `index-BliAER3z.js` 已替换，`minute_gaps.py` 容器内 sha256 与本地一致。
 
+**回补实测（2026-12-04）**
+
+- 当前部署的能力档只有 `adj_factor / financial / kline.daily.batch / kline.daily.by_symbol / quote.by_symbol`，**不含 `kline.minute.batch`**；`sync_and_persist_minute` 无此能力直接返回 0。也就是说分钟数据无法走 SDK 落库，缺口只能靠免费源补。
+- 20 只标的的 `12-02 ~ 12-04` 缺口改用 `minute_free`（新浪）拉取，再经新的合并函数落盘。落盘前先用 `12-01` 收盘价做口径比对：20/20 与本地完全一致，确认免费源与既有分区同口径后写入。
+- 回补后 `scan_minute_gaps(days=4, covered)` 的 issue 归零：`12-03` 由 20 只里仅 1 只有数据（5%）恢复到 20 只全覆盖，单日最少 237 根、`12-02` 21 只最少 239 根；免费源本身无 09:30 竞价根，故达不到本地 241 根，但在 216 根容差内。
+- 这条链路也是后续自动补缺的默认方案：免费源取数 → `_write_minute_partition` 合并，不依赖分钟 SDK 能力。
+
 ---
 
 ## 三、P2：回测可信度（价值最高，建议分期，3 ~ 5 人日）
