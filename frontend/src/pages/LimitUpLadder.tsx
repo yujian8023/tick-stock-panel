@@ -160,70 +160,6 @@ function firstSealMinute(v?: string | null): number | null {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null
 }
 
-// ===== 封板时间轴 =====
-// 09:25–11:30 + 13:00–15:00 压缩午休, 映射到 0–100%
-const TL_START = 9 * 60 + 25
-const TL_LUNCH = 11 * 60 + 30
-const TL_PM = 13 * 60
-const TL_END = 15 * 60
-const TL_AM = TL_LUNCH - TL_START
-const TL_TOTAL = TL_AM + (TL_END - TL_PM)
-
-function timelinePct(minute: number): number {
-  const m = Math.max(TL_START, Math.min(TL_END, minute))
-  const v = m <= TL_LUNCH ? m - TL_START : TL_AM + (m - TL_PM)
-  return (v / TL_TOTAL) * 100
-}
-
-/** 卡片底部封板时间轴: 首封→(炸板末封/收盘), 午休压缩, 斜纹=开过板 */
-function SealTimeline({ stock }: { stock: LimitLadderStock }) {
-  if (stock.status && stock.status !== 'limit_up' && stock.status !== 'broken') return null
-  const first = firstSealMinute(stock.first_seal)
-  if (first == null) return null
-  const broken = stock.status === 'broken'
-  const last = firstSealMinute(stock.last_seal)
-  const firstPct = timelinePct(first)
-  const endPct = broken ? (last != null ? timelinePct(last) : firstPct) : 100
-  const width = Math.max(1.2, endPct - firstPct)
-  const openN = stock.open_times
-  const openText = openN == null ? '开板未知' : `开板 ${openN} 次`
-  const title = broken
-    ? `首封 ${stock.first_seal}${stock.last_seal ? ` · 末封 ${stock.last_seal}` : ''} · ${openText} · 收盘未封`
-    : `首封 ${stock.first_seal} · ${openText} · 封至收盘`
-
-  return (
-    <div className="w-full pt-0.5" title={title} role="img" aria-label={title}>
-      <div className="relative h-2.5 w-full overflow-hidden rounded-sm bg-elevated/70">
-        {/* 午休分隔 */}
-        <span className="absolute inset-y-0 w-px bg-border/60" style={{ left: `${(TL_AM / TL_TOTAL) * 100}%` }} />
-        {/* 炸板: 末封之后到收盘的虚线 */}
-        {broken && last != null && (
-          <span
-            className="absolute top-1/2 -translate-y-1/2 border-t border-dashed border-purple-400/50"
-            style={{ left: `${endPct}%`, right: 0 }}
-          />
-        )}
-        {/* 封板区间 */}
-        <span
-          className={`absolute top-1/2 -translate-y-1/2 h-1.5 rounded-[1px] ${broken ? 'bg-purple-400/60' : 'bg-bull/75'}`}
-          style={{
-            left: `${firstPct}%`,
-            width: `${width}%`,
-            backgroundImage: openN != null && openN > 0 && !broken
-              ? 'repeating-linear-gradient(115deg, rgba(0,0,0,.28) 0 2px, transparent 2px 5px)'
-              : undefined,
-          }}
-        />
-        {/* 首封标记 */}
-        <span
-          className={`absolute inset-y-0 w-[2px] ${broken ? 'bg-purple-300' : 'bg-bull'}`}
-          style={{ left: `calc(${firstPct}% - 1px)` }}
-        />
-      </div>
-    </div>
-  )
-}
-
 // ===== 板块标识 =====
 
 function boardTag(symbol: string): { label: string; cls: string } | null {
@@ -476,8 +412,6 @@ const StockCard = React.memo(function StockCard({ stock, extFields, direction, s
           {stock.turnover_rate != null && <span className="shrink-0">换{stock.turnover_rate.toFixed(1)}%</span>}
         </div>
       )}
-      {/* 封板时间轴: 首封越早越靠左; 炸板止于末封, 虚线到收盘 */}
-      {direction === 'up' && <SealTimeline stock={stock} />}
       {/* 标签行 */}
       {hasTags && (
         <div className="flex flex-col gap-0.5 w-full">
