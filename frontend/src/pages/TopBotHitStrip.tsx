@@ -61,8 +61,9 @@ export function TopBotHitStrip({
   updatedAt?: string | null
 }) {
   const byKey = new Map(metrics.map((m) => [m.key, m]))
+  // 只统计仍在页面上的指标：已下架指标保留在静态配置里，但不应再占分母
   const sidesOf = (side: 'top' | 'bot') =>
-    Object.keys(SIGNAL_TRIGGERS).filter((k) => SIGNAL_TRIGGERS[k][side])
+    Object.keys(SIGNAL_TRIGGERS).filter((k) => byKey.has(k) && SIGNAL_TRIGGERS[k][side])
 
   const judge = (side: 'top' | 'bot') => {
     const keys = sidesOf(side)

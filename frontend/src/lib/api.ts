@@ -872,6 +872,8 @@ export interface MarketMetricItem {
   since: string
   /** 该指标自身最新有效值的日期（各指标尾部日期可能不同，部分数据盘后才更新） */
   as_of?: string | null
+  /** 合并到本卡的副指标（不再单独占卡），如 60日波动、ETF成交额/广度 */
+  extras?: { label: string; text: string }[]
 }
 
 export interface MarketMetricCategory {

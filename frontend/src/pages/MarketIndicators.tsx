@@ -150,6 +150,16 @@ function MetricCard({ m, onOpen }: { m: MarketMetricItem; onOpen: () => void }) 
         {m.unit && <span className="text-[10px] text-muted">{m.unit}</span>}
       </div>
 
+      {m.extras && m.extras.length > 0 && (
+        <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] tabular-nums text-muted">
+          {m.extras.map((e) => (
+            <span key={e.label}>
+              {e.label} <span className="text-foreground/75">{e.text}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
       <Spark data={m.spark} color={color} />
 
       <div className="space-y-1">

@@ -20,8 +20,8 @@ CATEGORIES: list[dict] = [
     {"key": "trap", "name": "逃顶抄底", "desc": "情绪宽度、估值性价比的共振读数"},
     {"key": "style", "name": "风格轮动", "desc": "红利/成长、大小盘、价值/成长比值"},
     {"key": "trend", "name": "波动率与趋势", "desc": "指数位置、波动与回撤"},
-    {"key": "flow", "name": "资金与流动性", "desc": "成交额、换手与量能放大"},
-    {"key": "crowd", "name": "行业拥挤度", "desc": "行业集中度、分化与轮动"},
+    {"key": "flow", "name": "资金与流动性", "desc": "成交额与量能放大、ETF 量能/净申购"},
+    {"key": "crowd", "name": "行业拥挤度", "desc": "行业集中度与分化"},
 ]
 
 # heat: +1 数值越高越"过热"; -1 数值越高越"偏冷/便宜"; 0 只展示分位不给冷热信号
@@ -34,14 +34,8 @@ METRICS: list[dict] = [
     {"key": "limit_down", "cat": "trap", "name": "跌停家数", "unit": "家", "heat": -1, "digits": 0,
      "desc": "当日跌停数量，极端高位代表恐慌", "since": "2005",
      "overlay": "sh_close", "overlay_name": "上证综指"},
-    {"key": "up_ratio", "cat": "trap", "name": "涨跌家数比", "unit": "", "heat": 1, "digits": 2,
-     "desc": "上涨家数 ÷ 下跌家数，宽度指标", "since": "2005",
-     "overlay": "sh_close", "overlay_name": "上证综指"},
     {"key": "above_ma20_pct", "cat": "trap", "name": "站上MA20占比", "unit": "%", "heat": 1, "digits": 1,
      "scale": 100, "desc": "收盘价站上 20 日均线的个股占比", "since": "2005",
-     "overlay": "sh_close", "overlay_name": "上证综指"},
-    {"key": "seal_rate", "cat": "trap", "name": "封板率", "unit": "%", "heat": 1, "digits": 1,
-     "scale": 100, "desc": "涨停未开板占比，衡量承接强度", "since": "2005",
      "overlay": "sh_close", "overlay_name": "上证综指"},
     {"key": "max_consecutive", "cat": "trap", "name": "连板高度", "unit": "板", "heat": 1, "digits": 0,
      "desc": "当日最高连板数", "since": "2005"},
@@ -58,9 +52,8 @@ METRICS: list[dict] = [
      "desc": "全指价值 ÷ 全指成长", "since": "2010",
      "overlays": [{"col": "value_close", "name": "全指价值"}, {"col": "growth_close", "name": "全指成长"}]},
     {"key": "vol20", "cat": "trend", "name": "20日年化波动", "unit": "%", "heat": 1, "digits": 1,
-     "desc": "上证指数近 20 日收益率标准差年化", "since": "2005"},
-    {"key": "vol60", "cat": "trend", "name": "60日年化波动", "unit": "%", "heat": 1, "digits": 1,
-     "desc": "上证指数近 60 日收益率标准差年化", "since": "2005"},
+     "desc": "上证指数近 20 日收益率标准差年化", "since": "2005",
+     "extras": [{"key": "vol60", "label": "60日", "digits": 1, "unit": "%"}]},
     {"key": "ma60_dev", "cat": "trend", "name": "距MA60偏离", "unit": "%", "heat": 1, "digits": 1,
      "scale": 100, "desc": "上证收盘相对 60 日均线的偏离度", "since": "2005",
      "overlay": "sh_close", "overlay_name": "上证综指"},
@@ -78,30 +71,22 @@ METRICS: list[dict] = [
     {"key": "amount_ma20_ratio", "cat": "flow", "name": "量能放大倍数", "unit": "x", "heat": 1, "digits": 2,
      "desc": "成交额 ÷ 20日均额", "since": "2005",
      "overlay": "sh_close", "overlay_name": "上证综指"},
-    {"key": "avg_turnover", "cat": "flow", "name": "个股平均成交额", "unit": "亿", "heat": 1, "digits": 2,
-     "scale": 1e-8, "desc": "全市场个股成交额的均值，衡量单票资金厚度", "since": "2005"},
-    {"key": "etf_amount_yi", "cat": "flow", "name": "核心ETF成交额", "unit": "亿", "heat": 0, "digits": 0,
-     "desc": "20 只核心 ETF 二级市场成交额合计（成交额，非净申赎）；规模逐年扩张，只看分位不看冷热", "since": "2021",
-     "overlay": "sh_close", "overlay_name": "上证综指"},
     {"key": "etf_ratio20", "cat": "flow", "name": "ETF量能倍数", "unit": "x", "heat": 1, "digits": 2,
      "desc": "篮子成交额 ÷ 前 20 个交易日中位数，衡量放量程度", "since": "2021",
-     "overlay": "sh_close", "overlay_name": "上证综指"},
-    {"key": "etf_breadth", "cat": "flow", "name": "ETF放量广度", "unit": "%", "heat": 1, "digits": 0,
-     "desc": "20 只中 20 日中位倍数 ≥1.5 的占比，衡量放量扩散范围", "since": "2021",
-     "overlay": "sh_close", "overlay_name": "上证综指"},
-    {"key": "etf_net_sub_yi", "cat": "flow", "name": "沪市核心ETF净申购", "unit": "亿", "heat": 0, "digits": 0,
-     "desc": "16 只沪市核心 ETF 当日一级市场净申购（份额变化×单位净值），正为净申购、负为净赎回；仅沪市口径，不含深市", "since": "2015",
-     "overlay": "sh_close", "overlay_name": "上证综指"},
+     "overlay": "sh_close", "overlay_name": "上证综指",
+     "extras": [
+         {"key": "etf_amount_yi", "label": "成交额", "digits": 0, "unit": "亿"},
+         {"key": "etf_breadth", "label": "广度", "digits": 0, "unit": "%"},
+     ]},
     {"key": "etf_net_sub_5d", "cat": "flow", "name": "沪市核心ETF净申购5日", "unit": "亿", "heat": 0, "digits": 0,
      "desc": "近 5 个交易日净申购累计（亿），用于看资金进出的持续方向，抵消单日噪声", "since": "2015",
-     "overlay": "sh_close", "overlay_name": "上证综指"},
+     "overlay": "sh_close", "overlay_name": "上证综指",
+     "extras": [{"key": "etf_net_sub_yi", "label": "当日", "digits": 0, "unit": "亿", "signed": True}]},
     {"key": "ind_conc5", "cat": "crowd", "name": "前5行业成交占比", "unit": "%", "heat": 1, "digits": 1,
      "scale": 100, "desc": "成交额前 5 行业占全市场比重，越高越集中", "since": "2005",
      "overlay": "sh_close", "overlay_name": "上证综指"},
     {"key": "ind_dispersion", "cat": "crowd", "name": "行业涨跌离散度", "unit": "", "heat": 0, "digits": 2,
      "desc": "各行业平均涨跌幅的截面标准差", "since": "2005"},
-    {"key": "ind_switch_20", "cat": "crowd", "name": "20日领涨切换次数", "unit": "次", "heat": 0, "digits": 0,
-     "desc": "近 20 个交易日成交额第一行业更换次数，衡量轮动速度", "since": "2005"},
 ]
 
 METRIC_MAP = {m["key"]: m for m in METRICS}
@@ -211,6 +196,23 @@ def _updated_at(data_dir: str | Path) -> str | None:
     return datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
 
 
+def _extra_text(rows: list[dict], spec: dict) -> dict | None:
+    """副指标取最新有效值，格式化后随主卡返回（不单独占卡）。"""
+    for r in reversed(rows):
+        v = r.get(spec["key"])
+        if v is None:
+            continue
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return None
+        digits = int(spec.get("digits", 2))
+        unit = str(spec.get("unit", ""))
+        text = f"{f:+.{digits}f}" if spec.get("signed") else f"{f:.{digits}f}"
+        return {"label": str(spec.get("label", spec["key"])), "text": f"{text}{unit}"}
+    return None
+
+
 def build_overview(data_dir: str | Path) -> dict:
     df = load_metrics(data_dir)
     updated_at = _updated_at(data_dir)
@@ -229,6 +231,9 @@ def build_overview(data_dir: str | Path) -> dict:
         vals = [v for _, v in pairs]
         payload = _metric_payload(vals, meta, [d for d, _ in pairs])
         if payload:
+            extras = [e for e in (_extra_text(rows, spec) for spec in meta.get("extras", [])) if e]
+            if extras:
+                payload["extras"] = extras
             by_cat[meta["cat"]].append(payload)
 
     for c in CATEGORIES:
