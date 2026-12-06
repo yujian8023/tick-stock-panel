@@ -697,8 +697,8 @@ function SeriesChart({
         top: 2,
         itemWidth: 12,
         itemHeight: 8,
-        // 图例只作标识，不允许点击隐藏曲线
-        selectedMode: false,
+        // 主指标固定可见；辅助线（同轴对照 / 右轴参照）可点击图例隐藏
+        selectedMode: 'multiple',
         textStyle: { fontSize: 10, color: '#94a3b8' },
       },
       tooltip: {
@@ -807,6 +807,23 @@ function SeriesChart({
       instRef.current.resize()
     }
   }, [option])
+
+  // 主指标不许被图例点掉：辅助线可隐藏，但主曲线始终保留
+  useEffect(() => {
+    const inst = instRef.current
+    if (!inst) return
+    const mainLabel = mainName?.trim() || '指标值'
+    const onLegend = (...args: unknown[]) => {
+      const p = args[0] as { name?: string; selected?: Record<string, boolean> }
+      if (p?.name === mainLabel && p.selected?.[mainLabel] === false) {
+        inst.dispatchAction({ type: 'legendSelect', name: mainLabel })
+      }
+    }
+    inst.on('legendselectchanged', onLegend)
+    return () => {
+      inst.off('legendselectchanged', onLegend)
+    }
+  }, [option, mainName])
 
   // 时间轴(dataZoom)联动: 计算当前可见区间的合计, 回传给抽屉展示
   useEffect(() => {
