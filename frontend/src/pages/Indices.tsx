@@ -329,7 +329,21 @@ export function Indices() {
                 实时缓存 {quotes.data?.count ?? 0} 只指数 · 日K来源 {daily.data?.source ?? '--'}
               </div>
             </div>
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
+              {selectedSymbol === '000001.SH' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById('index-market-profile')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                  className="inline-flex items-center gap-1 rounded-btn border border-accent/40 bg-accent/10 px-2 py-1 text-[11px] text-accent hover:bg-accent/20"
+                >
+                  四度空间
+                  <span aria-hidden>↓</span>
+                </button>
+              )}
               <input
                 type="date"
                 value={range.start}

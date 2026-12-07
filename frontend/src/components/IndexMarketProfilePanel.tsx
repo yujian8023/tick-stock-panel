@@ -165,7 +165,7 @@ export function IndexMarketProfilePanel({ livePrice }: { livePrice?: number | nu
           : null
 
   return (
-    <section className="mt-3 rounded-card border border-border bg-surface p-3">
+    <section id="index-market-profile" className="mt-3 scroll-mt-3 rounded-card border border-border bg-surface p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
