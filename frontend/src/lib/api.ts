@@ -631,6 +631,35 @@ export interface IndexQuote {
   [key: string]: any
 }
 
+export interface IndexMarketProfileBin {
+  price_low: number
+  price_high: number
+  mid: number
+  tpo: number
+  in_va: boolean
+  is_poc: boolean
+}
+
+export interface IndexMarketProfile {
+  symbol: string
+  days: number
+  source: '30m' | 'daily_approx' | 'none' | string
+  bin_size?: number
+  poc?: number
+  vah?: number
+  val?: number
+  last_close?: number
+  position?: 'above' | 'inside' | 'below'
+  total_tpo?: number
+  value_area_pct?: number
+  session_count?: number
+  bar_count?: number
+  as_of?: string
+  start?: string
+  bins: IndexMarketProfileBin[]
+  bins_note?: string
+}
+
 // ===== Screener =====
 export interface ScreenerStrategy {
   id: string
@@ -3647,6 +3676,10 @@ export const api = {
       source?: string
     }>(
       `/api/index/minute?symbol=${encodeURIComponent(symbol)}${date ? `&date=${date}` : ''}`,
+    ),
+  indexMarketProfile: (symbol = '000001.SH', days = 20) =>
+    request<IndexMarketProfile>(
+      `/api/index/market-profile?symbol=${encodeURIComponent(symbol)}&days=${days}`,
     ),
   syncIndexInstruments: () =>
     request<{ status: string; count: number }>('/api/index/sync_instruments', { method: 'POST' }),

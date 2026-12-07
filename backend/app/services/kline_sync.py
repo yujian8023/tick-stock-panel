@@ -1490,6 +1490,27 @@ def fetch_intraday_custom_latest(
     return (df, 1)
 
 
+def fetch_minute_range(
+    symbol: str,
+    *,
+    start_time: datetime,
+    end_time: datetime,
+    asset_type: AssetType = "stock",
+    freq: str = "30m",
+) -> pl.DataFrame:
+    """从自定义分钟源拉取单标的多日区间 K 线（不写本地）。
+
+    只走自定义源：指数 30m 这类低频数据不在 TickFlow 单股分钟回退范围内，
+    无自定义源时返回空，由调用方显式降级。
+    """
+    df, fallback = _try_custom_minute(
+        [symbol], start_time=start_time, end_time=end_time, asset_type=asset_type, freq=freq
+    )
+    if fallback or df is None:
+        return pl.DataFrame()
+    return df
+
+
 def fetch_minute_single(
     symbol: str,
     trade_date: date,

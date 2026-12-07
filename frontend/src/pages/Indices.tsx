@@ -7,6 +7,7 @@ import { QK } from '@/lib/queryKeys'
 import { useCapabilities } from '@/lib/useSharedQueries'
 import { EChartsCandlestick, type OHLC } from '@/components/EChartsCandlestick'
 import { EChartsIntraday } from '@/components/EChartsIntraday'
+import { IndexMarketProfilePanel } from '@/components/IndexMarketProfilePanel'
 import { CoverageNotice } from '@/components/CoverageNotice'
 import { cnToday } from '@/lib/format'
 
@@ -405,6 +406,10 @@ export function Indices() {
           )}
         </main>
       </div>
+
+      {selectedSymbol === '000001.SH' && (
+        <IndexMarketProfilePanel livePrice={selectedQuoteValue} />
+      )}
     </div>
   )
 }

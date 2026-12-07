@@ -14,6 +14,7 @@ from app.api.admin_users import require_admin
 from app.indicators.pipeline import compute_enriched
 from app.market_time import cn_today
 from app.services import index_sync, kline_sync, preferences, trading_day
+from app.services import index_market_profile
 from app.tickflow.capabilities import Cap
 
 logger = logging.getLogger(__name__)
@@ -149,6 +150,23 @@ def get_index_minute(
         "rows": df.to_dicts(),
         "source": "live" if not df.is_empty() else "none",
     }
+
+
+@router.get("/market-profile")
+def get_index_market_profile(
+    request: Request,
+    symbol: str = Query("000001.SH", description="指数代码，目前仅上证指数启用"),
+    days: int = Query(20, ge=1, le=20, description="复合轮廓的交易日数"),
+):
+    """上证指数四度空间（TPO）轮廓：POC / 价值区 / 价格桶分布。
+
+    30 分钟源保留约 31 个交易日，days 上限 20；源不可用时降级日线近似并标注 source。
+    """
+    if symbol != "000001.SH":
+        raise HTTPException(status_code=400, detail="四度空间目前仅支持上证指数 000001.SH")
+    return index_market_profile.load_market_profile(
+        request.app.state.repo, symbol=symbol, days=days
+    )
 
 
 @router.post("/sync_instruments")
