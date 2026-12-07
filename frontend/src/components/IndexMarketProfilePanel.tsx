@@ -206,33 +206,32 @@ export function IndexMarketProfilePanel({ livePrice }: { livePrice?: number | nu
         </div>
       </div>
 
-      {q.isLoading && (
-        <div className="flex h-[280px] items-center justify-center gap-2 text-xs text-muted">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          计算 TPO 轮廓…
+      <div className="mt-2 flex flex-wrap gap-3">
+        {/* 图表容器必须常驻：切换周期时 loading 分支若把它卸载，ECharts 会继续画在旧节点上 */}
+        <div className="relative min-w-[20rem] flex-1">
+          <div ref={ref} className="h-[280px] w-full" />
+          {q.isLoading && (
+            <div className="absolute inset-0 flex items-center justify-center gap-2 rounded-btn bg-surface/80 text-xs text-muted backdrop-blur-[1px]">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              计算 TPO 轮廓…
+            </div>
+          )}
+          {q.isError && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-btn bg-surface/80 text-xs text-muted backdrop-blur-[1px]">
+              <span>四度空间加载失败</span>
+              <button type="button" onClick={() => q.refetch()} className="text-accent hover:underline">
+                重试
+              </button>
+            </div>
+          )}
+          {!q.isLoading && !q.isError && data && data.bins.length === 0 && (
+            <div className="absolute inset-0 flex items-center justify-center rounded-btn bg-surface/80 text-xs text-muted backdrop-blur-[1px]">
+              {data.bins_note ?? '暂无完整交易日样本'}
+            </div>
+          )}
         </div>
-      )}
 
-      {q.isError && (
-        <div className="flex h-[280px] flex-col items-center justify-center gap-2 text-xs text-muted">
-          <span>四度空间加载失败</span>
-          <button type="button" onClick={() => q.refetch()} className="text-accent hover:underline">
-            重试
-          </button>
-        </div>
-      )}
-
-      {!q.isLoading && !q.isError && data && data.bins.length === 0 && (
-        <div className="flex h-[280px] items-center justify-center text-xs text-muted">
-          {data.bins_note ?? '暂无完整交易日样本'}
-        </div>
-      )}
-
-      {!q.isLoading && !q.isError && data && data.bins.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-3">
-          <div className="min-w-[20rem] flex-1">
-            <div ref={ref} className="h-[280px] w-full" />
-          </div>
+        {data && data.bins.length > 0 && (
           <div className="grid w-full shrink-0 grid-cols-2 gap-2 sm:w-[16rem]">
             <div className="col-span-2 rounded-btn border border-border bg-base/50 px-2.5 py-2">
               <div className="flex items-center justify-between gap-2">
@@ -292,8 +291,8 @@ export function IndexMarketProfilePanel({ livePrice }: { livePrice?: number | nu
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   )
 }
