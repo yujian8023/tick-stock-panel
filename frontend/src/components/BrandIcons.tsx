@@ -214,3 +214,15 @@ export const IconMarketMetrics = make(
     <path d="M3.5 9.5H9" />
   </>,
 )
+
+/** 可转债 — 债面 + 转股箭头 (债性与股性并存) */
+export const IconConvertibleBond = make(
+  <>
+    <rect x="3" y="6" width="11.5" height="12" />
+    <line x1="6" y1="9.8" x2="11.5" y2="9.8" strokeWidth="1.5" strokeOpacity="0.75" />
+    <line x1="6" y1="12.6" x2="10" y2="12.6" strokeWidth="1.5" strokeOpacity="0.75" />
+    <line x1="6" y1="15.4" x2="8.6" y2="15.4" strokeWidth="1.5" strokeOpacity="0.75" />
+    <path d="M15.8 7.8 L19.2 12 L15.8 16.2" />
+    <line x1="19.2" y1="12" x2="21.5" y2="12" strokeWidth="1.5" />
+  </>,
+)

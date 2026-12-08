@@ -66,6 +66,7 @@ import {
   IconReview,
   IconIndices,
   IconData,
+  IconConvertibleBond,
   type BrandIconProps,
 } from './BrandIcons'
 import { Logo } from './Logo'
@@ -95,7 +96,7 @@ export const CORE_INDEXES = [
 
 type CoreIndex = (typeof CORE_INDEXES)[number]
 
-const NAV_GROUP_ORDER = ['总览', '行情分析', '量化策略', '盯盘监控', '系统管理'] as const
+const NAV_GROUP_ORDER = ['总览', '行情分析', '可转债', '量化策略', '盯盘监控', '系统管理'] as const
 type NavGroup = (typeof NAV_GROUP_ORDER)[number]
 
 const nav = [
@@ -111,6 +112,7 @@ const nav = [
   { to: '/financials',       label: '财务分析', icon: IconFinancials, group: '行情分析' as NavGroup },
   { to: '/limit-ladder',     label: '连板梯队', icon: IconLadder,    group: '行情分析' as NavGroup },
   { to: '/cycle',            label: '周期定位', icon: Activity,      group: '行情分析' as NavGroup },
+  { to: '/convertible-bond/ipo', label: '打新助手', icon: IconConvertibleBond, group: '可转债' as NavGroup },
   { to: '/screener',         label: '策略',     icon: IconStrategy,  group: '量化策略' as NavGroup },
   { to: '/factors',          label: '因子',     icon: IconFactors,   group: '量化策略' as NavGroup },
   { to: '/backtest',         label: '回测',     icon: IconBacktest,  group: '量化策略' as NavGroup },

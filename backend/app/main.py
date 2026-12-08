@@ -21,6 +21,7 @@ from app.api import (
     backtest,
     chan,
     cycle,
+    convertible_bond as convertible_bond_api,
     data,
     ext_data,
     events,
@@ -631,6 +632,7 @@ app.include_router(admin_users_api.router)
 app.include_router(kline.router)
 app.include_router(chan.router)
 app.include_router(cycle.router)
+app.include_router(convertible_bond_api.router)
 app.include_router(watchlist.router)
 app.include_router(screener.router)
 app.include_router(backtest.router)

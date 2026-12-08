@@ -1,0 +1,110 @@
+"""可转债打新助手 API（P0：上市前）。
+
+路由前缀 ``/api/convertible-bond``，受全局 auth_middleware 保护，无需额外依赖。
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Query
+
+from app.services import convertible_bond as cb_service
+
+router = APIRouter(prefix="/api/convertible-bond", tags=["convertible-bond"])
+
+# 允许的排序字段：数值字段按大小排，日期字段按字典序（ISO 日期可直接比较）
+_SORT_FIELDS = {
+    "score",
+    "cb_amount",
+    "pma_rt",
+    "amount",
+    "ration_rt",
+    "lucky_draw_rt",
+    "single_draw",
+    "underwriter_rt",
+    "record_dt",
+    "apply_date",
+    "progress_dt",
+}
+
+
+@router.get("/ipo")
+def ipo_list(
+    stage: str = Query("all", max_length=8, description="阶段码 10/20/50/80/90/N，all 为全部"),
+    q: str = Query("", max_length=32, description="按转债代码/名称、正股代码/名称模糊搜索"),
+    sort: str = Query("score", max_length=16),
+    order: str = Query("desc", max_length=4),
+    refresh: bool = Query(False, description="强制刷新（30 秒冷却）"),
+):
+    payload = cb_service.get_ipo_payload(force=refresh)
+    rows = list(payload.get("rows") or [])
+
+    if stage and stage != "all":
+        rows = [r for r in rows if str(r.get("stage")) == stage]
+
+    query = q.strip().upper()
+    if query:
+        rows = [
+            r
+            for r in rows
+            if query in str(r.get("bond_id") or "").upper()
+            or query in str(r.get("bond_nm") or "").upper()
+            or query in str(r.get("stock_id") or "").upper()
+            or query in str(r.get("stock_nm") or "").upper()
+        ]
+
+    field = sort if sort in _SORT_FIELDS else "score"
+    desc = order != "asc"
+    present = [r for r in rows if r.get(field) is not None]
+    missing = [r for r in rows if r.get(field) is None]
+    present.sort(key=lambda r: r[field], reverse=desc)
+
+    body = {k: v for k, v in payload.items() if k != "rows"}
+    body.update({"count": len(present) + len(missing), "sort": field, "order": "desc" if desc else "asc", "rows": present + missing})
+    return body
+
+
+@router.get("/ipo/summary")
+def ipo_summary():
+    payload = cb_service.get_ipo_payload()
+    return {
+        "fetched_at": payload.get("fetched_at"),
+        "stale": payload.get("stale"),
+        "summary": payload.get("summary") or {},
+        "disclaimer": payload.get("disclaimer"),
+    }
+
+
+@router.get("/ipo/calc")
+def ipo_calc(
+    apply10: int = Query(..., ge=1, le=5000, description="配售 10 张所需股数"),
+    shares: int = Query(..., ge=1, le=10_000_000, description="计划买入股数"),
+    stock_price: float = Query(..., gt=0, le=10_000, description="正股买入价"),
+    cb_gain_pct: float = Query(20.0, ge=-50.0, le=300.0, description="预期转债上市涨幅%"),
+    stock_move_pct: float = Query(-3.0, ge=-50.0, le=50.0, description="正股持有期间涨跌幅%"),
+):
+    try:
+        return cb_service.calc_parcel(
+            apply10=apply10,
+            shares=shares,
+            stock_price=stock_price,
+            cb_gain_pct=cb_gain_pct,
+            stock_move_pct=stock_move_pct,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/ipo/refresh")
+def ipo_refresh():
+    payload = cb_service.get_ipo_payload(force=True)
+    return {
+        "ok": not payload.get("stale"),
+        "fetched_at": payload.get("fetched_at"),
+        "stale": payload.get("stale"),
+        "total": (payload.get("summary") or {}).get("total"),
+        "error": payload.get("error"),
+    }
+
+
+@router.get("/health")
+def convertible_bond_health():
+    return cb_service.health()

@@ -44,6 +44,7 @@ const MarketIndicators = lazy(() => import('./pages/MarketIndicators').then(m =>
 const AbnormalMoves = lazy(() => import('./pages/AbnormalMoves').then(m => ({ default: m.AbnormalMoves })))
 const Dev = lazy(() => import('./pages/Dev').then(m => ({ default: m.Dev })))
 const AdminUsers = lazy(() => import('./pages/AdminUsers').then(m => ({ default: m.AdminUsers })))
+const ConvertibleBondIpo = lazy(() => import('./pages/ConvertibleBondIpo').then(m => ({ default: m.ConvertibleBondIpo })))
 // Onboarding 只在首次使用时进入, Auth 只在登录页用到 — 均改按需加载
 const Onboarding = lazy(() => import('./pages/Onboarding').then(m => ({ default: m.Onboarding })))
 const Auth = lazy(() => import('./pages/Auth').then(m => ({ default: m.Auth })))
@@ -73,6 +74,7 @@ const CORE_ROUTE_PATHS = new Set([
   '/indices',
   '/regime',
   '/cycle',
+  '/convertible-bond/ipo',
   '/abnormal',
   '/branding',
   '/settings',
@@ -293,6 +295,7 @@ export const router = createBrowserRouter([
       { path: 'indices', element: <Indices /> },
     { path: 'regime', element: <Regime /> },
     { path: 'cycle', element: <Cycle /> },
+      { path: 'convertible-bond/ipo', element: <ConvertibleBondIpo /> },
       { path: 'market-indicators', element: <MarketIndicators /> },
       { path: 'news', element: <News /> },
       { path: 'abnormal', element: <AbnormalMoves /> },

@@ -2956,8 +2956,134 @@ export interface TReplayResponse {
   cost?: Record<string, number>
 }
 
+// ===== 可转债打新助手（上市前） =====
+export type CbStage = { key: string; label: string; count: number }
+
+export type CbProgressStep = { date: string; label: string }
+
+export type CbIpoRow = {
+  row_key: string
+  bond_id: string
+  bond_nm: string
+  display_name: string
+  stock_id: string
+  stock_nm: string
+  cb_type: string
+  rating: string
+  amount: number | null
+  stock_price: number | null
+  convert_price: number | null
+  ma20_price: number | null
+  pma_rt: number | null
+  pb: number | null
+  cb_amount: number | null
+  apply10: number | null
+  per_share: number | null
+  record_dt: string | null
+  record_price: number | null
+  ration_rt: number | null
+  online_amount: number | null
+  lucky_draw_rt: number | null
+  single_draw: number | null
+  valid_apply: number | null
+  underwriter_rt: number | null
+  apply_date: string | null
+  apply_cd: string | null
+  ration_cd: string | null
+  progress: string
+  progress_dt: string | null
+  progress_text: string
+  progress_full: CbProgressStep[]
+  stage: string
+  stage_label: string
+  score: number
+  good_flags: string[]
+  risk_flags: string[]
+}
+
+export type CbIpoResponse = {
+  fetched_at: string | null
+  stale: boolean
+  source: string
+  summary: { total: number; applying: number; stages: CbStage[]; avg_score: number | null }
+  count: number
+  sort: string
+  order: 'asc' | 'desc'
+  rows: CbIpoRow[]
+  disclaimer: string
+  error?: string
+}
+
+export type CbParcelCalc = {
+  apply10: number
+  shares: number
+  lots: number
+  bonds: number
+  parcel_value: number
+  stock_cost: number
+  bond_pnl: number
+  stock_pnl: number
+  net_pnl: number
+  breakeven_cb_gain_pct: number | null
+  assumptions: string[]
+}
+
+export type CbHealth = {
+  ok: boolean
+  count: number | null
+  fetched_at: string | null
+  age_seconds: number | null
+  stale: boolean
+  last_error: string | null
+}
+
 export const api = {
   health: () => request<{ status: string; version: string; mode: string }>('/health'),
+  // ===== 可转债打新助手（上市前） =====
+  cbIpo: (
+    params: { stage?: string; q?: string; sort?: string; order?: 'asc' | 'desc'; refresh?: boolean } = {},
+  ) => {
+    const qs = new URLSearchParams()
+    if (params.stage && params.stage !== 'all') qs.set('stage', params.stage)
+    if (params.q) qs.set('q', params.q)
+    if (params.sort) qs.set('sort', params.sort)
+    if (params.order) qs.set('order', params.order)
+    if (params.refresh) qs.set('refresh', 'true')
+    const s = qs.toString()
+    return request<CbIpoResponse>(`/api/convertible-bond/ipo${s ? `?${s}` : ''}`)
+  },
+  cbIpoSummary: () =>
+    request<{
+      fetched_at: string | null
+      stale: boolean
+      summary: CbIpoResponse['summary']
+      disclaimer: string
+    }>('/api/convertible-bond/ipo/summary'),
+  cbIpoCalc: (params: {
+    apply10: number
+    shares: number
+    stock_price: number
+    cb_gain_pct?: number
+    stock_move_pct?: number
+  }) => {
+    const qs = new URLSearchParams({
+      apply10: String(params.apply10),
+      shares: String(params.shares),
+      stock_price: String(params.stock_price),
+    })
+    if (params.cb_gain_pct != null) qs.set('cb_gain_pct', String(params.cb_gain_pct))
+    if (params.stock_move_pct != null) qs.set('stock_move_pct', String(params.stock_move_pct))
+    return request<CbParcelCalc>(`/api/convertible-bond/ipo/calc?${qs.toString()}`)
+  },
+  cbIpoRefresh: () =>
+    request<{
+      ok: boolean
+      fetched_at: string | null
+      stale: boolean
+      total: number | null
+      error: string | null
+    }>('/api/convertible-bond/ipo/refresh', { method: 'POST' }),
+  cbHealth: () => request<CbHealth>('/api/convertible-bond/health'),
   // ===== 个股周期阶段 =====
   cycleStages: () =>
     request<{ stages: CycleStageMeta[]; backtest: Record<string, unknown> }>('/api/cycle/stages'),
