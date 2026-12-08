@@ -67,6 +67,9 @@ _STAGE_LABELS = {
     "N": "发行公告·申购",
 }
 
+# 阶段"发行进展"权重：数值越大越接近发行（N=申购排最前），排序用
+_STAGE_RANK = {"10": 1, "20": 2, "50": 3, "80": 4, "90": 5, "N": 6}
+
 # 评级分档（用于启发式排序，不代表投资建议）
 _RATING_SCORE = {"AAA": 1.0, "AA+": 0.9, "AA": 0.8, "AA-": 0.7, "A+": 0.5, "A": 0.3, "A-": 0.2}
 
@@ -217,6 +220,7 @@ def _normalize(raw: dict[str, Any]) -> dict[str, Any]:
     stage_key, stage_label = _stage_of(raw)
     row["stage"] = stage_key
     row["stage_label"] = stage_label
+    row["stage_rank"] = _STAGE_RANK.get(stage_key, 0)
     row["score"] = _score(row)
     good, risk = _flags(row)
     row["good_flags"] = good

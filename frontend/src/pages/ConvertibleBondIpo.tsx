@@ -34,9 +34,10 @@ const STAGE_STYLE: Record<string, string> = {
   N: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
 }
 
-type SortField = 'score' | 'cb_amount' | 'pma_rt' | 'amount' | 'record_dt' | 'lucky_draw_rt'
+type SortField = 'stage' | 'score' | 'cb_amount' | 'pma_rt' | 'amount' | 'record_dt' | 'lucky_draw_rt'
 
 const SORT_LABELS: Record<SortField, string> = {
+  stage: '发行进程',
   score: '综合评分',
   cb_amount: '百元含权',
   pma_rt: '现价比转股价',
@@ -44,6 +45,9 @@ const SORT_LABELS: Record<SortField, string> = {
   record_dt: '股权登记日',
   lucky_draw_rt: '中签率',
 }
+
+// 发行流程权重：越大越接近发行（N=发行公告·申购排最前）
+const STAGE_WEIGHT: Record<string, number> = { '10': 1, '20': 2, '50': 3, '80': 4, '90': 5, N: 6 }
 
 const fmt = (v: number | null | undefined, d = 2) =>
   v == null || Number.isNaN(v) ? '—' : v.toFixed(d)
@@ -68,7 +72,7 @@ export function ConvertibleBondIpo() {
   const [stage, setStage] = useState('all')
   const [q, setQ] = useState('')
   const [dq, setDq] = useState('')
-  const [sortField, setSortField] = useState<SortField>('score')
+  const [sortField, setSortField] = useState<SortField>('stage')
   const [asc, setAsc] = useState(false)
   const [selected, setSelected] = useState<CbIpoRow | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -99,6 +103,9 @@ export function ConvertibleBondIpo() {
     })
     const keyOf = (r: CbIpoRow): number => {
       switch (sortField) {
+        case 'stage':
+          // 先按发行进程倒序（N 最前），同阶段内按综合评分降序
+          return (STAGE_WEIGHT[r.stage] ?? 0) * 100 + r.score
         case 'cb_amount':
           return r.cb_amount ?? -Infinity
         case 'pma_rt':

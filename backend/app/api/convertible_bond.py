@@ -23,6 +23,7 @@ _SORT_FIELDS = {
     "record_dt",
     "apply_date",
     "progress_dt",
+    "stage_rank",
 }
 
 
@@ -30,7 +31,7 @@ _SORT_FIELDS = {
 def ipo_list(
     stage: str = Query("all", max_length=8, description="阶段码 10/20/50/80/90/N，all 为全部"),
     q: str = Query("", max_length=32, description="按转债代码/名称、正股代码/名称模糊搜索"),
-    sort: str = Query("score", max_length=16),
+    sort: str = Query("stage_rank", max_length=16),
     order: str = Query("desc", max_length=4),
     refresh: bool = Query(False, description="强制刷新（30 秒冷却）"),
 ):
@@ -51,11 +52,16 @@ def ipo_list(
             or query in str(r.get("stock_nm") or "").upper()
         ]
 
-    field = sort if sort in _SORT_FIELDS else "score"
+    # 兼容外部传 sort=stage：统一落到派生字段 stage_rank（越大越接近发行）
+    field = "stage_rank" if sort == "stage" else (sort if sort in _SORT_FIELDS else "stage_rank")
     desc = order != "asc"
     present = [r for r in rows if r.get(field) is not None]
     missing = [r for r in rows if r.get(field) is None]
-    present.sort(key=lambda r: r[field], reverse=desc)
+    if field == "stage_rank":
+        # 阶段为主键、评分为次键，保证同阶段内与前端一致（评分高的在前）
+        present.sort(key=lambda r: (r.get("stage_rank") or 0, r.get("score") or 0), reverse=desc)
+    else:
+        present.sort(key=lambda r: r[field], reverse=desc)
 
     body = {k: v for k, v in payload.items() if k != "rows"}
     body.update({"count": len(present) + len(missing), "sort": field, "order": "desc" if desc else "asc", "rows": present + missing})
