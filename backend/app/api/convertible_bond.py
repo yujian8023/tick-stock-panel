@@ -86,6 +86,25 @@ def ipo_summary():
     }
 
 
+@router.get("/ipo/lifecycle/summary")
+def ipo_lifecycle_summary():
+    """生命周期样本统计：各买入时点的平均/中位收益与胜率（只统计已上市）。"""
+    from app.services import convertible_bond_lifecycle as lifecycle
+
+    return lifecycle.summary()
+
+
+@router.get("/ipo/lifecycle/{stock_id}")
+def ipo_lifecycle_detail(stock_id: str):
+    """单券生命周期：阶段时间线、采样开盘价、收益拆解。"""
+    from app.services import convertible_bond_lifecycle as lifecycle
+
+    rec = lifecycle.detail(stock_id)
+    if not rec:
+        raise HTTPException(status_code=404, detail="该券尚未进入生命周期记录")
+    return rec
+
+
 @router.get("/ipo/calc")
 def ipo_calc(
     apply10: int = Query(..., ge=1, le=5000, description="配售 10 张所需股数"),

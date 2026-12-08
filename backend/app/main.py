@@ -278,6 +278,14 @@ async def _application_lifespan(app: FastAPI):
     financial_scheduler.start(store.data_dir, capset)
     app.state.financial_scheduler = financial_scheduler
 
+    # 可转债打新生命周期日更: 工作日 18:40, 与盘后管道解耦
+    try:
+        from app.services import convertible_bond_scheduler
+        app.state.cb_lifecycle_scheduler = convertible_bond_scheduler.start()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("可转债生命周期调度启动失败: %s", e)
+        app.state.cb_lifecycle_scheduler = None
+
     # 自愈看门狗: 探测 polars 闸与写锁, 僵死时退出交由 supervisor 拉起 (兜底层)。
     from app.watchdog import start_watchdog
     app.state.watchdog = start_watchdog(app.state, repo)
@@ -417,6 +425,10 @@ async def _application_lifespan(app: FastAPI):
         fsc = getattr(app.state, "financial_scheduler", None)
         if fsc:
             fsc.stop()
+        cbs = getattr(app.state, "cb_lifecycle_scheduler", None)
+        if cbs:
+            from app.services import convertible_bond_scheduler
+            convertible_bond_scheduler.shutdown()
         qs = getattr(app.state, "quote_service", None)
         if qs:
             qs.stop()

@@ -149,23 +149,74 @@ def _stage_of(row: dict[str, Any]) -> tuple[str, str]:
     return "?", f"阶段 {code or '未知'}"
 
 
-def _score(row: dict[str, Any]) -> float:
-    """抢权性价比启发式评分（0~100），仅用于排序，不构成参与建议。
+def _score_base(row: dict[str, Any]) -> float:
+    """抢权分（60 分制）。走势分单独算，只有进入同意注册后才叠加。
 
-    权重：现价比转股价 40 + 百元含权 25 + 评级 20 + 小规模弹性 15。
-    现价比转股价按 110% 封顶（再高对抢权边际递减），含权按 20 元封顶。
+    口径见 docs/convertible-bond-lifecycle-and-score.md：
+    现价比转股价 25（110% 封顶）+ 百元含权 20（20 元封顶）+ 评级 10 + 小规模 5。
+    评级读 ``rating``（集思录 ``rating_cd`` 由 _normalize 落到该字段）。
     """
     pma = _num(row.get("pma_rt"), 0.0) or 0.0
     cb_amount = _num(row.get("cb_amount"), 0.0) or 0.0
-    rating = _RATING_SCORE.get(str(row.get("rating_cd") or "").strip(), 0.1)
+    rating = _RATING_SCORE.get(str(row.get("rating") or "").strip(), 0.1)
     amount = _num(row.get("amount"), 30.0) or 30.0
     return round(
-        40.0 * _clamp(pma / 110.0)
-        + 25.0 * _clamp(cb_amount / 20.0)
-        + 20.0 * rating
-        + 15.0 * (1.0 - _clamp(amount / 30.0)),
+        25.0 * _clamp(pma / 110.0)
+        + 20.0 * _clamp(cb_amount / 20.0)
+        + 10.0 * rating
+        + 5.0 * (1.0 - _clamp(amount / 30.0)),
         1,
     )
+
+
+def _trend_score(closes: list[float]) -> tuple[float | None, str, dict[str, Any]]:
+    """正股走势分（40 分制）：均线排列 20 + 近 5 日动能 12 + MA20 斜率 8。
+
+    只用最近 21 根日线收盘（含 MA20 与 5 日斜率所需），不做趋势预测。
+    """
+    if len(closes) < 21:
+        return None, "unknown", {}
+    c0 = closes[-1]
+    ma5 = sum(closes[-5:]) / 5
+    ma10 = sum(closes[-10:]) / 10
+    ma20 = sum(closes[-20:]) / 20
+    ma20_prev = sum(closes[-25:-5]) / 20 if len(closes) >= 25 else ma20
+    r5 = c0 / closes[-6] - 1 if closes[-6] else 0.0
+    slope = ma20 / ma20_prev - 1 if ma20_prev else 0.0
+
+    if c0 > ma5 > ma10 > ma20:
+        rank = 20
+    elif c0 > ma5 and c0 > ma20:
+        rank = 15
+    elif c0 > ma20:
+        rank = 10
+    elif c0 > ma5:
+        rank = 8
+    elif slope > 0:
+        rank = 5
+    else:
+        rank = 0
+
+    if r5 >= 0.03:
+        mom = 12
+    elif r5 >= 0:
+        mom = 10
+    elif r5 >= -0.02:
+        mom = 7
+    elif r5 >= -0.05:
+        mom = 4
+    else:
+        mom = 1
+
+    sl = 8 if slope >= 0.01 else (5 if slope >= -0.01 else 1)
+    total = float(rank + mom + sl)
+    bearish = (not (c0 > ma5 > ma10 > ma20)) and r5 < -0.03
+    flag = "bearish" if bearish else ("up" if total >= 34 else ("flat" if total >= 20 else "down"))
+    return round(total, 1), flag, {
+        "ma5": round(ma5, 3), "ma10": round(ma10, 3), "ma20": round(ma20, 3),
+        "r5": round(r5 * 100, 2), "slope": round(slope * 100, 2),
+        "rank": rank, "mom": mom, "slope_pts": sl,
+    }
 
 
 def _flags(row: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -174,7 +225,7 @@ def _flags(row: dict[str, Any]) -> tuple[list[str], list[str]]:
     risk: list[str] = []
     pma = _num(row.get("pma_rt"), 0.0) or 0.0
     cb_amount = _num(row.get("cb_amount"), 0.0) or 0.0
-    rating = str(row.get("rating_cd") or "").strip()
+    rating = str(row.get("rating") or "").strip()
     amount = _num(row.get("amount"), 0.0) or 0.0
     underwriter = _num(row.get("underwriter_rt"), 0.0) or 0.0
     ration = _num(row.get("ration_rt"), 0.0) or 0.0
@@ -242,6 +293,8 @@ def _normalize(raw: dict[str, Any]) -> dict[str, Any]:
         "apply_date": str(raw.get("apply_date") or "").strip() or None,
         "apply_cd": str(raw.get("apply_cd") or "").strip() or None,
         "ration_cd": str(raw.get("ration_cd") or "").strip() or None,
+        "list_date": str(raw.get("list_date") or "").strip() or None,
+        "list_price": _num(raw.get("list_price")),
         "progress": str(raw.get("progress") or "").strip(),
         "progress_dt": str(raw.get("progress_dt") or "").strip() or None,
         "progress_text": _clean_text(raw.get("progress_nm")),
@@ -251,7 +304,13 @@ def _normalize(raw: dict[str, Any]) -> dict[str, Any]:
     row["stage"] = stage_key
     row["stage_label"] = stage_label
     row["stage_rank"] = _STAGE_RANK.get(stage_key, 0)
-    row["score"] = _score(row)
+    row["score_base"] = _score_base(row)
+    # 综合分要等正股走势分算出来：只有同意注册之后的券才有总分，
+    # 早期阶段保持 None，前端显示「—」，避免用半套因子误导排序。
+    row["score"] = None
+    row["trend_score"] = None
+    row["trend_flag"] = "unknown"
+    row["trend_asof"] = None
     good, risk = _flags(row)
     row["good_flags"] = good
     row["risk_flags"] = risk
@@ -511,7 +570,12 @@ def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "total": len(rows),
         "applying": counts.get("N", 0),
         "stages": stages,
-        "avg_score": round(sum(r["score"] for r in rows) / len(rows), 1) if rows else None,
+        "avg_score": (
+            round(sum(r["score"] for r in rows if r.get("score") is not None)
+                  / max(1, sum(1 for r in rows if r.get("score") is not None)), 1)
+            if any(r.get("score") is not None for r in rows) else None
+        ),
+        "scored": sum(1 for r in rows if r.get("score") is not None),
     }
 
 
@@ -529,7 +593,7 @@ def _build_payload(
         for x in raw_rows
         if (x.get("stock_id") or x.get("bond_id")) and (x.get("stock_nm") or x.get("bond_nm"))
     ]
-    rows.sort(key=lambda r: r["score"], reverse=True)
+    rows.sort(key=lambda r: r.get("score_base") or 0.0, reverse=True)
 
     return {
         "fetched_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -545,6 +609,18 @@ def _build_payload(
     }
 
 
+def _prepare_snapshot_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """旧快照里的行是旧口径 normalize 的产物；补新字段，避免评分/生命周期读空。"""
+    for r in rows:
+        r["score_base"] = _score_base(r)
+        r["score"] = None
+        r.setdefault("trend_score", None)
+        r.setdefault("trend_flag", "unknown")
+        r.setdefault("trend_asof", None)
+        r.setdefault("list_date", None)
+    return rows
+
+
 def _merge_with_snapshot(backup_payload: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, Any]:
     """集思录挂掉时：早期阶段沿用最近快照，发行阶段(N)用备用源。
 
@@ -552,7 +628,9 @@ def _merge_with_snapshot(backup_payload: dict[str, Any], snapshot: dict[str, Any
     与其让页面只剩一两只，不如把快照的早期阶段拼回来，并明确标注数据新旧分层。
     """
     snapshot_at = snapshot.get("fetched_at")
-    snap_rows = [r for r in (snapshot.get("rows") or []) if str(r.get("stage")) != "N"]
+    snap_rows = _prepare_snapshot_rows(
+        [r for r in (snapshot.get("rows") or []) if str(r.get("stage")) != "N"]
+    )
     backup_rows = list(backup_payload.get("rows") or [])
     rows = backup_rows + snap_rows
     merged = dict(backup_payload)
@@ -566,6 +644,34 @@ def _merge_with_snapshot(backup_payload: dict[str, Any], snapshot: dict[str, Any
         f"{len(snap_rows)} 条，可能已滞后）。"
     )
     return merged
+
+
+_LIFECYCLE_DATE: str | None = None
+
+
+def _apply_lifecycle(payload: dict[str, Any], *, force: bool = False) -> None:
+    """写生命周期表并回填评分（每天一次；重启后首次请求补跑）。
+
+    取日线是同步开销（74 只约 10s），因此按自然日节流；日更任务用 force=True。
+    读接口每次只 attach（读 SQLite，毫秒级），保证冻结分不会随日线更新漂移。
+    """
+    global _LIFECYCLE_DATE
+    rows = payload.get("rows") or []
+    if not rows:
+        return
+    from app.services import convertible_bond_lifecycle as lifecycle
+
+    today = cn_today().isoformat()
+    try:
+        if force or _LIFECYCLE_DATE != today:
+            lifecycle.observe(rows, score_fn=_trend_score)
+            lifecycle.attach(rows)
+            _LIFECYCLE_DATE = today
+        else:
+            lifecycle.attach(rows)
+        payload["summary"] = _summarize(rows)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("生命周期写入/回填失败（不影响行情返回）：%s", exc)
 
 
 def get_ipo_payload(force: bool = False) -> dict[str, Any]:
@@ -629,6 +735,7 @@ def get_ipo_payload(force: bool = False) -> dict[str, Any]:
             # 只有主源完整数据才落快照：降级态（备用源/快照拼接）落盘会污染下次的"最近成功快照"
             if not payload.get("partial"):
                 _save_snapshot(payload)
+            _apply_lifecycle(payload)
             return payload
 
         _cache["last_error"] = "; ".join(errors)
@@ -636,8 +743,11 @@ def get_ipo_payload(force: bool = False) -> dict[str, Any]:
         snapshot = cached or _load_snapshot()
         if snapshot:
             fallback = dict(snapshot)
+            fallback["rows"] = _prepare_snapshot_rows([dict(r) for r in (snapshot.get("rows") or [])])
+            fallback["summary"] = _summarize(fallback["rows"])
             fallback["stale"] = True
             fallback["error"] = _cache["last_error"]
+            _apply_lifecycle(fallback)
             return fallback
         return _empty_payload(_cache["last_error"])
 

@@ -20,7 +20,7 @@ import {
   Search,
   X,
 } from 'lucide-react'
-import { api, type CbIpoRow, type CbParcelCalc } from '@/lib/api'
+import { api, type CbIpoRow, type CbParcelCalc, type CbLifecycle } from '@/lib/api'
 import { useIsAdmin } from '@/lib/useSharedQueries'
 
 const cardCls =
@@ -69,6 +69,27 @@ function scoreCls(v: number) {
   return 'bg-foreground/40'
 }
 
+/** 排序/兜底：未到同意注册不给总分，用抢权分排队，避免整列变成 0。 */
+const effScore = (r: CbIpoRow) => r.score ?? r.score_base
+
+const TREND_META: Record<string, { icon: string; cls: string; label: string }> = {
+  up: { icon: '↑', cls: 'text-accent', label: '上行' },
+  flat: { icon: '→', cls: 'text-muted', label: '震荡' },
+  down: { icon: '↓', cls: 'text-warning', label: '偏弱' },
+  bearish: { icon: '↓↓', cls: 'text-danger', label: '下跌趋势' },
+  unknown: { icon: '·', cls: 'text-muted', label: '样本不足' },
+}
+
+function TrendTag({ flag, withLabel = false }: { flag?: string | null; withLabel?: boolean }) {
+  const m = TREND_META[flag || 'unknown'] ?? TREND_META.unknown
+  return (
+    <span className={`inline-flex items-center gap-0.5 text-[11px] ${m.cls}`} title={m.label}>
+      {m.icon}
+      {withLabel && <span>{m.label}</span>}
+    </span>
+  )
+}
+
 export function ConvertibleBondIpo() {
   const [stage, setStage] = useState('all')
   const [q, setQ] = useState('')
@@ -108,8 +129,8 @@ export function ConvertibleBondIpo() {
     const keyOf = (r: CbIpoRow): number => {
       switch (sortField) {
         case 'stage':
-          // 先按发行进程倒序（N 最前），同阶段内按综合评分降序
-          return (STAGE_WEIGHT[r.stage] ?? 0) * 100 + r.score
+          // 先按发行进程倒序（N 最前），同阶段内按综合评分降序（未给分时用抢权分兜底）
+          return (STAGE_WEIGHT[r.stage] ?? 0) * 100 + effScore(r)
         case 'cb_amount':
           return r.cb_amount ?? -Infinity
         case 'pma_rt':
@@ -121,7 +142,7 @@ export function ConvertibleBondIpo() {
         case 'record_dt':
           return r.record_dt ? Date.parse(r.record_dt) : -Infinity
         default:
-          return r.score
+          return effScore(r)
       }
     }
     return [...filtered].sort((a, b) => (asc ? keyOf(a) - keyOf(b) : keyOf(b) - keyOf(a)))
@@ -321,7 +342,7 @@ export function ConvertibleBondIpo() {
                   <th className="px-3 py-2 text-right font-medium">股东配售率</th>
                   <th className="px-3 py-2 text-right font-medium">中签率 / 单账户</th>
                   <th className="px-3 py-2 text-right font-medium">包销</th>
-                  <th className="px-3 py-2 text-right font-medium">评分</th>
+                  <th className="px-3 py-2 text-right font-medium">评分 / 走势</th>
                 </tr>
               </thead>
               <tbody>
@@ -378,12 +399,23 @@ export function ConvertibleBondIpo() {
                       {fmtPct(r.underwriter_rt)}
                     </td>
                     <td className="px-3 py-2">
-                      <div className="flex items-center justify-end gap-2">
-                        <div className="h-1.5 w-12 overflow-hidden rounded-full bg-border">
-                          <div className={`h-full ${scoreCls(r.score)}`} style={{ width: `${Math.min(100, r.score)}%` }} />
+                      {r.score == null ? (
+                        <div className="text-right text-[11px] leading-4 text-muted">
+                          —
+                          <div className="text-[10px]">待同意注册</div>
                         </div>
-                        <span className="w-8 text-right tabular-nums text-foreground">{r.score.toFixed(0)}</span>
-                      </div>
+                      ) : (
+                        <div className="flex items-center justify-end gap-2">
+                          <div className="h-1.5 w-12 overflow-hidden rounded-full bg-border">
+                            <div
+                              className={`h-full ${scoreCls(r.score)}`}
+                              style={{ width: `${Math.min(100, r.score)}%` }}
+                            />
+                          </div>
+                          <span className="w-8 text-right tabular-nums text-foreground">{r.score.toFixed(0)}</span>
+                          <TrendTag flag={r.trend_flag} />
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -393,9 +425,13 @@ export function ConvertibleBondIpo() {
         )}
       </div>
 
-      <p className="mt-2 text-[11px] text-muted">
+      <p className="mt-2 text-[11px] leading-4 text-muted">
         「百元含权」= 每 100 元正股市值对应的配售额（元），越高单位正股锁定的配售额度越大；
         「配售 10 张需股数」取集思录 apply10，按股权登记日收盘价口径。
+        <br />
+        评分 = 抢权 60（含权 / 现价比转股价 / 评级 / 规模）+ 正股走势 40（5/10/20 日均线排列 + 近 5 日动能）。
+        只有进入「同意注册」之后才给分，配售日冻结；此前显示「—」，排序按抢权分兜底。
+        空头排列且 5 日跌幅超 3% 判「下跌趋势」，总分封顶 60。
       </p>
 
       {selected && <DetailDrawer row={selected} onClose={() => setSelected(null)} />}
@@ -476,7 +512,9 @@ function DetailDrawer({ row, onClose }: { row: CbIpoRow; onClose: () => void }) 
             <p className="mt-1 text-[11px] text-muted">
               {row.stock_id}
               {row.bond_id ? ` · ${row.bond_nm}（${row.bond_id}）` : ' · 转债代码待定'}
-              　评分 {row.score.toFixed(1)}
+              {row.score == null
+                ? ' · 评分待同意注册'
+                : ` · 评分 ${row.score.toFixed(1)}（抢权 ${row.score_base.toFixed(1)} + 走势 ${row.trend_score?.toFixed(1) ?? '—'}）`}
             </p>
           </div>
           <button onClick={onClose} className="rounded-btn p-1 text-muted hover:bg-elevated hover:text-foreground">
@@ -522,6 +560,8 @@ function DetailDrawer({ row, onClose }: { row: CbIpoRow; onClose: () => void }) 
             </ol>
           </div>
         )}
+
+        {row.lifecycle && <LifecycleBlock lc={row.lifecycle} />}
 
         <div className="rounded-card border border-border bg-elevated/40 p-3">
           <div className="mb-2 flex items-center justify-between">
@@ -596,6 +636,96 @@ function DetailDrawer({ row, onClose }: { row: CbIpoRow; onClose: () => void }) 
           </div>
         </div>
       </aside>
+    </div>
+  )
+}
+
+const LIFE_STATUS: Record<string, { label: string; cls: string }> = {
+  pending: { label: '待同意注册', cls: 'bg-foreground/5 text-muted' },
+  tracking: { label: '同意注册 · 跟踪中', cls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
+  record_captured: { label: '已采样登记日', cls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
+  applied: { label: '已申购 · 评分冻结', cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
+  listed: { label: '已上市 · 流程结束', cls: 'bg-accent/10 text-accent' },
+  aborted: { label: '已终止', cls: 'bg-danger/10 text-danger' },
+}
+
+const retPct = (v: number | null | undefined) => (v == null ? '—' : `${(v * 100).toFixed(2)}%`)
+const retCls = (v: number | null | undefined) => (v == null ? 'text-muted' : v >= 0 ? 'text-accent' : 'text-danger')
+
+/** 生命周期：同意注册起算 → 登记日/配售日采样 → 上市日收盘闭环，并回看正股收益。 */
+function LifecycleBlock({ lc }: { lc: CbLifecycle }) {
+  const st = LIFE_STATUS[lc.status] ?? LIFE_STATUS.pending
+  const samples: Array<[string, string | null, number | null, string]> = [
+    ['同意注册', lc.agree_dt, lc.agree_next_open, '次日开盘'],
+    ['股权登记日', lc.record_dt, lc.record_open, '当日开盘'],
+    ['配售日（申购）', lc.apply_date, lc.apply_open, '当日开盘'],
+    ['上市日', lc.list_date, lc.list_open_cb, '转债开盘'],
+  ]
+  const r = lc.returns
+
+  const rows: Array<[string, number | null] | null> = r
+    ? [
+        ['同意注册次日买 → 配售日卖', r.stock_ret_agree_to_apply],
+        ['登记日买 → 配售日卖', r.stock_ret_record_to_apply],
+        ['同意注册次日买 → 上市日卖', r.stock_ret_agree_to_list],
+        ['登记日买 → 上市日卖', r.stock_ret_record_to_list],
+      ]
+    : []
+
+  return (
+    <div className="mb-4 rounded-card border border-border bg-elevated/30 p-3">
+      <div className="mb-2 flex items-center justify-between">
+        <span className="text-[12px] font-medium text-foreground">生命周期</span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] ${st.cls}`}>{st.label}</span>
+      </div>
+
+      <div className="flex flex-col gap-1 text-[11px]">
+        {samples.map(([label, date, open, hint]) => (
+          <div key={label} className="flex items-baseline justify-between gap-2 border-b border-border/40 pb-1">
+            <span className="text-muted">{label}</span>
+            <span className="text-right tabular-nums text-foreground">
+              {date ?? '—'}
+              <span className="ml-2 text-[10px] text-muted">{hint}</span>
+              <span className="ml-1 font-medium">{fmt(open, 2)}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {lc.trend_frozen_at && (
+        <div className="mt-1.5 text-[11px] text-muted">
+          评分冻结于 {lc.trend_frozen_at}（形态截至 {lc.trend_asof ?? '—'}）
+          {lc.score != null && <span className="ml-1 text-foreground">总分 {lc.score.toFixed(1)}</span>}
+        </div>
+      )}
+
+      {r && (
+        <div className="mt-2 flex flex-col gap-1 text-[11px]">
+          {rows.map(x => (
+            <div key={x![0]} className="flex items-baseline justify-between gap-2">
+              <span className="text-muted">{x![0]}</span>
+              <span className={`tabular-nums ${retCls(x![1])}`}>{retPct(x![1])}</span>
+            </div>
+          ))}
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-muted">每 100 元正股配债收益</span>
+            <span className={`tabular-nums ${retCls(r.alloc_ret)}`}>
+              {r.alloc_ret == null ? '—' : `${r.alloc_ret.toFixed(2)} 元`}
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-muted">中签 1 手打新收益</span>
+            <span className={`tabular-nums ${retCls(r.ipo_ret)}`}>
+              {r.ipo_ret == null ? '—' : `${r.ipo_ret.toFixed(1)} 元`}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <p className="mt-1.5 text-[10px] leading-4 text-muted">
+        收益以 100 元正股本金为基准、按开盘价成交，不含费用与滑点；正股取前复权日线，除权日不会假跌，但历史价会随最新除权重算。
+        配债收益 = 每 100 元正股配到的转债（元）×（上市开盘/100 − 1）；缺任一价格即显示「—」。
+      </p>
     </div>
   )
 }

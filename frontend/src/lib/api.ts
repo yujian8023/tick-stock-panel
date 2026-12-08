@@ -2961,6 +2961,45 @@ export type CbStage = { key: string; label: string; count: number }
 
 export type CbProgressStep = { date: string; label: string }
 
+export type CbLifecycleStatus =
+  | 'pending'
+  | 'tracking'
+  | 'record_captured'
+  | 'applied'
+  | 'listed'
+  | 'aborted'
+
+export type CbLifecycleReturns = {
+  stock_ret_agree_to_apply: number | null
+  stock_ret_agree_to_list: number | null
+  stock_ret_record_to_apply: number | null
+  stock_ret_record_to_list: number | null
+  alloc_ret: number | null
+  ipo_ret: number | null
+  adjusted: boolean
+}
+
+/** 生命周期：只在「同意注册」后开始评分，配售日冻结，上市日结束。 */
+export type CbLifecycle = {
+  status: CbLifecycleStatus
+  agree_dt: string | null
+  record_dt: string | null
+  apply_date: string | null
+  list_date: string | null
+  /** 同意注册次一个交易日开盘、登记日开盘、配售日开盘、上市日正股开盘 */
+  agree_next_open: number | null
+  record_open: number | null
+  apply_open: number | null
+  list_open_stock: number | null
+  list_open_cb: number | null
+  trend_score: number | null
+  trend_flag: string | null
+  trend_asof: string | null
+  trend_frozen_at: string | null
+  score: number | null
+  returns: CbLifecycleReturns | null
+}
+
 export type CbIpoRow = {
   row_key: string
   bond_id: string
@@ -2996,7 +3035,14 @@ export type CbIpoRow = {
   progress_full: CbProgressStep[]
   stage: string
   stage_label: string
-  score: number
+  /** 总分：抢权 60 + 走势 40；未到「同意注册」为 null（前端显示「—」）。 */
+  score: number | null
+  /** 抢权分（60 分制），始终可算，用于排序兜底。 */
+  score_base: number
+  trend_score: number | null
+  trend_flag: 'up' | 'flat' | 'down' | 'bearish' | 'unknown' | string
+  trend_asof: string | null
+  lifecycle?: CbLifecycle
   good_flags: string[]
   risk_flags: string[]
 }
@@ -3010,7 +3056,7 @@ export type CbIpoResponse = {
   /** true = 已降级到备用源（东财+同花顺），只覆盖已公告发行阶段 */
   partial?: boolean
   coverage_note?: string | null
-  summary: { total: number; applying: number; stages: CbStage[]; avg_score: number | null }
+  summary: { total: number; applying: number; stages: CbStage[]; avg_score: number | null; scored?: number }
   count: number
   sort: string
   order: 'asc' | 'desc'
