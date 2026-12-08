@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, type CbIpoRow, type CbParcelCalc } from '@/lib/api'
+import { useIsAdmin } from '@/lib/useSharedQueries'
 
 const cardCls =
   'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm'
@@ -88,6 +89,9 @@ export function ConvertibleBondIpo() {
     staleTime: 5 * 60 * 1000,
   })
 
+  // 数据源/登录态/降级细节属运维信息，只展示给管理员；普通用户只保留中性可用性提示
+  const isAdmin = useIsAdmin()
+
   const rows = useMemo(() => {
     const all = data?.rows ?? []
     const qq = dq.toUpperCase()
@@ -145,16 +149,21 @@ export function ConvertibleBondIpo() {
             <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] text-accent">上市前</span>
           </div>
           <p className="mt-1 text-[12px] text-muted">
-            待发转债全流程 + 抢权配售测算 · 数据源
-            <span
-              className={`ml-1.5 rounded px-1.5 py-0.5 text-[11px] ${
-                data?.partial ? 'bg-warning/10 text-warning' : 'bg-accent/10 text-accent'
-              }`}
-            >
-              {data?.partial ? '备用源 东财+同花顺' : '集思录待发页'}
-            </span>
-            {data?.auth === 'cookie' ? ' · 登录态' : ''}
-             · 收盘快照，日更
+            待发转债全流程 + 抢权配售测算
+            {isAdmin === true && (
+              <>
+                {' · 数据源'}
+                <span
+                  className={`ml-1.5 rounded px-1.5 py-0.5 text-[11px] ${
+                    data?.partial ? 'bg-warning/10 text-warning' : 'bg-accent/10 text-accent'
+                  }`}
+                >
+                  {data?.partial ? '备用源 东财+同花顺' : '集思录待发页'}
+                </span>
+                {data?.auth === 'cookie' ? ' · 登录态' : ''}
+              </>
+            )}
+            {' · 收盘快照，日更'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -177,8 +186,10 @@ export function ConvertibleBondIpo() {
         <div className="mb-3 flex items-start gap-2 rounded-card border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
-            {data.coverage_note ||
-              '集思录不可用，当前为备用源（东财 + 同花顺）：只覆盖已公告发行的转债，早期阶段数据缺失。'}
+            {isAdmin === true
+              ? data.coverage_note ||
+                '集思录不可用，当前为备用源（东财 + 同花顺）：只覆盖已公告发行的转债，早期阶段数据缺失。'
+              : '部分待发数据暂未更新，当前列表可能不完整，请以交易所发行公告为准。'}
           </span>
         </div>
       )}
@@ -190,7 +201,7 @@ export function ConvertibleBondIpo() {
             {isError
               ? '待发数据请求失败，展示的可能是上一次缓存；请稍后重试或检查数据源连通性。'
               : '上游暂不可用，当前为最近一次成功快照，数据可能已滞后。'}
-            {data?.error ? `（${data.error}）` : ''}
+            {isAdmin === true && data?.error ? `（${data.error}）` : ''}
           </span>
         </div>
       )}
