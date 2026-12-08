@@ -145,7 +145,16 @@ export function ConvertibleBondIpo() {
             <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[11px] text-accent">上市前</span>
           </div>
           <p className="mt-1 text-[12px] text-muted">
-            待发转债全流程 + 抢权配售测算 · 数据源 集思录待发页（收盘快照，日更）
+            待发转债全流程 + 抢权配售测算 · 数据源
+            <span
+              className={`ml-1.5 rounded px-1.5 py-0.5 text-[11px] ${
+                data?.partial ? 'bg-warning/10 text-warning' : 'bg-accent/10 text-accent'
+              }`}
+            >
+              {data?.partial ? '备用源 东财+同花顺' : '集思录待发页'}
+            </span>
+            {data?.auth === 'cookie' ? ' · 登录态' : ''}
+             · 收盘快照，日更
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -164,7 +173,17 @@ export function ConvertibleBondIpo() {
         </div>
       </header>
 
-      {(data?.stale || isError) && (
+      {data?.partial && (
+        <div className="mb-3 flex items-start gap-2 rounded-card border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            {data.coverage_note ||
+              '集思录不可用，当前为备用源（东财 + 同花顺）：只覆盖已公告发行的转债，早期阶段数据缺失。'}
+          </span>
+        </div>
+      )}
+
+      {((data?.stale && !data?.partial) || isError) && (
         <div className="mb-3 flex items-start gap-2 rounded-card border border-warning/40 bg-warning/10 px-3 py-2 text-[12px] text-warning">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>

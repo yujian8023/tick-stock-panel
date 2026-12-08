@@ -516,6 +516,7 @@ _ADMIN_ONLY_WRITE_PREFIXES = (
     "/api/capabilities/",           # 能力路由重探测
     "/api/backtest/mining",         # 因子挖掘与发布
     "/api/ext-data/",               # 扩展数据源写入
+    "/api/convertible-bond/ipo/cookie",  # 集思录登录态凭据, 仅管理员可写
 )
 
 # 个人界面偏好: 虽存放在全局 preferences, 语义上属个人, 允许普通用户写
@@ -722,13 +723,16 @@ _STATIC_FILE_SUFFIXES = {
 }
 if _static.exists():
     if (_static / "assets").exists():
-        # assets 文件名带内容 hash, 可安全长期缓存 (immutable),
-        # 换版后文件名变化, 新 index.html 引用新文件, 无缓存冲突。
+        # assets 文件名带内容 hash, 理论上可长期缓存 (immutable)。
+        # 实测踩坑: 同一批 chunk 名在两次构建间会复用(entry 内容未变时 hash 不变),
+        # 而它引用的下游 chunk 名已变; 浏览器按 immutable 直接复用旧 entry,
+        # 就会去请求已被替换掉的旧 chunk → 404 → 整页白屏, 且一年内不会自愈。
+        # 因此改为 no-cache: 仍可缓存, 但每次都带 ETag 校验(命中返回 304, 开销很小)。
         class _HashedStaticFiles(StaticFiles):
             async def get_response(self, path: str, scope):
                 response = await super().get_response(path, scope)
                 if response.status_code == 200:
-                    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                    response.headers["Cache-Control"] = "no-cache"
                 return response
 
         app.mount("/assets", _HashedStaticFiles(directory=_static / "assets"), name="assets")

@@ -58,7 +58,7 @@
 
 ## 四、已知限制
 
-- 数据源为单一接口（集思录待发页），实测偶发 `ConnectTimeout`；当前靠快照降级 + 前端「刷新」重试兜底，未接新浪/腾讯兜底（待发券无行情，兜底价值低）。
+- 数据源的主源仍是单一接口（集思录待发页），实测偶发 `ConnectTimeout`；已加登录态 cookie + 匿名回退 + 跨源备用（东财/同花顺）+ 快照四级降级，但备用源覆盖很窄（见第六节），不能等价替代集思录。
 - 表格列较多（12 列），窄视口需横向滚动；阶段标签在窄列会折行。
 - 抢权测算为线性近似：未计佣金、印花税、缴款占用与卖出滑点，正股端按当前价一次性计价，不含登记日前后分批建仓。
 - 待发券展示名统一为「XX·待发行」，因为源在发行动告前不提供转债简称。
@@ -67,3 +67,46 @@
 
 - P1：折价雷达（新浪实时价 + 本地转股价自算）、双低榜单（含评级过滤，规避美锦类双低陷阱）、条款日历（从 `adjust_tc` 解析门槛，做触发前计时器）。
 - 待用户决策：YTM 中位数（需补票息字段）、转债等权指数是否入市场指标库（按既有偏好须先与上证指数回测顶底识别力）。
+
+## 六、登录态 cookie 与备用源降级（2026-12-08）
+
+### 6.1 登录态落地
+
+- 凭据存放：`data_dir/convertible_bond/jisilu_cookie.txt`（容器内 `/app/data/convertible_bond/jisilu_cookie.txt`，目录 700 / 文件 600），整条 Cookie 头原文；也可用环境变量 `JISILU_COOKIE` 覆盖。
+- 抓取时带 `Cookie` 头；若带 cookie 请求抛错（HTML/空数据/超时/非 200），自动去掉 cookie 重试匿名，`auth` 标记 `anonymous_after_cookie_fail`，不因登录态失效把整页拖挂。
+- 管理接口（仅管理员，已加进 `_ADMIN_ONLY_WRITE_PREFIXES`）：
+  - `POST|PUT /api/convertible-bond/ipo/cookie`，body `{"cookie": "name=value; name=value"}`，空串等于清除；
+  - `DELETE /api/convertible-bond/ipo/cookie`；
+  - `GET /api/convertible-bond/ipo/datasource` 返回当前源、auth、是否降级、cookie 是否配置。
+- 写入 cookie 会主动清缓存，下次请求即用新登录态；`health` 增加 `source / auth / partial / cookie_configured`。
+- **实测口径**：集思录 `webapi/cb/pre/` 登录与匿名返回**完全一致**（74 条、53 字段、74,577 字节），登录态对本接口没有字段增益，价值在于避开匿名限流与后续会员指标接口。别指望换 cookie 能拿到新字段。
+
+### 6.2 降级链（任何一级失败都不补默认值）
+
+1. 集思录 `webapi/cb/pre`（带 cookie，失败退匿名）；
+2. 备用源：东财 `RPT_BOND_CB_LIST`（滤 `LISTING_DATE` 空 + 近 60 天）与同花顺 `ipo/kzz`（滤 `listing_date=0` + 近 60 天）按转债代码合并，东财为主、同花顺补申购码/配售码/中签率；
+3. 有快照时与快照**拼接**：早期阶段（10/20/50/80/90）取快照，N 段取备用源，`partial=true` + `stale=true`，`coverage_note` 写清两层数据来源与时间；
+4. 无快照则整页快照降级（`stale=true`）；再不行返回空 + `error`。
+
+- 只有主源完整数据（`partial=false`）才落快照：降级态回写会污染"最近成功快照"的 `fetched_at`，实测踩到过，已修。
+- 备用源结果缓存 20 分钟（打两个站点），主源仍 10 分钟。
+
+### 6.3 备用源实测覆盖（关键限制，别高估）
+
+- 东财 `RPT_BOND_CB_LIST`：分页 `pageSize=200` 共 6 页、约 1100 条历史转债，未上市只有 1 条（圣晖转债 113712）；字段可用 `ACTUAL_ISSUE_SCALE / INITIAL_TRANSFER_PRICE / RATING / PUBLIC_START_DATE / RECORD_DATE_SH`，无正股价与含权。
+- 同花顺 `ipo/kzz`：975 条，`max(sub_date)=2026-11-23`，`listing_date=0` 仅 2 条，**未来申购 0 条**，也不含"同意注册未发行"的三联锻造。`price` 字段即初始转股价（66.460，与集思录一致，此前"同花顺无转股价"的结论有误）。
+- 结论：备用源只能覆盖"已公告发行/待上市"这一段，董事会预案→同意注册这几档它给不出来（依赖集思录的公告人工整理）。所以备用源单独用只有 1 条，必须与快照拼接才可用。**没有等价替代源**。
+- 另测两条死路：集思录经典版 `data/cbnew/pre/` 游客被跳会员页（HTTP 200 但内容是"请稍候→/setting/member/"）；东财/同花顺均无"预案阶段"报表。
+
+### 6.4 顺带修掉的发版白屏
+
+- 现象：部署后页面侧栏正常、主区空白；网络面板里旧 entry 去请求已被替换的旧 chunk，404。
+- 原因：`/assets` 曾用 `Cache-Control: public, max-age=31536000, immutable`，但实测同一 chunk 文件名在两次构建间会复用（entry 内容未变时 hash 不变），它引用的下游 chunk 名已变；浏览器按 immutable 直接复用旧 entry，一年内不会自愈。
+- 修法：`_HashedStaticFiles` 改 `Cache-Control: no-cache`（仍可缓存，每次带 ETag 校验，命中 304）。已缓存旧副本的浏览器仍需强刷一次。
+
+### 6.5 验收
+
+- 主源：`source=jisilu:webapi/cb/pre`、`auth=cookie`、74 只、阶段 13/23/28/0/9/1，页面头部显示「集思录待发页 · 登录态」，快照 20:02。
+- 模拟故障（把 `_PRE_URL` 指向 404 路径 + 清冷却）：`source=backup:eastmoney+ths`、`partial=true`、`stale=true`、`total=74`、阶段分布不变、`snapshot_at` 正确、`coverage_note` 写明"N 段 1 条来自备用源 / 早期 73 条来自快照"。
+- 备用源单测：`_fetch_backup()` 返回 1 条（圣晖），字段 5.50 亿 / AA- / 66.46 / 2026-11-23 / 754163 / 753163 / 0.00086775 全部正确。
+- 缓存头：`curl -D` 确认 `/assets/*.js` 返回 `cache-control: no-cache`。

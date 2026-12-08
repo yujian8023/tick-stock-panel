@@ -25,10 +25,11 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import re
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -49,12 +50,34 @@ _HEADERS = {
 }
 
 _TTL_SECONDS = 600
+_BACKUP_TTL_SECONDS = 1200  # 备用源要打两个站点，缓存久一点，别把降级态打成新的压力源
 _REFRESH_COOLDOWN = 30
 
 _lock = threading.Lock()
 _cache: dict[str, Any] = {"ts": 0.0, "payload": None, "last_error": None}
 _last_force_ts = 0.0
 _client = httpx.Client(timeout=20.0, headers=_HEADERS, follow_redirects=True)
+
+# ── 登录态 cookie ────────────────────────────────────────────────────
+# 集思录待发接口本身游客可读，登录态主要用于避开匿名限流、以及后续会员接口（评分表）。
+# cookie 只落盘在 data_dir，不进 git；也可以用 JISILU_COOKIE 环境变量覆盖。
+_COOKIE_ENV = "JISILU_COOKIE"
+_COOKIE_FILENAME = "jisilu_cookie.txt"
+
+# ── 备用源（集思录不可用时）────────────────────────────────────────
+# 东财可转债报表：只收已公告发行的券（LISTING_DATE 为空即待上市）
+_EM_URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
+_EM_HEADERS = {
+    "User-Agent": _HEADERS["User-Agent"],
+    "Referer": "https://data.eastmoney.com/",
+}
+# 同花顺可转债打新日历：含申购代码/配售代码/中签率，listing_date=0 表示未上市
+_THS_URL = "https://data.10jqka.com.cn/ipo/kzz/"
+_THS_HEADERS = {
+    "User-Agent": _HEADERS["User-Agent"],
+    "Referer": "https://data.10jqka.com.cn/",
+}
+_BACKUP_LOOKBACK_DAYS = 60
 
 # 发行流程六阶段（与集思录待发页流程条一致）
 _STAGE_ORDER = ["10", "20", "50", "80", "90", "N"]
@@ -76,6 +99,13 @@ _RATING_SCORE = {"AAA": 1.0, "AA+": 0.9, "AA": 0.8, "AA-": 0.7, "A+": 0.5, "A": 
 _DISCLAIMER = (
     "抢权配售的收益来自配售额度，代价是正股在股权登记日之后的波动；"
     "正股跌幅超过配售收益是常见结局。本页只做测算，不构成参与建议。"
+)
+
+_COVERAGE_NOTE = (
+    "集思录待发接口不可用，已降级到备用源（东财可转债列表 + 同花顺打新日历）。"
+    "备用源只覆盖已公告发行的转债（发行公告·申购阶段）；董事会预案、股东大会批准、"
+    "交易所受理、上市委通过、同意注册等早期阶段依赖公告人工整理，备用源无法提供，"
+    "缺失字段保持为空，不填默认值。"
 )
 
 
@@ -228,14 +258,219 @@ def _normalize(raw: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
-def _fetch_rows() -> list[dict[str, Any]]:
-    resp = _client.get(_PRE_URL)
+def _cookie_file():
+    return settings.data_dir / "convertible_bond" / _COOKIE_FILENAME
+
+
+def get_cookie() -> str | None:
+    """读登录态 cookie：环境变量优先，其次 data_dir 里的落盘文件。"""
+    env = os.environ.get(_COOKIE_ENV, "").strip()
+    if env:
+        return env
+    path = _cookie_file()
+    try:
+        if path.exists():
+            raw = path.read_text(encoding="utf-8").strip()
+            return raw or None
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("集思录 cookie 读取失败: %s", exc)
+    return None
+
+
+def cookie_configured() -> bool:
+    return bool(get_cookie())
+
+
+def save_cookie(raw: str | None) -> dict[str, Any]:
+    """写入/清除登录态 cookie。落盘权限 600，目录 700。"""
+    path = _cookie_file()
+    text = (raw or "").strip()
+    if text:
+        if "\n" in text or "\r" in text:
+            raise ValueError("cookie 不能包含换行")
+        if "=" not in text:
+            raise ValueError("cookie 需为 name=value; name=value 形式")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.chmod(path.parent, 0o700)
+        tmp = path.with_suffix(".txt.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        tmp.replace(path)
+    elif path.exists():
+        path.unlink()
+    with _lock:
+        # 换了 cookie 就让缓存失效，避免继续用旧登录态的数据
+        _cache["payload"] = None
+        _cache["ts"] = 0.0
+    return {"configured": bool(text), "length": len(text)}
+
+
+def _fetch_pre(cookie: str | None) -> list[dict[str, Any]]:
+    """抓集思录待发接口。带 cookie 时复用连接池但显式覆盖 Cookie 头。"""
+    headers = dict(_HEADERS)
+    if cookie:
+        headers["Cookie"] = cookie
+    resp = _client.get(_PRE_URL, headers=headers)
     resp.raise_for_status()
+    text = (resp.text or "").strip()
+    if text.startswith("<"):
+        raise ValueError("集思录返回 HTML（疑似登录墙或风控拦截）")
     body = resp.json()
     data = body.get("data") or []
     if not isinstance(data, list):
         raise ValueError(f"待发转债接口返回结构异常: {type(data).__name__}")
+    if not data:
+        raise ValueError("待发转债接口返回空列表")
     return data
+
+
+def _fetch_rows() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """优先登录态，失败自动退匿名；返回 (原始行, 抓取元信息)。"""
+    cookie = get_cookie()
+    meta: dict[str, Any] = {"auth": "anonymous", "cookie_configured": bool(cookie)}
+    if cookie:
+        try:
+            return _fetch_pre(cookie), {**meta, "auth": "cookie"}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("集思录登录态抓取失败，退回匿名请求: %s", exc)
+            meta["auth"] = "anonymous_after_cookie_fail"
+            meta["cookie_error"] = f"{type(exc).__name__}: {exc}"
+    return _fetch_pre(None), meta
+
+
+def _fetch_eastmoney() -> list[dict[str, Any]]:
+    params = {
+        "reportName": "RPT_BOND_CB_LIST",
+        "columns": "ALL",
+        "pageNumber": 1,
+        "pageSize": 200,
+        "sortColumns": "PUBLIC_START_DATE",
+        "sortTypes": -1,
+    }
+    resp = _client.get(_EM_URL, params=params, headers=_EM_HEADERS)
+    resp.raise_for_status()
+    body = resp.json() or {}
+    rows = ((body.get("result") or {}).get("data")) or []
+    if not isinstance(rows, list):
+        raise ValueError("东财可转债报表结构异常")
+    cutoff = (datetime.now() - timedelta(days=_BACKUP_LOOKBACK_DAYS)).date().isoformat()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        listing = str(r.get("LISTING_DATE") or "").strip()
+        start = str(r.get("PUBLIC_START_DATE") or "").strip()[:10]
+        if listing:
+            continue  # 已上市的不属于打新助手
+        if start and start < cutoff:
+            continue
+        out.append(r)
+    return out
+
+
+def _fetch_ths() -> list[dict[str, Any]]:
+    resp = _client.get(_THS_URL, headers=_THS_HEADERS)
+    resp.raise_for_status()
+    body = resp.json() or {}
+    rows = body.get("list") or []
+    if not isinstance(rows, list):
+        raise ValueError("同花顺可转债接口结构异常")
+    cutoff = (datetime.now() - timedelta(days=_BACKUP_LOOKBACK_DAYS)).date().isoformat()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        listing = str(r.get("listing_date") or "0").strip()
+        if listing not in ("", "0"):
+            continue  # 已上市
+        sub_date = str(r.get("sub_date") or "").strip()[:10]
+        if sub_date and sub_date < cutoff:
+            continue
+        out.append(r)
+    return out
+
+
+def _raw_from_em(r: dict[str, Any]) -> dict[str, Any]:
+    start = str(r.get("PUBLIC_START_DATE") or "").strip()[:10]
+    return {
+        "stock_id": str(r.get("CONVERT_STOCK_CODE") or "").strip(),
+        "stock_nm": str(r.get("SECURITY_SHORT_NAME") or "").strip(),
+        "bond_id": str(r.get("SECURITY_CODE") or "").strip(),
+        "bond_nm": str(r.get("SECURITY_NAME_ABBR") or "").strip(),
+        "amount": r.get("ACTUAL_ISSUE_SCALE"),
+        "convert_price": r.get("INITIAL_TRANSFER_PRICE"),
+        "rating_cd": str(r.get("RATING") or "").strip(),
+        "apply_date": start or None,
+        "record_dt": str(r.get("RECORD_DATE_SH") or "").strip()[:10] or None,
+        "progress": "N",
+        "progress_nm": "发行公告·申购（备用源）",
+        "_backup": "eastmoney",
+    }
+
+
+def _raw_from_ths(r: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "stock_id": str(r.get("code") or "").strip(),
+        "stock_nm": str(r.get("name") or "").strip(),
+        "bond_id": str(r.get("bond_code") or "").strip(),
+        "bond_nm": str(r.get("bond_name") or "").strip(),
+        "amount": r.get("issue_total") or r.get("plan_total"),
+        "convert_price": r.get("price"),
+        "apply_date": str(r.get("sub_date") or "").strip()[:10] or None,
+        "apply_cd": str(r.get("sub_code") or "").strip() or None,
+        "ration_cd": str(r.get("share_code") or "").strip() or None,
+        # 同花顺 success_rate 口径与集思录 lucky_draw_rt 一致（已是百分比数值）
+        "lucky_draw_rt": r.get("success_rate"),
+        "progress": "N",
+        "progress_nm": "发行公告·申购（备用源）",
+        "_backup": "ths",
+    }
+
+
+def _fetch_backup() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """备用源：东财（评级/规模/转股价/登记日）+ 同花顺（申购码/配售码/中签率）按转债代码合并。
+
+    只覆盖已公告发行的券（N 阶段）。早期阶段（预案/股东大会/受理/上市委/注册）
+    依赖公告人工整理，备用源给不出来，宁可缺失也不补默认值。
+    """
+    errors: list[str] = []
+    em_rows: list[dict[str, Any]] = []
+    ths_rows: list[dict[str, Any]] = []
+    try:
+        em_rows = _fetch_eastmoney()
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"eastmoney: {type(exc).__name__}: {exc}")
+    try:
+        ths_rows = _fetch_ths()
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"ths: {type(exc).__name__}: {exc}")
+
+    merged: dict[str, dict[str, Any]] = {}
+    for r in em_rows:
+        raw = _raw_from_em(r)
+        key = raw["bond_id"] or raw["stock_id"]
+        if key:
+            merged[key] = raw
+    for r in ths_rows:
+        raw = _raw_from_ths(r)
+        key = raw["bond_id"] or raw["stock_id"]
+        if not key:
+            continue
+        base = merged.get(key)
+        if base:
+            # 东财为主，同花顺补缺失字段（申购码、配售码、中签率、转股价）
+            for k, v in raw.items():
+                if v not in (None, "") and base.get(k) in (None, ""):
+                    base[k] = v
+            base["_backup"] = "eastmoney+ths"
+        else:
+            merged[key] = raw
+
+    if not merged:
+        raise RuntimeError("备用源均不可用: " + "; ".join(errors or ["无数据"]))
+    meta = {
+        "auth": "none",
+        "cookie_configured": cookie_configured(),
+        "backup_errors": errors,
+        "backup_sources": {"eastmoney": len(em_rows), "ths": len(ths_rows)},
+    }
+    return list(merged.values()), meta
 
 
 def _snapshot_path():
@@ -264,14 +499,7 @@ def _load_snapshot() -> dict[str, Any] | None:
         return None
 
 
-def _build_payload(raw_rows: list[dict[str, Any]]) -> dict[str, Any]:
-    rows = [
-        _normalize(x)
-        for x in raw_rows
-        if (x.get("stock_id") or x.get("bond_id")) and (x.get("stock_nm") or x.get("bond_nm"))
-    ]
-    rows.sort(key=lambda r: r["score"], reverse=True)
-
+def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     counts = {k: 0 for k in _STAGE_ORDER}
     for r in rows:
         counts[r["stage"]] = counts.get(r["stage"], 0) + 1
@@ -279,29 +507,82 @@ def _build_payload(raw_rows: list[dict[str, Any]]) -> dict[str, Any]:
         {"key": k, "label": _STAGE_LABELS[k], "count": counts.get(k, 0)}
         for k in _STAGE_ORDER
     ]
+    return {
+        "total": len(rows),
+        "applying": counts.get("N", 0),
+        "stages": stages,
+        "avg_score": round(sum(r["score"] for r in rows) / len(rows), 1) if rows else None,
+    }
+
+
+def _build_payload(
+    raw_rows: list[dict[str, Any]],
+    *,
+    source: str = "jisilu:webapi/cb/pre",
+    auth: str = "anonymous",
+    partial: bool = False,
+    note: str | None = None,
+    error: str | None = None,
+) -> dict[str, Any]:
+    rows = [
+        _normalize(x)
+        for x in raw_rows
+        if (x.get("stock_id") or x.get("bond_id")) and (x.get("stock_nm") or x.get("bond_nm"))
+    ]
+    rows.sort(key=lambda r: r["score"], reverse=True)
 
     return {
         "fetched_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "stale": False,
-        "source": "jisilu:webapi/cb/pre",
-        "summary": {
-            "total": len(rows),
-            "applying": counts.get("N", 0),
-            "stages": stages,
-            "avg_score": round(sum(r["score"] for r in rows) / len(rows), 1) if rows else None,
-        },
+        "source": source,
+        "auth": auth,
+        "partial": partial,
+        "coverage_note": note,
+        "error": error,
+        "summary": _summarize(rows),
         "rows": rows,
         "disclaimer": _DISCLAIMER,
     }
 
 
+def _merge_with_snapshot(backup_payload: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, Any]:
+    """集思录挂掉时：早期阶段沿用最近快照，发行阶段(N)用备用源。
+
+    备用源只能覆盖已公告发行的券，早期阶段（预案→同意注册）它给不出来；
+    与其让页面只剩一两只，不如把快照的早期阶段拼回来，并明确标注数据新旧分层。
+    """
+    snapshot_at = snapshot.get("fetched_at")
+    snap_rows = [r for r in (snapshot.get("rows") or []) if str(r.get("stage")) != "N"]
+    backup_rows = list(backup_payload.get("rows") or [])
+    rows = backup_rows + snap_rows
+    merged = dict(backup_payload)
+    merged["rows"] = rows
+    merged["summary"] = _summarize(rows)
+    merged["stale"] = True
+    merged["snapshot_at"] = snapshot_at
+    merged["coverage_note"] = (
+        f"集思录待发接口不可用。发行阶段（申购/待上市）取自备用源（东财+同花顺，{len(backup_rows)} 条）；"
+        f"董事会预案→同意注册等早期阶段取自最近成功快照（{snapshot_at or '时间未知'}，"
+        f"{len(snap_rows)} 条，可能已滞后）。"
+    )
+    return merged
+
+
 def get_ipo_payload(force: bool = False) -> dict[str, Any]:
-    """取待发转债数据：缓存 → 上游 → 快照降级。返回体始终带 stale 标记。"""
+    """取待发转债数据：缓存 → 集思录(登录态/匿名) → 备用源 → 快照。
+
+    降级顺序固定，任何一级失败都不静默补默认值：
+    1. 集思录 webapi/cb/pre（带 Cookie，失败自动退匿名）；
+    2. 备用源（东财 + 同花顺），返回体标 ``partial=true`` 并在 ``coverage_note`` 说明缺口；
+    3. 最近一次成功快照（``stale=true``）；
+    4. 空列表 + error。
+    """
     global _last_force_ts
     now = time.time()
     with _lock:
         cached = _cache["payload"]
-        fresh = cached and (now - float(_cache["ts"])) < _TTL_SECONDS
+        ttl = _BACKUP_TTL_SECONDS if (cached or {}).get("partial") else _TTL_SECONDS
+        fresh = cached and (now - float(_cache["ts"])) < ttl
         if fresh and not force:
             return cached
         if force and now - _last_force_ts < _REFRESH_COOLDOWN:
@@ -310,23 +591,55 @@ def get_ipo_payload(force: bool = False) -> dict[str, Any]:
         if force:
             _last_force_ts = now
 
+        errors: list[str] = []
+        payload: dict[str, Any] | None = None
+
         try:
-            payload = _build_payload(_fetch_rows())
+            raw_rows, meta = _fetch_rows()
+            payload = _build_payload(
+                raw_rows,
+                source="jisilu:webapi/cb/pre",
+                auth=str(meta.get("auth") or "anonymous"),
+            )
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"jisilu: {type(exc).__name__}: {exc}")
+
+        if payload is None:
+            try:
+                raw_rows, meta = _fetch_backup()
+                payload = _build_payload(
+                    raw_rows,
+                    source="backup:eastmoney+ths",
+                    auth="none",
+                    partial=True,
+                    note=_COVERAGE_NOTE,
+                    error="; ".join(errors),
+                )
+                snap_for_merge = cached or _load_snapshot()
+                if snap_for_merge and snap_for_merge.get("rows"):
+                    payload = _merge_with_snapshot(payload, snap_for_merge)
+                logger.warning("可转债待发已降级到备用源，条数 %s", len(raw_rows))
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"backup: {type(exc).__name__}: {exc}")
+
+        if payload is not None:
             _cache["payload"] = payload
             _cache["ts"] = time.time()
-            _cache["last_error"] = None
-            _save_snapshot(payload)
+            _cache["last_error"] = "; ".join(errors) if errors else None
+            # 只有主源完整数据才落快照：降级态（备用源/快照拼接）落盘会污染下次的"最近成功快照"
+            if not payload.get("partial"):
+                _save_snapshot(payload)
             return payload
-        except Exception as exc:  # noqa: BLE001
-            _cache["last_error"] = f"{type(exc).__name__}: {exc}"
-            logger.warning("可转债待发接口抓取失败: %s", _cache["last_error"])
-            snapshot = cached or _load_snapshot()
-            if snapshot:
-                fallback = dict(snapshot)
-                fallback["stale"] = True
-                fallback["error"] = _cache["last_error"]
-                return fallback
-            return _empty_payload(_cache["last_error"])
+
+        _cache["last_error"] = "; ".join(errors)
+        logger.warning("可转债待发抓取失败（含备用源）: %s", _cache["last_error"])
+        snapshot = cached or _load_snapshot()
+        if snapshot:
+            fallback = dict(snapshot)
+            fallback["stale"] = True
+            fallback["error"] = _cache["last_error"]
+            return fallback
+        return _empty_payload(_cache["last_error"])
 
 
 def _empty_payload(error: str) -> dict[str, Any]:
@@ -334,6 +647,9 @@ def _empty_payload(error: str) -> dict[str, Any]:
         "fetched_at": None,
         "stale": True,
         "source": "jisilu:webapi/cb/pre",
+        "auth": "none",
+        "partial": True,
+        "coverage_note": _COVERAGE_NOTE,
         "summary": {"total": 0, "applying": 0, "stages": [], "avg_score": None},
         "rows": [],
         "disclaimer": _DISCLAIMER,
@@ -353,6 +669,10 @@ def health() -> dict[str, Any]:
         "fetched_at": (payload or {}).get("fetched_at"),
         "age_seconds": age,
         "stale": bool((payload or {}).get("stale")),
+        "source": (payload or {}).get("source"),
+        "auth": (payload or {}).get("auth"),
+        "partial": bool((payload or {}).get("partial")),
+        "cookie_configured": cookie_configured(),
         "last_error": err,
     }
 

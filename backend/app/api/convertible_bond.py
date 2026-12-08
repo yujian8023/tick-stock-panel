@@ -5,10 +5,17 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from app.services import convertible_bond as cb_service
 
 router = APIRouter(prefix="/api/convertible-bond", tags=["convertible-bond"])
+
+
+class CbCookieIn(BaseModel):
+    """集思录登录态 cookie（整条 Cookie 头，name=value; name=value 形式）。"""
+
+    cookie: str = Field("", max_length=4096)
 
 # 允许的排序字段：数值字段按大小排，日期字段按字典序（ISO 日期可直接比较）
 _SORT_FIELDS = {
@@ -106,9 +113,32 @@ def ipo_refresh():
         "ok": not payload.get("stale"),
         "fetched_at": payload.get("fetched_at"),
         "stale": payload.get("stale"),
+        "source": payload.get("source"),
+        "partial": bool(payload.get("partial")),
         "total": (payload.get("summary") or {}).get("total"),
         "error": payload.get("error"),
     }
+
+
+@router.get("/ipo/datasource")
+def ipo_datasource():
+    """数据源状态：当前用的哪一级源、登录态是否配置、是否处于备用源降级。"""
+    return cb_service.health()
+
+
+@router.put("/ipo/cookie")
+@router.post("/ipo/cookie")
+def ipo_set_cookie(body: CbCookieIn):
+    """写入集思录登录态 cookie；传空串等于清除。仅管理员可写（网关已拦）。"""
+    try:
+        return cb_service.save_cookie(body.cookie)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/ipo/cookie")
+def ipo_clear_cookie():
+    return cb_service.save_cookie(None)
 
 
 @router.get("/health")

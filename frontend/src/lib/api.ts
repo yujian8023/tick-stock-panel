@@ -3005,13 +3005,18 @@ export type CbIpoResponse = {
   fetched_at: string | null
   stale: boolean
   source: string
+  /** 主源抓取时的登录态：cookie / anonymous / anonymous_after_cookie_fail */
+  auth?: string
+  /** true = 已降级到备用源（东财+同花顺），只覆盖已公告发行阶段 */
+  partial?: boolean
+  coverage_note?: string | null
   summary: { total: number; applying: number; stages: CbStage[]; avg_score: number | null }
   count: number
   sort: string
   order: 'asc' | 'desc'
   rows: CbIpoRow[]
   disclaimer: string
-  error?: string
+  error?: string | null
 }
 
 export type CbParcelCalc = {
@@ -3034,6 +3039,10 @@ export type CbHealth = {
   fetched_at: string | null
   age_seconds: number | null
   stale: boolean
+  source?: string | null
+  auth?: string | null
+  partial?: boolean
+  cookie_configured?: boolean
   last_error: string | null
 }
 
