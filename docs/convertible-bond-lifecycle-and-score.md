@@ -268,6 +268,45 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 
 验证：build 13.40s、产物已部署，beta 站刷新后 `document.body.innerText` 含新句、不含「取集思录 apply10」。
 
+### 11.7 P0 数据持久化加固（2026-12-09）
+
+原先只有「当前态」：`ipo_latest.json` 每次覆盖，`lifecycle.db` 单券单行，撞上游残缺返回时好快照会被打废，库也没有备份。本轮补三件，都在服务层，不改表结构、不改前端。
+
+**1. 快照按日归档**
+
+- 目录 `{data_dir}/convertible_bond/ipo_snapshots/YYYY-MM-DD.json`，按 `fetched_at` 的日期命名，同一天只留最后一份
+- 只归档主源完整数据（`partial=false`），降级态/骤降态不归档
+- 保留 180 天，`_prune_archive()` 按文件名日期清理；归档失败只写 warning，不阻塞刷新
+- 当前实测：`2026-12-09.json`，79 KB，74 行
+
+**2. 条数骤降护栏**
+
+上游风控/截断会返回「非空但残缺」的列表（历史上游客态只给 30 条），原先会被当成完整数据落盘。现规则（`_snapshot_guard` 纯函数 + `_apply_snapshot_guard` 读上一份快照）：
+
+- 上一份 ≥ 20 只；
+- 距上一份 ≤ 72 小时（隔几天自然减少属正常，不判）；
+- 新条数 < 上一份的 60%，且绝对少 10 只以上。
+
+三条同时命中即拒绝覆盖快照与归档，把本次 payload 降级为 `partial=true`，`coverage_note` 写明「上游条数骤降 74 → 30，疑似残缺返回，已拒绝覆盖快照」，前端按既有部分数据提示条展示（管理员看得到具体原因）。护栏在写内存缓存之前执行，避免缓存里留下未标记版本。
+
+**3. 生命周期库日备份**
+
+`backup_db()` 用 SQLite backup API 生成 `{data_dir}/convertible_bond/backups/lifecycle-YYYYMMDD.db`，保留最近 7 份（同日重复调用覆盖当天），已挂到工作日 18:40 日更任务末尾，`run_once()` 结果里多返回一个 `backup` 路径。备份失败只告警，不影响当日采样。
+
+**验证（容器内 + 宿主目录双查）**
+
+| 项目 | 结果 |
+| --- | --- |
+| 护栏阈值 | `74→30/2h` BLOCK、`74→40/2h` BLOCK、`74→70` PASS、`74→80` PASS、`74→30/200h` PASS、`15→5` PASS、`74→30/无间隔信息` BLOCK |
+| 端到端（临时目录 monkeypatch，不碰真实快照） | 74→30 返回 `partial=true` 且带 note；74→74 原样返回 |
+| 真实刷新 | `force=true` 抓到 74 只、`partial=false`、`source=jisilu:webapi/cb/pre` |
+| 归档 | 生成 `ipo_snapshots/2026-12-09.json` 79 KB / 74 行，宿主 `tsp-data/convertible_bond/` 可见 |
+| 归档清理 | 临时目录放 200/190/100/10 天前的文件，只删掉超过 180 天的两份 |
+| 备份 | `backups/lifecycle-20261209.db` 40 KB，副本内 `cb_lifecycle` 74 行 |
+| 备份轮转 | 临时目录 10 份 → 保留 7 份 |
+| 日更链路 | `run_once()` 返回 `{'total': 74, 'scored': 10, 'source': 'jisilu:webapi/cb/pre', 'backup': '.../backups/lifecycle-20261209.db'}` |
+| 页面回归 | 74 行、快照 2026-12-09 01:00、无「部分待发数据暂未更新」提示 |
+
 ## 十二、已知限制与待确认
 
 - **上市日闭环无真实样本**：当前 `listed=0`，`list_open_cb` 落库与 `cb_ret` / `alloc_ret` 计算只在函数级验证。首只券上市后需回看一次（预计圣晖 12 月中下旬）。

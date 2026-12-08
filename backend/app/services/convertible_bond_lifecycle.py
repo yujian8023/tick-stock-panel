@@ -74,6 +74,37 @@ def db_path() -> Path:
     return Path(settings.data_dir) / "convertible_bond" / "lifecycle.db"
 
 
+def backup_db(keep: int = 7) -> str | None:
+    """用 SQLite backup API 生成带日期的副本（``backups/lifecycle-YYYYMMDD.db``）。
+
+    保留最近 ``keep`` 份；同一天重复调用会覆盖当天文件。失败只告警，不影响日更。
+    """
+    src = db_path()
+    if not src.exists():
+        return None
+    out_dir = src.parent / "backups"
+    out = out_dir / f"{src.stem}-{cn_today().strftime('%Y%m%d')}.db"
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(src, timeout=10) as s, sqlite3.connect(out) as d:
+            s.backup(d)
+            d.commit()
+        _prune_backups(out_dir, keep)
+        return str(out)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("生命周期库备份失败: %s", exc)
+        return None
+
+
+def _prune_backups(out_dir: Path, keep: int) -> None:
+    try:
+        files = sorted(out_dir.glob("lifecycle-*.db"), reverse=True)
+        for p in files[max(1, keep):]:
+            p.unlink()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("生命周期备份清理失败: %s", exc)
+
+
 def _conn() -> sqlite3.Connection:
     p = db_path()
     p.parent.mkdir(parents=True, exist_ok=True)

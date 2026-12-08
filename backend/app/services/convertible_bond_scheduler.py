@@ -20,15 +20,19 @@ _scheduler: AsyncIOScheduler | None = None
 
 def run_once() -> dict:
     from app.services import convertible_bond as cb
+    from app.services import convertible_bond_lifecycle as lifecycle
 
     payload = cb.get_ipo_payload(force=True)
     cb._apply_lifecycle(payload, force=True)
     summary = payload.get("summary") or {}
+    # 日更收尾备份一次生命周期库（保留 7 份）；失败只告警，不影响当日采样
+    backup = lifecycle.backup_db()
     result = {
         "total": summary.get("total"),
         "scored": summary.get("scored"),
         "source": payload.get("source"),
         "stale": payload.get("stale"),
+        "backup": backup,
     }
     logger.info("cb lifecycle daily: %s", result)
     return result

@@ -17,7 +17,10 @@
 
 缓存策略：
 - 进程内 TTL 10 分钟；
-- 每次成功抓取落盘一份 ``data_dir/convertible_bond/ipo_latest.json``；
+- 每次成功抓取落盘一份 ``data_dir/convertible_bond/ipo_latest.json``，并按抓取日归档到
+  ``ipo_snapshots/YYYY-MM-DD.json``（同日留最后一份，保留 180 天）；
+- 落盘前过条数骤降护栏（72 小时内相对上一份少 40% 且少 10 只以上 → 判残缺，不覆盖快照，
+  本次返回体标 ``partial=true``）；
 - 上游失败时退回最近成功快照，返回体标 ``stale=true``，不静默补默认值。
 """
 from __future__ import annotations
@@ -29,7 +32,7 @@ import os
 import re
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -52,6 +55,14 @@ _HEADERS = {
 _TTL_SECONDS = 600
 _BACKUP_TTL_SECONDS = 1200  # 备用源要打两个站点，缓存久一点，别把降级态打成新的压力源
 _REFRESH_COOLDOWN = 30
+
+# 快照按日归档（同日只留最后一份），以及条数骤降护栏的阈值
+_ARCHIVE_DIRNAME = "ipo_snapshots"
+_ARCHIVE_KEEP_DAYS = 180
+_GUARD_MAX_GAP_HOURS = 72.0   # 距上一份快照超过 72 小时，视为自然衰减，不做骤降判断
+_GUARD_MIN_PREV_ROWS = 20     # 上一份小于 20 只时不判，避免小样本误伤
+_GUARD_DROP_RATIO = 0.6       # 新条数低于上一份的 60%
+_GUARD_DROP_ABS = 10          # 且绝对少 10 只以上
 
 _lock = threading.Lock()
 _cache: dict[str, Any] = {"ts": 0.0, "payload": None, "last_error": None}
@@ -558,6 +569,89 @@ def _load_snapshot() -> dict[str, Any] | None:
         return None
 
 
+def _archive_dir():
+    return settings.data_dir / "convertible_bond" / _ARCHIVE_DIRNAME
+
+
+def _archive_snapshot(payload: dict[str, Any]) -> str | None:
+    """按抓取日归档一份完整快照，同一天只留最后一份。
+
+    只归档主源完整数据（调用点已保证），失败只告警：归档是旁路，不能影响刷新主链路。
+    """
+    at = str(payload.get("fetched_at") or "")
+    try:
+        day = datetime.fromisoformat(at).date().isoformat() if at else cn_today().isoformat()
+    except ValueError:
+        day = cn_today().isoformat()
+    path = _archive_dir() / f"{day}.json"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+        _prune_archive()
+        return str(path)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("可转债待发快照归档失败: %s", exc)
+        return None
+
+
+def _prune_archive(base=None) -> None:
+    """删掉超过保留期的归档文件（按文件名日期判断，不读内容）。``base`` 仅供测试注入。"""
+    try:
+        root = base or _archive_dir()
+        cutoff = cn_today() - timedelta(days=_ARCHIVE_KEEP_DAYS)
+        for p in root.glob("*.json"):
+            try:
+                if date.fromisoformat(p.stem) < cutoff:
+                    p.unlink()
+            except ValueError:
+                continue
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("可转债快照归档清理失败: %s", exc)
+
+
+def _snapshot_guard(prev_rows: int, new_rows: int, gap_hours: float | None) -> str | None:
+    """条数骤降判定（纯函数，便于单测）。
+
+    上游风控/截断时可能返回「非空但残缺」的列表（历史上游客态只给 30 条），
+    这种情况如果照常落盘，会把好快照打废。返回拒绝理由；None 表示可以落盘。
+    """
+    if prev_rows < _GUARD_MIN_PREV_ROWS or new_rows >= prev_rows:
+        return None
+    if gap_hours is not None and gap_hours > _GUARD_MAX_GAP_HOURS:
+        return None  # 隔了几天，待发券自然减少是正常的
+    if new_rows >= prev_rows * _GUARD_DROP_RATIO or prev_rows - new_rows < _GUARD_DROP_ABS:
+        return None
+    return f"上游条数骤降 {prev_rows} → {new_rows}，疑似残缺返回，已拒绝覆盖快照"
+
+
+def _apply_snapshot_guard(payload: dict[str, Any]) -> dict[str, Any]:
+    """对即将落盘的快照做骤降护栏；命中时把 payload 降级为 partial 并写明原因。"""
+    prev = _load_snapshot() or {}
+    prev_rows = len(prev.get("rows") or [])
+    new_rows = len(payload.get("rows") or [])
+    gap_hours: float | None = None
+    try:
+        if prev.get("fetched_at"):
+            gap_hours = (
+                datetime.fromisoformat(str(payload.get("fetched_at")))
+                - datetime.fromisoformat(str(prev["fetched_at"]))
+            ).total_seconds() / 3600.0
+    except Exception:  # noqa: BLE001
+        gap_hours = None
+    reason = _snapshot_guard(prev_rows, new_rows, gap_hours)
+    if not reason:
+        return payload
+    out = dict(payload)
+    out["partial"] = True
+    out["coverage_note"] = reason
+    err = str(out.get("error") or "")
+    out["error"] = f"{err}; {reason}" if err else reason
+    logger.warning("可转债待发%s", reason)
+    return out
+
+
 def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     counts = {k: 0 for k in _STAGE_ORDER}
     for r in rows:
@@ -729,12 +823,17 @@ def get_ipo_payload(force: bool = False) -> dict[str, Any]:
                 errors.append(f"backup: {type(exc).__name__}: {exc}")
 
         if payload is not None:
+            # 骤降护栏要在写 cache 之前做，否则缓存里留下未标记的版本
+            if not payload.get("partial"):
+                payload = _apply_snapshot_guard(payload)
             _cache["payload"] = payload
             _cache["ts"] = time.time()
             _cache["last_error"] = "; ".join(errors) if errors else None
-            # 只有主源完整数据才落快照：降级态（备用源/快照拼接）落盘会污染下次的"最近成功快照"
+            # 只有主源完整数据才落快照与按日归档：降级态（备用源/快照拼接/骤降）落盘会污染
+            # 下次的"最近成功快照"
             if not payload.get("partial"):
                 _save_snapshot(payload)
+                _archive_snapshot(payload)
             _apply_lifecycle(payload)
             return payload
 
