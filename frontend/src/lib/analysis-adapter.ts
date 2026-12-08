@@ -47,7 +47,10 @@ export interface ResolvedDimension {
 
 // ===== 结构探测 =====
 
-const SEPARATORS = /[、,，;；|/\s]+/
+// 维度名只按显式分隔符切, 空白属于名称本身("WiFi 6"/"AI PC");
+// 成分股代码串仍允许空白分隔, 单独使用 VALUE_SEPARATORS。
+const SEPARATORS = /[、,，;；|/]+/
+const VALUE_SEPARATORS = /[、,，;；|/\s]+/
 const CONSTITUENT_KEYS = [
   'constituents', '成分股', 'stocks', 'members', 'codes', 'list',
   'symbol_list', 'stock_list', 'member_list',
@@ -180,7 +183,7 @@ function parseConstituents(raw: unknown): StockRow[] {
   if (raw == null) return []
   if (typeof raw === 'string') {
     // 逗号/分隔符分隔的股票代码字符串
-    return raw.split(SEPARATORS).map(s => s.trim()).filter(Boolean).map(s => ({
+    return raw.split(VALUE_SEPARATORS).map(s => s.trim()).filter(Boolean).map(s => ({
       symbol: normalizeSymbol(s),
       code: s,
     }))

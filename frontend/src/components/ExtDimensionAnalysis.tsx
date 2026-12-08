@@ -33,7 +33,8 @@ interface DimensionGroup {
 }
 
 const PAGE_LIMIT = 5000
-const SEPARATORS = /[、,，;；|/\s]+/
+// 维度名可能自带空格("WiFi 6"/"AI PC"), 只按显式分隔符切, 不把空白当分隔符。
+const SEPARATORS = /[、,，;；|/]+/
 
 function normalizeText(v: unknown): string {
   if (v == null) return ''

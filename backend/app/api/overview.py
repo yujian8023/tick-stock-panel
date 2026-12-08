@@ -38,7 +38,8 @@ def invalidate_overview_cache() -> None:
         _cache_ts = 0.0
 
 
-_DIMENSION_SEP = re.compile(r"[、,，;；|/\s]+")
+# 维度名内部可能含空格(同花顺概念 "WiFi 6"/"AI PC"), 不能按空白切分, 否则会拆出幽灵分组。
+_DIMENSION_SEP = re.compile(r"[、,，;；|/]+")
 
 
 def _dimension_field(config: ExtConfig, kind: str) -> str | None:

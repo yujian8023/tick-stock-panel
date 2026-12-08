@@ -29,7 +29,9 @@ from app.services.screener import ScreenerService
 # 常量(核心指数清单单一权威: app.services.index_const)
 # ================================================================
 
-_DIMENSION_SEP = re.compile(r"[、,，;；|/\s]+")
+# 维度名内部可能含空格(同花顺概念 "WiFi 6"/"AI PC"/"中国AI 50"), 因此不能按空白切分,
+# 否则会拆出 "6"/"AI"/"PC" 这类幽灵分组, 并在领涨/领跌里与母概念重复出现。
+_DIMENSION_SEP = re.compile(r"[、,，;；|/]+")
 
 
 # ================================================================
