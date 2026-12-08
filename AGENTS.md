@@ -4,6 +4,8 @@
 
 涉及代码二次开发、前端插槽、后端可替换策略、扩展注册或上游升级兼容时，还必须阅读 [`docs/secondary-development.md`](docs/secondary-development.md)。该文档区分当前已实现能力与目标扩展契约；不得根据设计示例虚构尚不存在的 API。
 
+改动任何列表 / 表格页的行交互前，必须阅读 [`docs/list-row-name-code-opens-kline.md`](docs/list-row-name-code-opens-kline.md)：**名称 / 股票代码 → 日K·分时预览（`StockPreviewDialog`），行内其他位置 → 该页自身详情**，这条是项目级约定，不要自行改成整行开弹窗。
+
 同时遵守以下规则：
 
 - 先理解调用链和现有测试，再进行修改。

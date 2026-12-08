@@ -22,9 +22,13 @@ import {
 } from 'lucide-react'
 import { api, type CbIpoRow, type CbParcelCalc, type CbLifecycle } from '@/lib/api'
 import { useIsAdmin } from '@/lib/useSharedQueries'
+import { StockPreviewDialog } from '@/components/StockPreviewDialog'
+import { toNavItems } from '@/lib/listNav'
+import { withExchange } from '@/lib/symbols'
 
 const cardCls =
   'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm'
+
 
 const STAGE_STYLE: Record<string, string> = {
   '10': 'bg-foreground/5 text-muted',
@@ -97,6 +101,9 @@ export function ConvertibleBondIpo() {
   const [sortField, setSortField] = useState<SortField>('stage')
   const [asc, setAsc] = useState(false)
   const [selected, setSelected] = useState<CbIpoRow | null>(null)
+  // 点正股名/代码 → 日K·分时预览；点行内其他位置 → 生命周期抽屉。全站统一交互，勿改成整行开弹窗。
+  const [previewSymbol, setPreviewSymbol] = useState<string | null>(null)
+  const [previewName, setPreviewName] = useState('')
   const [refreshing, setRefreshing] = useState(false)
 
   useEffect(() => {
@@ -158,6 +165,17 @@ export function ConvertibleBondIpo() {
   const todayPicks = useMemo(
     () => (data?.rows ?? []).filter(r => applyDayOf(r) === today),
     [data, today],
+  )
+
+  const openPreview = (r: CbIpoRow) => {
+    setPreviewName(r.stock_nm || r.display_name)
+    setPreviewSymbol(withExchange(r.stock_id))
+  }
+
+  // 切股范围取当前筛选命中的全部标的（与 Screener/Cycle 一致）
+  const previewNavList = useMemo(
+    () => toNavItems(rows.map(r => ({ symbol: withExchange(r.stock_id), name: r.stock_nm || r.display_name }))),
+    [rows],
   )
 
   const onRefresh = async () => {
@@ -334,6 +352,11 @@ export function ConvertibleBondIpo() {
         </div>
       )}
 
+      <p className="mb-2 text-[11px] text-muted">
+        点<strong className="font-medium text-foreground">正股名 / 正股代码</strong> → 日K·分时预览；
+        点行内其他位置 → 生命周期抽屉。
+      </p>
+
       {/* 列表 */}
       <div className={`${cardCls} overflow-hidden`}>
         {isLoading ? (
@@ -385,11 +408,29 @@ export function ConvertibleBondIpo() {
                   >
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-foreground">{r.stock_nm || r.display_name}</span>
+                        <button
+                          onClick={e => {
+                            e.stopPropagation()
+                            openPreview(r)
+                          }}
+                          className="font-medium text-foreground underline-offset-2 hover:text-accent hover:underline"
+                          title="打开日K / 分时预览"
+                        >
+                          {r.stock_nm || r.display_name}
+                        </button>
                         {r.bond_id && <span className="text-[11px] text-muted">{r.bond_id}</span>}
                       </div>
                       <div className="mt-0.5 text-[11px] text-muted">
-                        {r.stock_id}
+                        <button
+                          onClick={e => {
+                            e.stopPropagation()
+                            openPreview(r)
+                          }}
+                          className="tabular-nums underline-offset-2 hover:text-accent hover:underline"
+                          title="打开日K / 分时预览"
+                        >
+                          {r.stock_id}
+                        </button>
                         {r.bond_nm ? ` · ${r.bond_nm}` : ' · 转债待定'}
                       </div>
                     </td>
@@ -466,6 +507,18 @@ export function ConvertibleBondIpo() {
       </p>
 
       {selected && <DetailDrawer row={selected} onClose={() => setSelected(null)} />}
+
+      {/* 日K·分时预览：由第一列正股名/代码触发，与全站列表页同一组件 */}
+      <StockPreviewDialog
+        symbol={previewSymbol}
+        name={previewName}
+        onClose={() => setPreviewSymbol(null)}
+        navList={previewNavList}
+        onNavigate={(sym, n) => {
+          setPreviewSymbol(sym)
+          setPreviewName(n ?? '')
+        }}
+      />
     </div>
   )
 }
