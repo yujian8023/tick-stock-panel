@@ -94,6 +94,25 @@ def ipo_lifecycle_summary():
     return lifecycle.summary()
 
 
+@router.get("/ipo/lifecycle/events")
+def ipo_lifecycle_events(
+    stock_id: str | None = Query(None, max_length=12, description="不传则返回全库最近事件"),
+    limit: int = Query(200, ge=1, le=2000),
+):
+    """阶段跃迁事件：某券何时从哪个阶段进入哪个阶段（首次观测只建基线，不写事件）。"""
+    from app.services import convertible_bond_lifecycle as lifecycle
+
+    return {"events": lifecycle.events(stock_id, limit)}
+
+
+@router.get("/ipo/lifecycle/intervals")
+def ipo_lifecycle_intervals():
+    """阶段间隔统计（自然日）：同意注册→申购、申购→转债上市。"""
+    from app.services import convertible_bond_lifecycle as lifecycle
+
+    return lifecycle.intervals()
+
+
 @router.get("/ipo/lifecycle/{stock_id}")
 def ipo_lifecycle_detail(stock_id: str):
     """单券生命周期：阶段时间线、采样开盘价、收益拆解。"""

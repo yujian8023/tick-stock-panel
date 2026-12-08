@@ -25,6 +25,8 @@ def run_once() -> dict:
     payload = cb.get_ipo_payload(force=True)
     cb._apply_lifecycle(payload, force=True)
     summary = payload.get("summary") or {}
+    # 已离开待发列表的券不会再被 observe 遍历到，单独补采上市开盘价
+    retry = lifecycle.retry_listing_samples()
     # 日更收尾备份一次生命周期库（保留 7 份）；失败只告警，不影响当日采样
     backup = lifecycle.backup_db()
     result = {
@@ -32,6 +34,7 @@ def run_once() -> dict:
         "scored": summary.get("scored"),
         "source": payload.get("source"),
         "stale": payload.get("stale"),
+        "retry": retry,
         "backup": backup,
     }
     logger.info("cb lifecycle daily: %s", result)

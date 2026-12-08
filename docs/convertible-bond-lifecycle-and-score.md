@@ -140,7 +140,10 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 
 - `GET /api/convertible-bond/ipo`：每行新增 `lifecycle`（`status`/`trend_score`/`trend_flag`/`returns` 摘要）与 `score`（早期阶段为 `null`）。
 - `GET /api/convertible-bond/ipo/lifecycle/{stock_id}`：单券时间线 + 采样价格 + 全部收益。
-- `GET /api/convertible-bond/ipo/lifecycle/summary`：样本数、各买入时点的平均/中位收益、胜率（仅统计 `listed`）。
+- `GET /api/convertible-bond/ipo/lifecycle/summary`：样本数、各买入时点的平均/中位收益、胜率（仅统计 `listed`），另含 `intervals`（阶段间隔，见 11.8）。
+- `GET /api/convertible-bond/ipo/lifecycle/events`：阶段跃迁事件，`stock_id` 可选、`limit` 默认 200。
+- `GET /api/convertible-bond/ipo/lifecycle/intervals`：同意注册→申购、申购→转债上市的自然日间隔统计。
+- `GET /api/convertible-bond/ipo/datasource`（= `health`）：新增 `lifecycle` 覆盖概况（`total`/`listed`/`cb_ret_ready`/`pending_list_sample`/`events`）。
 - 前端：
   - 列表评分列：`pending` 显示「—」并标「未到同意注册」；`tracking` 起显示总分 + 走势箭头（↑/→/↓）。
   - 页面顶部**今日申购提醒条**：`apply_date` 等于当天才显示（取生命周期落库值，回落到行上的 `apply_date`），列出正股/转债名、申购代码，点击直接打开抽屉；当天没有申购则不出现。
@@ -306,6 +309,58 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 | 备份轮转 | 临时目录 10 份 → 保留 7 份 |
 | 日更链路 | `run_once()` 返回 `{'total': 74, 'scored': 10, 'source': 'jisilu:webapi/cb/pre', 'backup': '.../backups/lifecycle-20261209.db'}` |
 | 页面回归 | 74 行、快照 2026-12-09 01:00、无「部分待发数据暂未更新」提示 |
+
+### 11.8 P1 阶段事件表、间隔统计、离场券补采（2026-12-09）
+
+**1. 阶段跃迁事件表 `cb_lifecycle_event`**
+
+同库新增表，`_conn()` 里 `CREATE TABLE IF NOT EXISTS` + 索引，不动 `cb_lifecycle`：
+
+| 列 | 说明 |
+| --- | --- |
+| `stock_id` | 正股代码，主键之一 |
+| `at` | 观测时间（ISO，秒级） |
+| `from_stage` / `to_stage` | 阶段码 |
+| `from_label` / `to_label` | 阶段中文名 |
+| `source` | 目前固定 `observe` |
+
+写入规则：`observe` 里比对新旧 `stage`，变化才写；**首次观测某券只建基线、不写事件**；`UNIQUE(stock_id, at, to_stage)` + `INSERT OR IGNORE` 保证同日重复观测不重复写。事件的用途是审计「何时进的哪个阶段」，不替代 `agree_dt/apply_date` 这些权威日期。
+
+**2. 间隔统计 `intervals`**
+
+按日期字段直接算自然日，不依赖事件表（事件只在启用后才累积）：
+
+- `agree_to_apply`：`agree_dt → apply_date`
+- `apply_to_list`：`apply_date → list_date`（转债上市）
+
+返回 `{n, avg, median, min, max}`，同时并进 `lifecycle/summary` 与独立端点。当前真实样本：`agree_to_apply` n=1、103 天（圣晖 2026-08-12 → 2026-11-23）；`apply_to_list` 为 null（尚无 listed）。
+
+**3. 离场券上市价补采 `retry_listing_samples()`**
+
+原缺陷：转债上市后集思录 `pre` 会移除该券，`observe` 不再遍历到它，`list_open_cb` 永久为空，`cb_ret/alloc_ret` 永远算不出来。
+
+实现：每日任务独立扫库内「有 `apply_date`、无 `list_open_cb`、在 45 天窗口内」的行 → 补上市日（东财）→ 采开盘价（本地日线 → 新浪历史 → 当日快照）→ 采到就重算 `status` 与收益。网络阶段不持锁，写回时重读最新行，避免覆盖并发观测。已挂到 18:40 日更（`run_once()` 返回值新增 `retry`）。
+
+**验证**
+
+| 项目 | 结果 |
+| --- | --- |
+| 事件：首次观测 | 0 条（只建基线） |
+| 事件：stage 20→50→90 | 2 条，`(20→50)`、`(50→90)`，`source=observe` |
+| 事件：同阶段重复观测 | 仍 2 条（幂等） |
+| 真实库 | `events=0`（历史无事件，预期）；接口 `/lifecycle/events` 返回 `{"events":[]}` |
+| intervals 真实 | `agree_to_apply` n=1 / 103 天；接口 200，`summary` 内同样有 `intervals` |
+| retry 真实（圣晖未上市） | `checked=1, listing_found=0, captured=0, pending=1`，未误写 |
+| retry 临时库（上市日+开盘价可采） | `listing_found=1, captured=1`；`list_date=2026-12-08`、`list_open_cb=120.5`、`status=listed`；`cb_ret=0.205`、`alloc_ret=2.02`；`apply_to_list=15 天` |
+| health | 返回 `lifecycle={total:74, listed:0, cb_ret_ready:0, pending_list_sample:1, events:0}` |
+| 日更链路 | `run_once()` 含 `retry` 与 `backup`，`total=74, scored=10, source=jisilu` |
+| 页面回归 | 74 行、快照 01:13、无残缺警告 |
+
+**已知限制**
+
+- 事件从本版启用日（2026-12-09）起累积，之前的阶段跃迁无法回填；
+- 事件忠实记录集思录 `progress` 的变化，该字段本身会滞后甚至回退（如圣晖已开放申购但仍报 90），所以事件里可能出现「回退」，统计间隔时应以 `agree_dt/apply_date` 为准；
+- `agree_dt` 的 `observed` 兜底仍存在（首次观测到已同意注册时用观测日，宁晚不早）。
 
 ## 十二、已知限制与待确认
 

@@ -872,6 +872,13 @@ def health() -> dict[str, Any]:
         ts = float(_cache["ts"])
         err = _cache["last_error"]
     age = int(time.time() - ts) if ts else None
+    lc: dict[str, Any] | None = None
+    try:
+        from app.services import convertible_bond_lifecycle as lifecycle
+
+        lc = lifecycle.coverage()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("生命周期覆盖统计失败: %s", exc)
     return {
         "ok": bool(payload and not payload.get("stale")),
         "count": (payload or {}).get("summary", {}).get("total"),
@@ -883,6 +890,7 @@ def health() -> dict[str, Any]:
         "partial": bool((payload or {}).get("partial")),
         "cookie_configured": cookie_configured(),
         "last_error": err,
+        "lifecycle": lc,
     }
 
 

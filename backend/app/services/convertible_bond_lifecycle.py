@@ -59,6 +59,23 @@ CREATE TABLE IF NOT EXISTS cb_lifecycle (
 )
 """
 
+# 阶段跃迁事件：每只券每次观测到的 stage 变化写一条，用于审计与间隔统计。
+# 首次观测某券不写（没有 from），所以 2026-12 之前的历史没有事件，属预期。
+_EVENT_TABLE = """
+CREATE TABLE IF NOT EXISTS cb_lifecycle_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    stock_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    from_stage TEXT,
+    to_stage TEXT NOT NULL,
+    from_label TEXT,
+    to_label TEXT,
+    source TEXT,
+    UNIQUE(stock_id, at, to_stage)
+)
+"""
+_EVENT_INDEX = "CREATE INDEX IF NOT EXISTS idx_cb_event_stock ON cb_lifecycle_event(stock_id, at)"
+
 _TEXT_FIELDS = (
     "bond_id", "bond_nm", "stock_nm", "stage", "stage_label", "agree_dt",
     "agree_dt_source", "record_dt", "apply_date", "list_date", "status",
@@ -115,6 +132,8 @@ def _conn() -> sqlite3.Connection:
     except sqlite3.DatabaseError:
         pass
     conn.execute(_TABLE)
+    conn.execute(_EVENT_TABLE)
+    conn.execute(_EVENT_INDEX)
     return conn
 
 
@@ -313,6 +332,119 @@ def _upsert(conn: sqlite3.Connection, rec: dict[str, Any]) -> None:
     )
 
 
+def _insert_event(
+    conn: sqlite3.Connection,
+    stock_id: str,
+    at: str,
+    from_stage: str | None,
+    to_stage: str,
+    from_label: str | None = None,
+    to_label: str | None = None,
+    source: str = "observe",
+) -> bool:
+    """写一条阶段跃迁事件；同一股票同一秒同一目标阶段只留一条。"""
+    try:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO cb_lifecycle_event"
+            "(stock_id, at, from_stage, to_stage, from_label, to_label, source) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (stock_id, at, from_stage, to_stage, from_label, to_label, source),
+        )
+        return cur.rowcount > 0
+    except sqlite3.Error as exc:  # noqa: BLE001
+        logger.warning("生命周期事件写入失败: %s", exc)
+        return False
+
+
+def events(stock_id: str | None = None, limit: int = 200) -> list[dict[str, Any]]:
+    """阶段跃迁事件（最新在前）。``stock_id`` 为空时返回全库最近事件。"""
+    limit = max(1, min(int(limit), 2000))
+    with _LOCK:
+        conn = _conn()
+        try:
+            if stock_id:
+                rows = conn.execute(
+                    "SELECT * FROM cb_lifecycle_event WHERE stock_id=? ORDER BY at DESC, id DESC LIMIT ?",
+                    (str(stock_id), limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM cb_lifecycle_event ORDER BY at DESC, id DESC LIMIT ?", (limit,)
+                ).fetchall()
+        finally:
+            conn.close()
+    return [dict(r) for r in rows]
+
+
+def _intervals_from(recs: list[dict[str, Any]]) -> dict[str, Any]:
+    """按日期字段算阶段间隔（自然日）：同意注册→申购、申购→转债上市。"""
+    import statistics
+
+    def _gap(a: Any, b: Any) -> float | None:
+        da, db = _norm_date(str(a) if a else None), _norm_date(str(b) if b else None)
+        if not da or not db or db < da:
+            return None
+        return float((db - da).days)
+
+    agree_apply = [g for g in (_gap(r.get("agree_dt"), r.get("apply_date")) for r in recs) if g is not None]
+    apply_list = [g for g in (_gap(r.get("apply_date"), r.get("list_date")) for r in recs) if g is not None]
+
+    def _stat(vals: list[float]) -> dict[str, Any] | None:
+        if not vals:
+            return None
+        return {
+            "n": len(vals),
+            "avg": round(sum(vals) / len(vals), 1),
+            "median": round(statistics.median(vals), 1),
+            "min": round(min(vals), 1),
+            "max": round(max(vals), 1),
+        }
+
+    return {
+        "agree_to_apply": _stat(agree_apply),
+        "apply_to_list": _stat(apply_list),
+    }
+
+
+def intervals() -> dict[str, Any]:
+    with _LOCK:
+        conn = _conn()
+        try:
+            recs = list(_load_all(conn).values())
+        finally:
+            conn.close()
+    return _intervals_from(recs)
+
+
+def coverage() -> dict[str, Any]:
+    """数据覆盖概况：给 /ipo/health 用，判断采样与收益完整度。"""
+    with _LOCK:
+        conn = _conn()
+        try:
+            rows = [dict(r) for r in conn.execute("SELECT * FROM cb_lifecycle").fetchall()]
+            ev = conn.execute("SELECT COUNT(*) FROM cb_lifecycle_event").fetchone()[0]
+        finally:
+            conn.close()
+    parsed: list[dict[str, Any]] = []
+    for r in rows:
+        if r.get("returns"):
+            try:
+                parsed.append(json.loads(r["returns"]))
+            except ValueError:
+                continue
+    pending_list = [
+        r for r in rows
+        if not r.get("list_open_cb") and str(r.get("status") or "") in ("applied", "record_captured")
+    ]
+    return {
+        "total": len(rows),
+        "listed": sum(1 for r in rows if r.get("status") == "listed"),
+        "cb_ret_ready": sum(1 for p in parsed if p.get("cb_ret") is not None),
+        "pending_list_sample": len(pending_list),
+        "events": int(ev),
+    }
+
+
 def observe(
     rows: list[dict[str, Any]],
     *,
@@ -342,7 +474,8 @@ def observe(
 
             for row in rows:
                 sid = str(row["stock_id"]).strip()
-                rec = dict(existing.get(sid) or {})
+                old = existing.get(sid) or {}
+                rec = dict(old)
                 rec["stock_id"] = sid
                 rec.setdefault("created_at", now_iso)
                 rec["updated_at"] = now_iso
@@ -355,6 +488,15 @@ def observe(
                     v = row.get(k_src)
                     if v not in (None, "", []):
                         rec[k_dst] = v
+
+                # 阶段跃迁留痕：首次观测（old 里没有 stage）只建基线，不写事件
+                prev_stage = str(old.get("stage") or "").strip()
+                next_stage = str(rec.get("stage") or "").strip()
+                if prev_stage and next_stage and prev_stage != next_stage:
+                    _insert_event(
+                        conn, sid, now_iso, prev_stage, next_stage,
+                        old.get("stage_label"), rec.get("stage_label"), "observe",
+                    )
 
                 if not rec.get("agree_dt"):
                     ad, src = _agree_dt(row)
@@ -514,6 +656,119 @@ def recalc_returns() -> int:
             conn.close()
 
 
+def retry_listing_samples(max_age_days: int = 45) -> dict[str, Any]:
+    """补采「已申购、但转债上市开盘价仍缺失」的券（每天一次）。
+
+    上市后集思录 pre 会移除该券，``observe`` 不再遍历到它，``list_open_cb`` 会永久为空。
+    这里独立扫库：先补上市日（东财），再从本地日线/新浪补开盘价，采到就重算 status 与收益。
+    网络阶段不持锁，写回时重读最新行，避免覆盖并发观测。
+    """
+    today = cn_today()
+    cutoff = today - timedelta(days=max_age_days)
+    with _LOCK:
+        conn = _conn()
+        try:
+            recs = _load_all(conn)
+        finally:
+            conn.close()
+
+    targets = []
+    for r in recs.values():
+        if r.get("list_open_cb"):
+            continue
+        ad = _norm_date(str(r.get("apply_date") or ""))
+        if not ad or ad < cutoff or ad > today:
+            continue
+        bid = str(r.get("bond_id") or "").strip()
+        if not bid:
+            continue
+        targets.append({"stock_id": str(r["stock_id"]), "bond_id": bid, "list_date": r.get("list_date")})
+
+    result = {"checked": len(targets), "listing_found": 0, "captured": 0, "pending": len(targets)}
+    if not targets:
+        return result
+
+    # 1) 补上市日（不持锁）
+    found: dict[str, str] = {}
+    for t in targets:
+        if not _norm_date(str(t.get("list_date") or "")):
+            s = _em_listing_date(t["bond_id"])
+            if s:
+                found[t["stock_id"]] = s[:10] if len(s) >= 10 else s
+    if found:
+        result["listing_found"] = len(found)
+
+    # 2) 采开盘价：本地日线 → 新浪历史 → 当日快照
+    opens: dict[str, dict[str, float]] = {}
+    try:
+        from app.tickflow.repository import DataStore, KlineRepository
+
+        repo = KlineRepository(DataStore())
+        df = repo.get_daily_batch(
+            [_symbol(t["bond_id"]) for t in targets],
+            today - timedelta(days=120),
+            today,
+            columns=["symbol", "date", "open"],
+        )
+        for sym, g in df.group_by("symbol"):
+            s = sym[0] if isinstance(sym, tuple) else sym
+            opens[str(s)] = {
+                str(d)[:10]: float(o)
+                for d, o in zip(g["date"].to_list(), g["open"].to_list())
+                if o is not None
+            }
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("补采上市价取日线失败：%s", exc)
+
+    captured: dict[str, float] = {}
+    for t in targets:
+        ld_str = found.get(t["stock_id"]) or str(t.get("list_date") or "")
+        ld = _norm_date(ld_str)
+        if not ld or ld > today:
+            continue
+        op = (opens.get(_symbol(t["bond_id"])) or {}).get(ld.isoformat())
+        if not op:
+            op = _sina_kline_open(t["bond_id"], ld.isoformat())
+        if not op and ld == today:
+            op = _sina_open(t["bond_id"])
+        if op:
+            captured[t["stock_id"]] = float(op)
+
+    # 3) 写回（重读最新行）
+    if captured or found:
+        with _LOCK:
+            conn = _conn()
+            try:
+                fresh = _load_all(conn)
+                for sid, ld in found.items():
+                    if fresh.get(sid) and not fresh[sid].get("list_date"):
+                        fresh[sid]["list_date"] = ld
+                for sid, op in captured.items():
+                    if fresh.get(sid) and not fresh[sid].get("list_open_cb"):
+                        fresh[sid]["list_open_cb"] = op
+                now_iso = datetime.now().astimezone().isoformat(timespec="seconds")
+                for sid in set(found) | set(captured):
+                    rec = fresh.get(sid)
+                    if not rec:
+                        continue
+                    if rec.get("list_open_cb"):
+                        rec["status"] = _status(rec)
+                        rets = _returns(rec)
+                        rec["returns"] = json.dumps(rets, ensure_ascii=False)
+                        rec["adjusted"] = bool(rets.get("adjusted"))
+                    rec["updated_at"] = now_iso
+                    _upsert(conn, rec)
+                conn.commit()
+            finally:
+                conn.close()
+
+    result["captured"] = len(captured)
+    result["pending"] = result["checked"] - len(captured)
+    if captured:
+        logger.info("生命周期补采上市价: %s 只", len(captured))
+    return result
+
+
 def attach(rows: list[dict[str, Any]]) -> None:
     """把库里的生命周期摘要贴到行情行上（不写库）。"""
     if not rows:
@@ -594,6 +849,7 @@ def summary() -> dict[str, Any]:
                 "alloc_ret",
             )
         },
+        "intervals": _intervals_from(rows),
     }
 
 
