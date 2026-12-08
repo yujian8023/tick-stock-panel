@@ -1,6 +1,6 @@
 # 可转债打新助手：生命周期采样与评分口径
 
-> 版本 2026-12-08（设计稿 + 首轮实测回填）。本文是可转债打新助手「生命周期 + 评分」的实现基线，代码以本文口径为准。
+> 版本 2026-12-08（v2：收益口径收口为四项 + 申购日当天提醒）。本文是可转债打新助手「生命周期 + 评分」的实现基线，代码以本文口径为准。
 > 相关文档：`convertible-bond-p0-ipo-notes.md`（数据源、降级链、权限）。
 > 实测环境：beta 站 `https://beta.lazhuzai.com/convertible-bond/ipo`，容器 `tsp`，样本日 2026-12-08（集思录待发 74 只）。实测数据见第十一节。
 
@@ -12,8 +12,9 @@
 
 - **评分从「同意注册」开始计算**，每日更新一次（日更足够，不做实时）。
 - **股权登记日**记录正股开盘价。
-- **配售日（= 发行公告·申购日，T 日）**记录正股开盘价，并**冻结走势评分**，此后不再更新。
-- **上市日**记录转债上市开盘价，生命周期结束，进入收益回顾。
+- **配售日（≈ 发行公告·申购日，T 日）**记录正股开盘价，并**冻结走势评分**，此后不再更新。
+- **上市日**只记录转债上市开盘价，生命周期结束，进入收益回顾；正股不再跟踪到上市日。
+- **申购日当天提醒一次**（页面内提醒条），不做提前预告、不做盘后补发，不算额外指标。
 
 ## 二、状态机
 
@@ -23,12 +24,13 @@
 | `tracking` | 阶段 = 90「同意注册」 | 算走势分（基于上一交易日收盘），更新 `trend_score` | 登记日到达 |
 | `record_captured` | `record_dt` 已过且取到该日开盘价 | 记录 `record_open`，继续更新走势分 | 申购日到达 |
 | `applied` | `apply_date` 已过且取到该日开盘价 | 记录 `apply_open`，**冻结** `trend_score`/`trend_asof` | 上市日到达 |
-| `listed` | `list_date` 已过且取到转债上市开盘价 | 记录 `list_open_cb`，计算全部收益 | 终态，不再更新 |
+| `listed` | `list_date` 已过且取到转债上市开盘价 | 记录 `list_open_cb`，计算四项收益 | 终态，不再更新 |
 
 说明：
 
 - 「同意注册」日期取集思录 `progress_full` 中 label=「同意注册」的 date；取不到时用首次进入 90 阶段的观测日，并标 `agree_dt_source=observed`。
-- 「配售日」= `apply_date`（发行公告·申购日）。原股东配售与网上申购同日发生，配售额度在 T 日确定，故以 T 日开盘价作为配售环节的价格采样点。
+- 「配售日」取 `apply_date`（发行公告·申购日）。原股东配售与网上申购基本在同一交易日，用户已确认按此口径；若抓取源后续给出独立的配售日/缴款日字段，以抓到的值为准，卖出价采样点同步平移。
+- 上市日只采转债开盘价；正股持有区间止于配售日，不再采上市日正股开盘（用户明确「其他不用」）。
 - 阶段回退（公告撤回、终止发行）不删除记录，状态标 `aborted` 并保留已采价格，避免污染统计。
 
 ## 三、价格采样与收益口径
@@ -39,20 +41,23 @@
 | --- | --- | --- |
 | 同意注册后的首个交易日开盘 | `agree_next_open` | 「知道消息后第一天开盘买入」的价格 |
 | 股权登记日开盘 | `record_open` | 「登记日开盘买入」的价格 |
-| 申购日（配售日）开盘 | `apply_open` | 配售环节价格；走势评分在此冻结 |
-| 上市日转债开盘 | `list_open_cb` | 打新与配售的卖出价 |
+| 配售日（申购日）开盘 | `apply_open` | 正股卖出价；走势评分在此冻结 |
+| 上市日转债开盘 | `list_open_cb` | 配售到的转债卖出价 |
 
-收益定义（正股以 100 元本金为基准，便于与「百元含权」直接相加）：
+收益只保留四项（用户 2026-12-08 确认，**其余一律不算**）：
 
-- 正股收益 `stock_ret = 卖出开盘 / 买入开盘 - 1`。
-  - `stock_ret_agree_to_apply`：`apply_open / agree_next_open - 1`
-  - `stock_ret_agree_to_list`：区间内正股按上市日开盘卖出（无正股上市日开盘时用 `list_open_stock`，取上市日正股开盘）
-  - `stock_ret_record_to_apply`：`apply_open / record_open - 1`
-  - `stock_ret_record_to_list`：`list_open_stock / record_open - 1`
-- **配售收益**（每 100 元正股市值）：配售到 `cb_amount` 元转债，按上市开盘卖出：
-  `alloc_ret = cb_amount * (list_open_cb / 100 - 1) / 100`（单位：元/100 元正股）
-- **合计收益**：`total_ret = stock_ret * 100 + alloc_ret`（元/100 元正股）
-- **打新收益**（中签 1 手 = 10 张，成本 1000 元）：`ipo_ret = 10 * (list_open_cb - 100)` 元
+| # | 项目 | 公式 | 单位 | JSON 键 |
+| --- | --- | --- | --- | --- |
+| 1 | 正股：同意注册次日买 → 配售日卖 | `apply_open / agree_next_open - 1` | % | `stock_ret_agree_to_apply` |
+| 2 | 正股：登记日买 → 配售日卖 | `apply_open / record_open - 1` | % | `stock_ret_record_to_apply` |
+| 3 | 可转债：配售 → 上市日卖 | `list_open_cb / 100 - 1` | %（面值 100） | `cb_ret` |
+| 4 | 每 100 元正股配债收益 | `cb_amount × 第 3 项` | 元/100 元正股 | `alloc_ret` |
+
+说明：
+
+- 第 3 项是转债自身的涨幅（面值 100 买入、上市开盘卖出）；第 4 项乘上百元含权 `cb_amount`，换成「每 100 元正股」口径。两者不是重复项。
+- 不做合计收益、不算打新中签收益（中签 1 手 10 张的收益与配售收益是两回事，用户只要配售视角）。
+- 早前版本的 `stock_ret_agree_to_list` / `stock_ret_record_to_list` / `ipo_ret` 已删除，不再落库、不再展示。
 
 口径注意：
 
@@ -114,12 +119,12 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 | `apply_date` | TEXT | 申购（配售）日 |
 | `list_date` | TEXT | 上市日 |
 | `status` | TEXT | pending/tracking/record_captured/applied/listed/aborted |
-| `agree_next_open` / `record_open` / `apply_open` / `list_open_stock` / `list_open_cb` | REAL | 各采样点开盘价 |
+| `agree_next_open` / `record_open` / `apply_open` / `list_open_cb` | REAL | 各采样点开盘价（`list_open_stock` 为历史列，已停止采样） |
 | `cb_amount` | REAL | 百元含权（元/100 元正股） |
 | `trend_score` / `trend_flag` / `trend_asof` / `trend_frozen_at` | REAL/TEXT | 走势分与冻结信息 |
 | `score` | REAL | 总分（= 抢权分 + 走势分） |
 | `score_base` | REAL | 抢权分 |
-| `returns` | TEXT(JSON) | 四个正股收益 + 配售收益 + 打新收益 + `adjusted` 标记 |
+| `returns` | TEXT(JSON) | 四项收益（两个正股区间、转债自身、每百元正股配债收益）+ `adjusted` 标记 |
 | `created_at` / `updated_at` | TEXT | 观测时间 |
 
 写入策略：**幂等 upsert**，每次只更新本日观测到的字段；已冻结的 `trend_*` 与已采价格不被覆盖。
@@ -138,7 +143,8 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 - `GET /api/convertible-bond/ipo/lifecycle/summary`：样本数、各买入时点的平均/中位收益、胜率（仅统计 `listed`）。
 - 前端：
   - 列表评分列：`pending` 显示「—」并标「未到同意注册」；`tracking` 起显示总分 + 走势箭头（↑/→/↓）。
-  - 个券抽屉：生命周期时间线（各阶段日期）、四个采样点开盘价、三组收益（同意注册次日买入 / 登记日买入 / 打新）。
+  - 页面顶部**今日申购提醒条**：`apply_date` 等于当天才显示（取生命周期落库值，回落到行上的 `apply_date`），列出正股/转债名、申购代码，点击直接打开抽屉；当天没有申购则不出现。
+  - 个券抽屉：生命周期时间线（各阶段日期）、四个采样点（后一个是转债开盘）、四项收益（两组正股、转债配售、每百元正股配债收益）。
   - 页头说明：「评分自同意注册起算，申购日冻结」。
 
 ## 八、边界与风险
@@ -156,13 +162,14 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 | 1 | 同意注册的券出现走势分，早期阶段 `score=null` | 通过 | 9 只同意注册全部有总分与箭头；其余 64 只显示「— 待同意注册」 |
 | 2 | 圣晖取到 agree/record/apply 三点开盘价，申购后评分冻结 | 通过 | `agree_next_open=84.891`、`record_open=59.20`、`apply_open=51.99`；`trend_frozen_at=2026-11-23` |
 | 3 | 重启不丢数据、重复执行不产生重复行 | 通过 | `cb_lifecycle` 主键 `stock_id` 幂等 upsert；`docker restart tsp` 后 74 行不变 |
-| 4 | 收益公式抽样复算一致 | 部分 | 圣晖两条正股收益手算一致（见 11.2）；配债/打新收益因无已上市样本未验 |
+| 4 | 收益四项抽样复算一致 | 部分 | 圣晖两条正股收益手算一致（见 11.2）；转债端两项因无已上市样本未验（机制见 11.5） |
 | 5 | 降级时页面不报错、缺失字段显示「—」 | 通过 | 抽屉空字段统一渲染「—」，无 undefined/NaN |
+| 6 | 申购日当天才提醒 | 通过 | 临时把金道 301279 的申购日设为 2026-12-08：刷新后出现「今日申购 · 1 只」并可点开抽屉；还原后刷新提醒条消失（见 11.5） |
 
 页面验收（管理员账号，beta 站）：
 
 - 列表表头为「评分 / 走势」，同意注册行显示分数 + 箭头（↑/→/↓/↓↓），早期阶段显示「— 待同意注册」。
-- 抽屉出现「生命周期」块：状态徽标 + 四个采样点 + 六项收益 + 口径脚注。
+- 抽屉出现「生命周期」块：状态徽标 + 四个采样点 + 四项收益 + 口径脚注（正股/配售两组分开）。
 - 接口 `/ipo`、`/ipo/lifecycle/summary`、`/ipo/lifecycle/{stock_id}` 均需登录（未登录 401）。
 
 ## 十、实施顺序（已完成）
@@ -213,7 +220,7 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 
 - `stock_ret_agree_to_apply = 51.99 / 84.891 - 1 = -38.76%`
 - `stock_ret_record_to_apply = 51.99 / 59.20 - 1 = -12.18%`
-- `stock_ret_agree_to_list`、`stock_ret_record_to_list`、`alloc_ret`、`ipo_ret` 均为 `null`（缺上市价）
+- `cb_ret`、`alloc_ret` 均为 `null`（缺上市转债开盘价），`adjusted = true`
 
 这条样本正好说明产品要回答的问题：从同意注册次日拿到消息买入，到配售日已跌 38.76%，配售收益不可能覆盖；即使只在登记日买入，也要跌 12.18% 才拿到配债。11-23 单日跳空约 -7%（11-20 收 55.95 → 11-23 开 51.99）：11 月本地日线与新浪原始价逐日一致，说明这 -7% 是真实跌幅，不是除权缺口。
 
@@ -237,12 +244,29 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 | 东财 `push2his` 转债 K 线 | 返回空，废弃 |
 | 腾讯转债行情 | 字段与权威源不符，废弃 |
 
+### 11.5 v2 口径修订（用户确认四项收益 + 申购日提醒）
+
+**收益口径收口**：
+
+1. 删除 `stock_ret_agree_to_list`、`stock_ret_record_to_list`、`ipo_ret`；新增 `cb_ret`（转债配售 → 上市开盘的涨幅）。
+2. `alloc_ret` 明确为「每 100 元正股配债收益（元）」= `cb_amount × cb_ret`。早前文档把它写成 `cb_amount * (list_open_cb/100 - 1) / 100`（多除 100），本次一并改正。
+3. 停止采样 `list_open_stock`：正股只跟踪到配售日，上市日只取转债开盘。
+4. 新增 `recalc_returns()`，按新口径重算全表 74 行（只读采样价、不联网）。重算后圣晖 `returns = {stock_ret_agree_to_apply: -0.387569, stock_ret_record_to_apply: -0.121791, cb_ret: null, alloc_ret: null, adjusted: true}`，状态分布仍为 64 / 9 / 1。
+5. 前端抽屉改为四项、分「正股收益 / 配售收益」两组；脚注写明「不计打新中签收益」。
+
+**申购日提醒验证**：
+
+- 临时把金道科技 301279 的 `apply_date` 置为 2026-12-08（原为 null），点刷新后顶部出现「今日申购 · 2026-12-08 · 1 只，申购时段一般 9:15–15:00，需在券商端下单」，按钮「金道科技 · 申购码 —」。该券尚未发行、没有申购代码，显示「—」符合预期。
+- 还原整行后刷新，提醒条消失，列表仍 74 行，状态分布回到 64 / 9 / 1、金道总分 72.2 且 `tracking`。
+- 提醒条取值顺序是「生命周期落库 `apply_date` → 行上的 `apply_date`」：列表 payload 有 10 分钟缓存，落库值不受抓取时点影响，更适合做当天判断。
+
 ## 十二、已知限制与待确认
 
-- **上市日闭环无真实样本**：当前 `listed=0`，`list_open_cb` 落库、`alloc_ret` / `ipo_ret` 计算只在函数级验证。首只券上市后需回看一次（预计圣晖 12 月中下旬）。
+- **上市日闭环无真实样本**：当前 `listed=0`，`list_open_cb` 落库与 `cb_ret` / `alloc_ret` 计算只在函数级验证。首只券上市后需回看一次（预计圣晖 12 月中下旬）。
 - **汇总统计无样本**：`/ipo/lifecycle/summary` 的均值、中位数、胜率当前 n=0，结构已验证、数值待首批 `listed` 后复核。
 - **调度器未实测触发**：只验证了启动挂载与不报错，工作日 18:40 的实际触发需跨过一个交易日确认（含 `misfire_grace_time=3600` 的补跑行为）。
-- **“配售日”定义待用户确认**：本文取 `apply_date`（发行公告·申购日），理由是原股东配售额度在 T 日确定、缴款在 T+1。若用户指的是「配售结果公布/缴款日」，采样点需改到 T+1 开盘，`apply_open` 与冻结时点同步平移。
+- **「配售日」口径已确认**：取 `apply_date`（发行公告·申购日），用户 2026-12-08 确认两者基本同一交易日、以实际抓取值为准。抓取源目前只有 `apply_date` 与 `record_dt`，没有独立配售日字段；若后续源出现该字段，再加采样列并平移卖出价。
 - **前复权会改写历史**：正股取前复权日线，除权日不假跌，但最新除权后历史价会整体重算，昨天看到的 -38.76% 明天可能变成 -38.90%。应对办法是落库时把当时的收益值连同采样价一起冻结（现在已按此实现），汇总统计只读落库值、不重算。
 - **早期券无 `agree_dt`**：备用源降级时只覆盖 N 段，早期券靠快照拼接，`agree_dt_source=observed`，精度到「首次观测日」而非真实注册日。
+- **申购提醒只在页面内**：当前没有站外推送（系统通知、邮件、IM 都没有接）。用户当天不打开打新助手就收不到；要做主动推送需另接渠道，并解决多租户下「谁订阅了可转债」的问题。
 

@@ -126,11 +126,16 @@ def _agree_dt(row: dict[str, Any]) -> tuple[str | None, str]:
 
 
 def _returns(rec: dict[str, Any]) -> dict[str, Any]:
-    """以 100 元正股本金为基准的毛收益；缺价即 None。"""
+    """生命周期四项收益；缺价即 None，不填默认值。
+
+    1. 正股：同意注册次日开盘买 → 配售日开盘卖
+    2. 正股：股权登记日开盘买 → 配售日开盘卖
+    3. 可转债：配售（面值 100）→ 上市日开盘卖
+    4. 每 100 元正股配债收益 = 百元含权 × 第 3 项
+    """
     agree_next = rec.get("agree_next_open")
     record = rec.get("record_open")
     apply_ = rec.get("apply_open")
-    list_stock = rec.get("list_open_stock")
     list_cb = rec.get("list_open_cb")
     cb_amount = rec.get("cb_amount")
 
@@ -139,24 +144,17 @@ def _returns(rec: dict[str, Any]) -> dict[str, Any]:
             return None
         return round(sell / buy - 1, 6)
 
-    out = {
+    cb_ret = round(list_cb / 100.0 - 1, 6) if list_cb else None
+    alloc = round(cb_amount * cb_ret, 2) if (cb_amount and cb_ret is not None) else None
+    return {
         "stock_ret_agree_to_apply": _r(apply_, agree_next),
-        "stock_ret_agree_to_list": _r(list_stock, agree_next),
         "stock_ret_record_to_apply": _r(apply_, record),
-        "stock_ret_record_to_list": _r(list_stock, record),
-        "alloc_ret": None,
-        "ipo_ret": None,
+        "cb_ret": cb_ret,
+        "alloc_ret": alloc,
         # 日线库 open 为前复权价（close=复权、raw_close=原始），除权日不会假跌。
         # 代价是历史价随最新除权重算，回看同一区间收益可能微调。
         "adjusted": True,
     }
-    if cb_amount and list_cb:
-        # 每 100 元正股配到 cb_amount 元转债，按上市开盘卖出
-        out["alloc_ret"] = round(cb_amount * (list_cb / 100.0 - 1), 2)
-    if list_cb:
-        # 中签 1 手 = 10 张，成本 1000 元
-        out["ipo_ret"] = round(10 * (list_cb - 100.0), 1)
-    return out
 
 
 def _status(rec: dict[str, Any]) -> str:
@@ -384,10 +382,10 @@ def observe(
                     later = [d for d in series if _norm_date(d) and _norm_date(d) > agree]
                     if later:
                         rec["agree_next_open"] = series[min(later)]
+                # 正股只采到配售日为止：上市日只采转债开盘（股票端不再跟踪到上市）
                 for dt_key, val_key in (
                     ("record_dt", "record_open"),
                     ("apply_date", "apply_open"),
-                    ("list_date", "list_open_stock"),
                 ):
                     dt = _norm_date(rec.get(dt_key))
                     if dt and dt <= today and not rec.get(val_key):
@@ -459,6 +457,28 @@ def observe(
 
             conn.commit()
             return {sid: dict(rec) for sid, rec in recs.items()}
+        finally:
+            conn.close()
+
+
+def recalc_returns() -> int:
+    """按当前口径重算所有行的收益（只读采样价，不联网、不改价格）。
+
+    收益口径调整后用它一次性补齐历史行，避免“新行用新公式、旧行留旧值”。
+    """
+    with _LOCK:
+        conn = _conn()
+        try:
+            recs = _load_all(conn)
+            n = 0
+            for rec in recs.values():
+                rets = _returns(rec)
+                rec["returns"] = json.dumps(rets, ensure_ascii=False)
+                rec["adjusted"] = bool(rets.get("adjusted"))
+                _upsert(conn, rec)
+                n += 1
+            conn.commit()
+            return n
         finally:
             conn.close()
 
@@ -538,11 +558,9 @@ def summary() -> dict[str, Any]:
             k: _stat(k)
             for k in (
                 "stock_ret_agree_to_apply",
-                "stock_ret_agree_to_list",
                 "stock_ret_record_to_apply",
-                "stock_ret_record_to_list",
+                "cb_ret",
                 "alloc_ret",
-                "ipo_ret",
             )
         },
     }

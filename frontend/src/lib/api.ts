@@ -2970,12 +2970,14 @@ export type CbLifecycleStatus =
   | 'aborted'
 
 export type CbLifecycleReturns = {
+  /** 正股：同意注册次日开盘买 → 配售日开盘卖 */
   stock_ret_agree_to_apply: number | null
-  stock_ret_agree_to_list: number | null
+  /** 正股：股权登记日开盘买 → 配售日开盘卖 */
   stock_ret_record_to_apply: number | null
-  stock_ret_record_to_list: number | null
+  /** 可转债：配售（面值 100）→ 上市日开盘卖 */
+  cb_ret: number | null
+  /** 每 100 元正股配债收益（元）= 百元含权 × cb_ret */
   alloc_ret: number | null
-  ipo_ret: number | null
   adjusted: boolean
 }
 
@@ -2986,7 +2988,7 @@ export type CbLifecycle = {
   record_dt: string | null
   apply_date: string | null
   list_date: string | null
-  /** 同意注册次一个交易日开盘、登记日开盘、配售日开盘、上市日正股开盘 */
+  /** 同意注册次一个交易日开盘、登记日开盘、配售日开盘；正股不跟踪到上市 */
   agree_next_open: number | null
   record_open: number | null
   apply_open: number | null

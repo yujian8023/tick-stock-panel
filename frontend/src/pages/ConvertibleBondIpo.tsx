@@ -151,6 +151,15 @@ export function ConvertibleBondIpo() {
   const summary = data?.summary
   const stages = summary?.stages ?? []
 
+  // 申购提醒只在申购当天出现：不做提前预告、不做盘后补发。
+  // 申购日以生命周期落库值为准（源接口当天失败也不影响），回落到行上的 apply_date。
+  const today = new Date().toLocaleDateString('sv-SE')
+  const applyDayOf = (r: CbIpoRow) => r.lifecycle?.apply_date ?? r.apply_date
+  const todayPicks = useMemo(
+    () => (data?.rows ?? []).filter(r => applyDayOf(r) === today),
+    [data, today],
+  )
+
   const onRefresh = async () => {
     setRefreshing(true)
     try {
@@ -305,6 +314,26 @@ export function ConvertibleBondIpo() {
         <span className="ml-auto text-[11px] text-muted">当前 {rows.length} 只</span>
       </div>
 
+      {/* 今日申购提醒：只在申购日当天显示 */}
+      {todayPicks.length > 0 && (
+        <div className="mb-3 rounded-card border border-rose-500/30 bg-rose-500/5 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+            <span className="font-medium text-rose-500">今日申购 · {today}</span>
+            <span className="text-muted">{todayPicks.length} 只，申购时段一般 9:15–15:00，需在券商端下单</span>
+            {todayPicks.map(r => (
+              <button
+                key={r.row_key}
+                onClick={() => setSelected(r)}
+                className="rounded-btn border border-rose-500/30 px-2 py-0.5 text-foreground hover:bg-elevated"
+              >
+                {r.stock_nm || r.display_name}
+                {r.bond_nm ? ` · ${r.bond_nm}` : ''} · 申购码 {r.apply_cd ?? '—'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 列表 */}
       <div className={`${cardCls} overflow-hidden`}>
         {isLoading ? (
@@ -350,7 +379,9 @@ export function ConvertibleBondIpo() {
                   <tr
                     key={r.row_key}
                     onClick={() => setSelected(r)}
-                    className="cursor-pointer border-b border-border/60 transition-colors last:border-0 hover:bg-elevated/50"
+                    className={`cursor-pointer border-b border-border/60 transition-colors last:border-0 hover:bg-elevated/50 ${
+                      applyDayOf(r) === today ? 'bg-rose-500/5' : ''
+                    }`}
                   >
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-2">
@@ -652,7 +683,7 @@ const LIFE_STATUS: Record<string, { label: string; cls: string }> = {
 const retPct = (v: number | null | undefined) => (v == null ? '—' : `${(v * 100).toFixed(2)}%`)
 const retCls = (v: number | null | undefined) => (v == null ? 'text-muted' : v >= 0 ? 'text-accent' : 'text-danger')
 
-/** 生命周期：同意注册起算 → 登记日/配售日采样 → 上市日收盘闭环，并回看正股收益。 */
+/** 生命周期：同意注册起算 → 登记日/配售日采样并冻结 → 上市日只补转债开盘价，流程结束。 */
 function LifecycleBlock({ lc }: { lc: CbLifecycle }) {
   const st = LIFE_STATUS[lc.status] ?? LIFE_STATUS.pending
   const samples: Array<[string, string | null, number | null, string]> = [
@@ -663,12 +694,10 @@ function LifecycleBlock({ lc }: { lc: CbLifecycle }) {
   ]
   const r = lc.returns
 
-  const rows: Array<[string, number | null] | null> = r
+  const stockRows: Array<[string, number | null]> = r
     ? [
-        ['同意注册次日买 → 配售日卖', r.stock_ret_agree_to_apply],
-        ['登记日买 → 配售日卖', r.stock_ret_record_to_apply],
-        ['同意注册次日买 → 上市日卖', r.stock_ret_agree_to_list],
-        ['登记日买 → 上市日卖', r.stock_ret_record_to_list],
+        ['正股 同意注册次日买 → 配售日卖', r.stock_ret_agree_to_apply],
+        ['正股 登记日买 → 配售日卖', r.stock_ret_record_to_apply],
       ]
     : []
 
@@ -701,30 +730,30 @@ function LifecycleBlock({ lc }: { lc: CbLifecycle }) {
 
       {r && (
         <div className="mt-2 flex flex-col gap-1 text-[11px]">
-          {rows.map(x => (
-            <div key={x![0]} className="flex items-baseline justify-between gap-2">
-              <span className="text-muted">{x![0]}</span>
-              <span className={`tabular-nums ${retCls(x![1])}`}>{retPct(x![1])}</span>
+          <div className="text-[10px] text-muted">正股收益</div>
+          {stockRows.map(x => (
+            <div key={x[0]} className="flex items-baseline justify-between gap-2">
+              <span className="text-muted">{x[0]}</span>
+              <span className={`tabular-nums ${retCls(x[1])}`}>{retPct(x[1])}</span>
             </div>
           ))}
+          <div className="mt-1 text-[10px] text-muted">配售收益</div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-muted">可转债配售 → 上市日卖</span>
+            <span className={`tabular-nums ${retCls(r.cb_ret)}`}>{retPct(r.cb_ret)}</span>
+          </div>
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-muted">每 100 元正股配债收益</span>
             <span className={`tabular-nums ${retCls(r.alloc_ret)}`}>
               {r.alloc_ret == null ? '—' : `${r.alloc_ret.toFixed(2)} 元`}
             </span>
           </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-muted">中签 1 手打新收益</span>
-            <span className={`tabular-nums ${retCls(r.ipo_ret)}`}>
-              {r.ipo_ret == null ? '—' : `${r.ipo_ret.toFixed(1)} 元`}
-            </span>
-          </div>
         </div>
       )}
 
       <p className="mt-1.5 text-[10px] leading-4 text-muted">
-        收益以 100 元正股本金为基准、按开盘价成交，不含费用与滑点；正股取前复权日线，除权日不会假跌，但历史价会随最新除权重算。
-        配债收益 = 每 100 元正股配到的转债（元）×（上市开盘/100 − 1）；缺任一价格即显示「—」。
+        正股按开盘价成交、取前复权日线，除权日不会假跌，但历史价会随最新除权重算；可转债按面值 100 配售、上市日开盘卖出。
+        每 100 元正股配债收益 = 百元含权 × 可转债收益，不含费用与滑点；缺任一价格即显示「—」，不计打新中签收益。
       </p>
     </div>
   )
