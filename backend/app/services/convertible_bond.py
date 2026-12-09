@@ -55,6 +55,8 @@ _HEADERS = {
 _TTL_SECONDS = 600
 _BACKUP_TTL_SECONDS = 1200  # 备用源要打两个站点，缓存久一点，别把降级态打成新的压力源
 _REFRESH_COOLDOWN = 30
+# 界面优先读本地快照：超过这个时长说明日更没有成功跑过，回落到实时抓取（避免长期展示陈旧数据）
+_SNAPSHOT_FIRST_MAX_AGE_HOURS = 36.0
 
 # 快照按日归档（同日只留最后一份），以及条数骤降护栏的阈值
 _ARCHIVE_DIRNAME = "ipo_snapshots"
@@ -569,6 +571,17 @@ def _load_snapshot() -> dict[str, Any] | None:
         return None
 
 
+def _snapshot_age_seconds(payload: dict[str, Any]) -> float | None:
+    """快照抓取时间距今多少秒；解析失败返回 None（由调用方决定是否放行）。"""
+    try:
+        dt = datetime.fromisoformat(str(payload.get("fetched_at") or ""))
+    except Exception:  # noqa: BLE001
+        return None
+    if dt.tzinfo is None:
+        dt = dt.astimezone()
+    return max(0.0, (datetime.now(dt.tzinfo) - dt).total_seconds())
+
+
 def _archive_dir():
     return settings.data_dir / "convertible_bond" / _ARCHIVE_DIRNAME
 
@@ -769,7 +782,10 @@ def _apply_lifecycle(payload: dict[str, Any], *, force: bool = False) -> None:
 
 
 def get_ipo_payload(force: bool = False) -> dict[str, Any]:
-    """取待发转债数据：缓存 → 集思录(登录态/匿名) → 备用源 → 快照。
+    """取待发转债数据：缓存 → 本地快照（非强制刷新）→ 集思录 → 备用源 → 快照。
+
+    页面首屏走 ``force=False``，直接返回本地采集结果（快照 36 小时内），不阻塞等上游；
+    「刷新」按钮与日更任务走 ``force=True``，才真正打集思录。
 
     降级顺序固定，任何一级失败都不静默补默认值：
     1. 集思录 webapi/cb/pre（带 Cookie，失败自动退匿名）；
@@ -788,6 +804,21 @@ def get_ipo_payload(force: bool = False) -> dict[str, Any]:
         if force and now - _last_force_ts < _REFRESH_COOLDOWN:
             # 手动刷新冷却，避免前端连点打上游
             return cached or _load_snapshot() or _empty_payload("refreshing too fast")
+        if not force:
+            # 界面读本地采集结果：非强制刷新不阻塞首屏去抓上游，快照够新就直接返回
+            snap = _load_snapshot()
+            if snap and snap.get("rows"):
+                age = _snapshot_age_seconds(snap)
+                if age is None or age <= _SNAPSHOT_FIRST_MAX_AGE_HOURS * 3600:
+                    # 只贴库里的生命周期摘要（毫秒级、不写库），采样与评分交给日更任务
+                    try:
+                        from app.services import convertible_bond_lifecycle as lifecycle
+
+                        lifecycle.attach(snap["rows"])
+                        snap["summary"] = _summarize(snap["rows"])
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("快照附带生命周期失败（不影响行情返回）: %s", exc)
+                    return snap
         if force:
             _last_force_ts = now
 

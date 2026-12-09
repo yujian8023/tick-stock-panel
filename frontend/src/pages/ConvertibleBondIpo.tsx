@@ -743,7 +743,8 @@ function LifecycleBlock({ lc }: { lc: CbLifecycle }) {
     ['同意注册', lc.agree_dt, lc.agree_next_open, '次日开盘'],
     ['股权登记日', lc.record_dt, lc.record_open, '当日开盘'],
     ['配售日（申购）', lc.apply_date, lc.apply_open, '当日开盘'],
-    ['上市日', lc.list_date, lc.list_open_cb, '转债开盘'],
+    // 未采到转债上市开盘价时，list_date 可能是上游给的预计上市日，标签要区分开
+    ['上市日' + (lc.list_date && lc.list_open_cb == null ? '（预计）' : ''), lc.list_date, lc.list_open_cb, '转债开盘'],
   ]
   const r = lc.returns
 

@@ -377,7 +377,11 @@ def events(stock_id: str | None = None, limit: int = 200) -> list[dict[str, Any]
 
 
 def _intervals_from(recs: list[dict[str, Any]]) -> dict[str, Any]:
-    """按日期字段算阶段间隔（自然日）：同意注册→申购、申购→转债上市。"""
+    """按日期字段算阶段间隔（自然日）：同意注册→申购、申购→转债上市。
+
+    上市间隔只在采到转债上市开盘价（``list_open_cb``）后计入：``list_date`` 可能是
+    上游给的预计上市日，未上市就计入会让统计值随预计日漂移。
+    """
     import statistics
 
     def _gap(a: Any, b: Any) -> float | None:
@@ -387,7 +391,15 @@ def _intervals_from(recs: list[dict[str, Any]]) -> dict[str, Any]:
         return float((db - da).days)
 
     agree_apply = [g for g in (_gap(r.get("agree_dt"), r.get("apply_date")) for r in recs) if g is not None]
-    apply_list = [g for g in (_gap(r.get("apply_date"), r.get("list_date")) for r in recs) if g is not None]
+    apply_list = [
+        g
+        for g in (
+            _gap(r.get("apply_date"), r.get("list_date"))
+            for r in recs
+            if r.get("list_open_cb") is not None
+        )
+        if g is not None
+    ]
 
     def _stat(vals: list[float]) -> dict[str, Any] | None:
         if not vals:
