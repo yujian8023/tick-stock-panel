@@ -1,8 +1,14 @@
 """可转债打新生命周期的日更调度。
 
-工作日 18:40（盘后日线入库之后）跑一次：抓待发数据 → 写生命周期表 →
-补采样开盘价 → 算收益 → 冻结到期评分。用户明确「日更这个频率够了」，
-不做盘中实时。
+工作日跑两次（盘后日线入库之后）：
+
+- 19:30 主跑：抓待发数据 → 写生命周期表 → 补采样开盘价 → 算收益 → 冻结到期评分
+  → 补采离场券上市价 → 备份生命周期库；
+- 23:00 兜底：同一套链路再跑一次，接住晚间才披露的公告（集思录未公布更新时间，
+  实测次日凌晨前已入库，19:30 可能仍早于其盘后刷新）。
+
+两趟都幂等：已冻结评分与已采价格不会被覆盖，事件表不重复写。用户明确
+「日更这个频率够了」，不做盘中实时。
 
 独立于盘后管道：避免把打新助手的失败牵连到行情管道，反之亦然。
 """
@@ -46,16 +52,25 @@ def start() -> AsyncIOScheduler:
     if _scheduler is not None:
         return _scheduler
     sched = AsyncIOScheduler(timezone="Asia/Shanghai")
+    # 主跑：19:30，集思录盘后更新之后
     sched.add_job(
         run_once,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=18, minute=40, timezone="Asia/Shanghai"),
+        trigger=CronTrigger(day_of_week="mon-fri", hour=19, minute=30, timezone="Asia/Shanghai"),
         id="cb_lifecycle_daily",
+        misfire_grace_time=3600,
+        replace_existing=True,
+    )
+    # 兜底：23:00 再跑一遍，接住晚间披露的公告；幂等，不会重复写事件或覆盖冻结分
+    sched.add_job(
+        run_once,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=23, minute=0, timezone="Asia/Shanghai"),
+        id="cb_lifecycle_late",
         misfire_grace_time=3600,
         replace_existing=True,
     )
     sched.start()
     _scheduler = sched
-    logger.info("cb lifecycle scheduler started (mon-fri 18:40)")
+    logger.info("cb lifecycle scheduler started (mon-fri 19:30 main, 23:00 fallback)")
     return sched
 
 

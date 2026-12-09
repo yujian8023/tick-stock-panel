@@ -278,7 +278,7 @@ async def _application_lifespan(app: FastAPI):
     financial_scheduler.start(store.data_dir, capset)
     app.state.financial_scheduler = financial_scheduler
 
-    # 可转债打新生命周期日更: 工作日 18:40, 与盘后管道解耦
+    # 可转债打新生命周期日更: 工作日 19:30 主跑 + 23:00 兜底, 与盘后管道解耦
     try:
         from app.services import convertible_bond_scheduler
         app.state.cb_lifecycle_scheduler = convertible_bond_scheduler.start()
