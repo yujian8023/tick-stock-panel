@@ -80,7 +80,7 @@ def _load_bond_daily(start: str) -> pl.DataFrame:
 def _load_instruments() -> dict[str, dict[str, Any]]:
     with _conn() as conn:
         rows = conn.execute(
-            "SELECT code, stock_code, rating, curr_iss_amt, convert_price FROM cb_instruments"
+            "SELECT code, name, stock_code, rating, curr_iss_amt, convert_price FROM cb_instruments"
         ).fetchall()
     return {r["code"]: dict(r) for r in rows}
 
@@ -103,17 +103,20 @@ def _load_stock_daily(start: str, symbols: set[str]) -> pl.DataFrame:
 
 
 def _rebalance_dates(dates: list[str], rebalance: str) -> list[str]:
-    """每个自然周（或双周）的最后一个交易日。"""
+    """调仓日：每周 / 双周 / 每月的最后一个交易日。"""
     dts = [date.fromisoformat(d) for d in dates]
-    result: list[str] = []
+    if rebalance == "monthly":
+        buckets: dict[tuple[int, int], list[str]] = {}
+        for raw, d in zip(dates, dts):
+            buckets.setdefault((d.year, d.month), []).append(raw)
+        return [max(v) for _, v in sorted(buckets.items())]
     iso_week_of: dict[tuple[int, int], list[str]] = {}
     for raw, d in zip(dates, dts):
         iso_week_of.setdefault(d.isocalendar()[:2], []).append(raw)
     weeks = sorted(iso_week_of)
     step = 2 if rebalance == "biweekly" else 1
-    for key in weeks[::step]:
-        result.append(max(iso_week_of[key]))
-    return result
+    return [max(iso_week_of[key]) for key in weeks[::step]]
+
 
 
 def run(
@@ -127,9 +130,18 @@ def run(
     price_min: float = 80.0,
     price_max: float = 130.0,
     min_scale: float = 2.0,
+    buffer: float = 1.0,
     persist: bool = True,
 ) -> dict[str, Any]:
+    """双低周频轮动回测。
+
+    ``buffer``：持仓缓冲倍数。1.0 = 严格按双低前 N 换；1.5/2.0 = 老持仓只要还在
+    前 N×buffer 名内就继续持有，只有跌出缓冲位才卖出，空出的仓位按双低顺序补入。
+    用于降低换手，贴近「有重合就不全换」的实盘做法。
+    """
     end = end or cn_today().isoformat()
+    n = max(1, int(n))
+    buffer = max(1.0, float(buffer))
     started = time.time()
     bond = _load_bond_daily(start)
     if bond.is_empty():
@@ -206,6 +218,8 @@ def run(
         prev = row
         bench_series.append(round(bench_nav, 6))
 
+    name_map = {c: (m.get("name") or c) for c, m in code2meta.items()}
+
     nav = 1.0
     equity: list[dict[str, Any]] = []
     holdings: list[dict[str, Any]] = []
@@ -216,14 +230,28 @@ def run(
         i = date_idx.get(reb)
         if i is None:
             continue
-        sub = df.filter(pl.col("trade_date") == reb).sort("dblow").head(n)
-        hold = sub["code"].to_list()
-        if not hold:
+        ranked = df.filter(pl.col("trade_date") == reb).sort(["dblow", "code"])
+        ranked_codes = ranked["code"].to_list()
+        if not ranked_codes:
             continue
-        overlap = len(set(hold) & set(prev_hold))
-        turnover = 1 - overlap / max(len(hold), 1)
-        turnovers.append(turnover)
-        nav *= 1 - fee * (1 if k == 0 else max(turnover, 0.2))
+
+        # 1) 老持仓保留：还在前 n×buffer 名内就继续拿，按排名截断到 n
+        pos = {c: idx for idx, c in enumerate(ranked_codes)}
+        limit = int(round(n * buffer))
+        keep = [c for c in prev_hold if c in pos and pos[c] < limit]
+        keep.sort(key=lambda c: pos[c])
+        keep = keep[:n]
+        # 2) 空位按双低顺序补新券，凑满 n 只
+        keep_set = set(keep)
+        need = n - len(keep)
+        hold = keep + [c for c in ranked_codes if c not in keep_set][:need]
+
+        sells = [c for c in prev_hold if c not in set(hold)]
+        buys = [c for c in hold if c not in set(prev_hold)]
+        turnover = len(buys) / len(hold) if hold else 0.0
+        if k > 0:
+            turnovers.append(turnover)
+        nav *= 1 - fee * turnover
         prev_hold = hold
 
         # 持有区间：本调仓日次一交易日至下一调仓日（含）
@@ -240,7 +268,15 @@ def run(
                 "nav": round(nav, 6),
                 "bench": bench_series[t] if t < len(bench_series) else None,
             })
-        holdings.append({"date": reb, "codes": hold, "turnover": round(turnover, 4)})
+        holdings.append({
+            "date": reb,
+            "codes": hold,
+            "names": [name_map.get(c, c) for c in hold],
+            "turnover": round(turnover, 4),
+            "kept": len(keep),
+            "buys": [{"code": c, "name": name_map.get(c, c)} for c in buys],
+            "sells": [{"code": c, "name": name_map.get(c, c)} for c in sells],
+        })
 
     if not equity:
         return {"error": "回测区间内无有效调仓日"}
@@ -269,7 +305,8 @@ def run(
         "params": {
             "n": n, "rebalance": rebalance, "fee": fee, "conv_scale": conv_scale,
             "start": equity[0]["date"], "end": equity[-1]["date"],
-            "min_rating": min_rating, "price_min": price_min, "price_max": price_max, "min_scale": min_scale,
+            "min_rating": min_rating, "price_min": price_min, "price_max": price_max,
+            "min_scale": min_scale, "buffer": buffer,
         },
         "metrics": {
             "total_return": float(round(total, 4)),
@@ -277,16 +314,17 @@ def run(
             "max_drawdown": float(round(mdd, 4)),
             "sharpe": float(round(sharpe, 3)) if sharpe is not None else None,
             "avg_turnover": float(round(float(np.mean(turnovers)), 4)) if turnovers else None,
+            "avg_hold_ratio": float(round(1 - float(np.mean(turnovers)), 3)) if turnovers else None,
             "rebalance_count": len(holdings),
             "bench_total_return": float(round(bench_series[-1] / bench_series[0] - 1, 4)) if bench_series else None,
             "yearly": yearly,
         },
         "equity": equity,
-        "holdings": holdings[-5:],
-        "note": "转股价为当前值近似，历史溢价率存在系统性高估；成交额未参与信号",
+        "holdings": holdings[-10:],
+        "note": "转股价为当前值近似，历史溢价率存在系统性高估；成交额与强赎状态未参与信号（历史截面无该字段）",
     }
     if persist:
-        run_id = f"cbdl-{n}-{rebalance}-{conv_scale}-{int(time.time() * 1000)}"
+        run_id = f"cbdl-{n}-{rebalance}-{conv_scale}-b{buffer}-{int(time.time() * 1000)}"
         with _conn() as conn:
             conn.executescript(_TABLE)
             conn.execute(
@@ -306,10 +344,25 @@ def run(
     return result
 
 
-def sensitivity(n: int = 20, rebalance: str = "weekly", start: str = "2023-08-21") -> dict[str, Any]:
-    """四档转股价敏感性：结论方向一致才对外发布。"""
+def sensitivity(
+    n: int = 20,
+    rebalance: str = "weekly",
+    start: str = "2023-08-21",
+    end: str | None = None,
+    buffer: float = 1.0,
+    fee: float = _FEE,
+    min_rating: str = "AA-",
+    price_min: float = 80.0,
+    price_max: float = 130.0,
+    min_scale: float = 2.0,
+) -> dict[str, Any]:
+    """四档转股价敏感性：结论方向一致才对外发布。其余参数与主回测保持一致。"""
     out = {}
     for scale in (0.98, 1.0, 1.02, 1.05):
-        r = run(n=n, rebalance=rebalance, conv_scale=scale, start=start, persist=False)
+        r = run(
+            n=n, rebalance=rebalance, conv_scale=scale, start=start, end=end, persist=False,
+            buffer=buffer, fee=fee, min_rating=min_rating,
+            price_min=price_min, price_max=price_max, min_scale=min_scale,
+        )
         out[f"{scale:.2f}"] = r.get("metrics") or {"error": r.get("error")}
-    return {"window": start, "scales": out}
+    return {"window": f"{start} ~ {end or 'latest'}", "scales": out}

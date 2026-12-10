@@ -3166,9 +3166,35 @@ export type CbBacktestMetrics = {
   max_drawdown: number
   sharpe: number | null
   avg_turnover: number | null
+  avg_hold_ratio?: number | null
   rebalance_count: number
   bench_total_return: number | null
   yearly: Record<string, number>
+}
+
+export type CbBacktestHolding = {
+  date: string
+  codes: string[]
+  names: string[]
+  turnover: number
+  kept: number
+  buys: { code: string; name: string }[]
+  sells: { code: string; name: string }[]
+}
+
+export type CbBacktestParams = {
+  n?: number
+  rebalance?: 'weekly' | 'biweekly' | 'monthly'
+  fee?: number
+  conv_scale?: number
+  start?: string
+  end?: string
+  min_rating?: string
+  price_min?: number
+  price_max?: number
+  min_scale?: number
+  buffer?: number
+  sensitivity?: boolean
 }
 
 export type CbBacktestResult = {
@@ -3176,7 +3202,7 @@ export type CbBacktestResult = {
   params: Record<string, unknown>
   metrics: CbBacktestMetrics
   equity: { date: string; nav: number; bench: number | null }[]
-  holdings: { date: string; codes: string[]; turnover: number }[]
+  holdings: CbBacktestHolding[]
   note: string
   error?: string
   elapsed_s?: number
@@ -3253,18 +3279,19 @@ export const api = {
     const q = qs.toString()
     return request<CbDualLowResponse>(`/api/convertible-bond/dual-low${q ? `?${q}` : ''}`)
   },
-  cbDualLowBacktest: (params: {
-    n?: number
-    rebalance?: string
-    conv_scale?: number
-    start?: string
-    sensitivity?: boolean
-  } = {}) => {
+  cbDualLowBacktest: (params: CbBacktestParams = {}) => {
     const qs = new URLSearchParams()
     if (params.n != null) qs.set('n', String(params.n))
     if (params.rebalance) qs.set('rebalance', params.rebalance)
+    if (params.fee != null) qs.set('fee', String(params.fee))
     if (params.conv_scale != null) qs.set('conv_scale', String(params.conv_scale))
     if (params.start) qs.set('start', params.start)
+    if (params.end) qs.set('end', params.end)
+    if (params.min_rating) qs.set('min_rating', params.min_rating)
+    if (params.price_min != null) qs.set('price_min', String(params.price_min))
+    if (params.price_max != null) qs.set('price_max', String(params.price_max))
+    if (params.min_scale != null) qs.set('min_scale', String(params.min_scale))
+    if (params.buffer != null) qs.set('buffer', String(params.buffer))
     if (params.sensitivity) qs.set('sensitivity', 'true')
     const q = qs.toString()
     return request<CbBacktestResult | { window: string; scales: Record<string, CbBacktestMetrics> }>(`/api/convertible-bond/dual-low/backtest${q ? `?${q}` : ''}`)

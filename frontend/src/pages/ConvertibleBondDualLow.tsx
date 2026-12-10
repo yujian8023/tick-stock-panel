@@ -12,7 +12,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, BookOpen, ChevronDown, Info, Loader2, RefreshCw } from 'lucide-react'
-import { api, type CbBacktestMetrics, type CbBacktestResult, type CbDualLowResponse, type CbDualLowRow } from '@/lib/api'
+import { api, type CbBacktestMetrics, type CbBacktestParams, type CbBacktestResult, type CbDualLowResponse, type CbDualLowRow } from '@/lib/api'
 import { useECharts } from '@/pages/backtest/charts/useECharts'
 import { useChartTheme } from '@/lib/theme'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
@@ -291,42 +291,167 @@ function NavChart({ result }: { result: CbBacktestResult }) {
   return <div ref={ref} className="h-[320px] w-full" />
 }
 
-function BacktestPanel({ n, rebalance }: { n: number; rebalance: string }) {
+const REB_LABEL: Record<string, string> = { weekly: '每周', biweekly: '双周', monthly: '每月' }
+const inpCls = 'h-6 rounded-btn border border-border bg-base px-1.5 text-foreground'
+const selCls = 'h-6 rounded-btn border border-border bg-base px-1 text-foreground'
+
+function BacktestPanel({ n: defaultN }: { n: number }) {
+  const [form, setForm] = useState({
+    n: defaultN,
+    rebalance: 'weekly' as 'weekly' | 'biweekly' | 'monthly',
+    feePct: 0.1,
+    buffer: 1,
+    start: '2023-08-21',
+    minRating: 'AA-',
+    priceMin: 80,
+    priceMax: 130,
+    minScale: 2,
+  })
   const [result, setResult] = useState<CbBacktestResult | null>(null)
   const [sens, setSens] = useState<Record<string, CbBacktestMetrics> | null>(null)
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm(f => ({ ...f, [k]: v }))
+  const priceInvalid = form.priceMin >= form.priceMax
+  const toParams = (extra?: Partial<CbBacktestParams>): CbBacktestParams => ({
+    n: form.n,
+    rebalance: form.rebalance,
+    fee: form.feePct / 100,
+    buffer: form.buffer,
+    start: form.start,
+    min_rating: form.minRating,
+    price_min: form.priceMin,
+    price_max: form.priceMax,
+    min_scale: form.minScale,
+    ...extra,
+  })
   const runMut = useMutation({
-    mutationFn: (payload: { sensitivity?: boolean }) =>
-      api.cbDualLowBacktest({ n, rebalance, sensitivity: payload.sensitivity }),
+    mutationFn: (extra?: Partial<CbBacktestParams>) => api.cbDualLowBacktest(toParams(extra)),
     onSuccess: d => {
       if ('scales' in d) setSens(d.scales)
       else { setResult(d as CbBacktestResult); setSens(null) }
     },
   })
   const m = result?.metrics
+  const rp = result?.params as
+    | { n?: number; rebalance?: string; buffer?: number; fee?: number; start?: string; end?: string }
+    | undefined
+  /** 表单改过但还没重新跑，避免把旧结果的指标当成新参数的结果 */
+  const dirty = !!rp && (
+    rp.n !== form.n ||
+    rp.rebalance !== form.rebalance ||
+    rp.buffer !== form.buffer ||
+    Math.abs((rp.fee ?? 0.001) - form.feePct / 100) > 1e-9
+  )
 
   return (
     <div className="space-y-3">
       <div className={`${cardCls} p-3`}>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[12px] text-muted">
-            N={n} · {rebalance === 'biweekly' ? '双周换' : '周换'} · 等权 · 每次调仓 0.10% 费用
-          </span>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className="text-[12px] font-medium text-foreground">回测参数</span>
+          <span className="text-[10px] text-muted">改完点「运行回测」，结果不会自动跟着变</span>
           <button
-            onClick={() => runMut.mutate({})}
-            disabled={runMut.isPending}
-            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-btn bg-accent px-3 text-[12px] font-medium text-white disabled:opacity-50"
+            onClick={() => setForm({
+              n: defaultN, rebalance: 'weekly', feePct: 0.1, buffer: 1,
+              start: '2023-08-21', minRating: 'AA-', priceMin: 80, priceMax: 130, minScale: 2,
+            })}
+            className="ml-auto text-[11px] text-muted hover:text-foreground"
+          >
+            恢复默认
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px] md:grid-cols-4">
+          <label className="flex items-center gap-1.5 text-muted">
+            持仓只数 N
+            <input
+              type="number" min={1} max={100} value={form.n}
+              onChange={e => set('n', Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
+              className={`${inpCls} w-14`}
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-muted">
+            调仓频率
+            <select value={form.rebalance} onChange={e => set('rebalance', e.target.value as typeof form.rebalance)} className={selCls}>
+              <option value="weekly">每周</option>
+              <option value="biweekly">双周</option>
+              <option value="monthly">每月</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-muted" title="老持仓跌出前 N×缓冲 名才卖，否则继续持有">
+            持仓缓冲
+            <select value={form.buffer} onChange={e => set('buffer', Number(e.target.value))} className={selCls}>
+              <option value={1}>1×（严格前 N）</option>
+              <option value={1.5}>1.5×</option>
+              <option value={2}>2×</option>
+              <option value={3}>3×</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-muted">
+            双边费率
+            <input
+              type="number" step={0.01} min={0} max={2} value={form.feePct}
+              onChange={e => set('feePct', Math.max(0, Math.min(2, Number(e.target.value) || 0)))}
+              className={`${inpCls} w-14`}
+            />
+            %
+          </label>
+          <label className="flex items-center gap-1.5 text-muted">
+            起始日期
+            <input type="date" value={form.start} min="2023-08-01" onChange={e => set('start', e.target.value)} className={selCls} />
+          </label>
+          <label className="flex items-center gap-1.5 text-muted">
+            评级 ≥
+            <select value={form.minRating} onChange={e => set('minRating', e.target.value)} className={selCls}>
+              {['AA-', 'AA', 'AA+', 'AAA'].map(x => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-muted">
+            价格
+            <input
+              type="number" value={form.priceMin}
+              onChange={e => set('priceMin', Number(e.target.value))}
+              className={`${inpCls} w-14`}
+            />
+            ~
+            <input
+              type="number" value={form.priceMax}
+              onChange={e => set('priceMax', Number(e.target.value))}
+              className={`${inpCls} w-14`}
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-muted">
+            剩余规模 ≥
+            <input
+              type="number" value={form.minScale}
+              onChange={e => set('minScale', Number(e.target.value))}
+              className={`${inpCls} w-12`}
+            />
+            亿
+          </label>
+        </div>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => runMut.mutate(undefined)}
+            disabled={runMut.isPending || priceInvalid}
+            className="inline-flex h-7 items-center gap-1.5 rounded-btn bg-accent px-3 text-[12px] font-medium text-white disabled:opacity-50"
           >
             {runMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
             运行回测
           </button>
           <button
             onClick={() => runMut.mutate({ sensitivity: true })}
-            disabled={runMut.isPending}
+            disabled={runMut.isPending || priceInvalid}
             className="inline-flex h-7 items-center gap-1.5 rounded-btn border border-border px-3 text-[12px] text-foreground hover:bg-elevated disabled:opacity-50"
           >
             四档敏感性
           </button>
+          <span className="text-[10px] text-muted">
+            {form.n} 只 · {REB_LABEL[form.rebalance]} · 等权 · 双边 {(form.feePct).toFixed(2)}%
+            {form.buffer > 1 ? ` · 缓冲 ${form.buffer}×N` : ''} · 回测不含成交额与强赎过滤
+          </span>
+          {result?.elapsed_s != null && <span className="text-[10px] text-muted">耗时 {result.elapsed_s}s</span>}
         </div>
+        {priceInvalid && <div className="mt-1.5 text-[11px] text-danger">价格下限必须小于上限</div>}
         {runMut.isError && (
           <div className="mt-2 text-[11px] text-danger">回测失败：{String(runMut.error).slice(0, 200)}</div>
         )}
@@ -335,12 +460,26 @@ function BacktestPanel({ n, rebalance }: { n: number; rebalance: string }) {
 
       {m && (
         <>
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+          <div className="text-[10px] text-muted">
+            本次结果：{rp?.n ?? '—'} 只 · {REB_LABEL[rp?.rebalance ?? 'weekly']} · 缓冲 {rp?.buffer ?? 1}×N ·
+            双边 {((rp?.fee ?? 0.001) * 100).toFixed(2)}% · {rp?.start ?? '—'} ~ {rp?.end ?? '—'}
+            {dirty ? '（与上方参数不一致，点「运行回测」更新）' : ''}
+          </div>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
             <TempCard label="累计收益" value={fmtPct(m.total_return * 100)} hint={`基准 ${fmtPct((m.bench_total_return ?? 0) * 100)}`} />
             <TempCard label="年化" value={fmtPct(m.annual_return * 100)} />
             <TempCard label="最大回撤" value={fmtPct(m.max_drawdown * 100)} tone="down" />
             <TempCard label="夏普" value={m.sharpe == null ? '—' : m.sharpe.toFixed(2)} />
-            <TempCard label="平均换手" value={fmtPct((m.avg_turnover ?? 0) * 100, 0)} hint={`${m.rebalance_count} 次调仓`} />
+            <TempCard
+              label="平均换手"
+              value={m.avg_turnover == null ? '—' : fmtPct(m.avg_turnover * 100, 1)}
+              hint={`${m.rebalance_count} 次调仓`}
+            />
+            <TempCard
+              label="平均保留"
+              value={m.avg_hold_ratio == null ? '—' : fmtPct(m.avg_hold_ratio * 100, 0)}
+              hint="不含首次建仓"
+            />
           </div>
 
           <div className={`${cardCls} p-3`}>
@@ -364,6 +503,54 @@ function BacktestPanel({ n, rebalance }: { n: number; rebalance: string }) {
               ))}
             </div>
           </div>
+
+          {result?.holdings?.length > 0 && (
+            <div className={`${cardCls} p-3`}>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[12px] font-medium text-foreground">最近 {result.holdings.length} 次调仓</span>
+                <span className="text-[10px] text-muted">
+                  {form.buffer > 1
+                    ? `缓冲 ${form.buffer}×N：老持仓跌出前 ${Math.round(form.n * form.buffer)} 名才卖，空位按双低顺序补入`
+                    : `严格按双低前 ${form.n} 名换仓`}
+                </span>
+              </div>
+              <table className="w-full text-[11px]">
+                <thead>
+                  <tr className="border-b border-border text-muted">
+                    <th className="py-1 text-left font-normal">调仓日</th>
+                    <th className="py-1 text-right font-normal">换手</th>
+                    <th className="py-1 text-right font-normal">保留</th>
+                    <th className="py-1 text-right font-normal">买入</th>
+                    <th className="py-1 text-right font-normal">卖出</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...result.holdings].reverse().map(h => (
+                    <tr key={h.date} className="border-b border-border/40 tabular-nums">
+                      <td className="py-1 text-muted">{h.date}</td>
+                      <td className="py-1 text-right">{fmtPct(h.turnover * 100, 0)}</td>
+                      <td className="py-1 text-right text-muted">{h.kept}</td>
+                      <td
+                        className="py-1 text-right text-accent"
+                        title={h.buys.map(b => `${b.name} ${b.code}`).join('、') || '无'}
+                      >
+                        {h.buys.length}
+                      </td>
+                      <td
+                        className="py-1 text-right text-danger"
+                        title={h.sells.map(s => `${s.name} ${s.code}`).join('、') || '无'}
+                      >
+                        {h.sells.length}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mt-1.5 text-[10px] text-muted">
+                悬停「买入 / 卖出」可看具体券；首期为建仓，换手 100%。
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -625,7 +812,7 @@ export function ConvertibleBondDualLow() {
           </div>
         </>
       ) : (
-        <BacktestPanel n={n} rebalance="weekly" />
+        <BacktestPanel n={n} />
       )}
 
       <StockPreviewDialog

@@ -212,17 +212,31 @@ def dual_low(
 
 @router.get("/dual-low/backtest")
 def dual_low_backtest(
-    n: int = Query(20, ge=1, le=100),
-    rebalance: str = Query("weekly", max_length=10, description="weekly / biweekly"),
+    n: int = Query(20, ge=1, le=100, description="取前 N 只"),
+    rebalance: str = Query("weekly", pattern="^(weekly|biweekly|monthly)$", description="weekly / biweekly / monthly"),
+    fee: float = Query(0.001, ge=0.0, le=0.02, description="每次调仓双边合计费率，0.001 = 0.10%"),
     conv_scale: float = Query(1.0, ge=0.5, le=1.5, description="转股价敏感性系数"),
     start: str = Query("2023-08-21", max_length=10),
+    end: str | None = Query(None, max_length=10, description="结束日期，空 = 最新交易日"),
+    min_rating: str = Query("AA-", max_length=8),
+    price_min: float = Query(80.0, ge=0, le=1000),
+    price_max: float = Query(130.0, ge=0, le=1000),
+    min_scale: float = Query(2.0, ge=0, le=100),
+    buffer: float = Query(1.0, ge=1.0, le=4.0, description="持仓缓冲倍数，>1 表示老持仓跌出前 N×buffer 才卖"),
     sensitivity: bool = Query(False, description="返回四档敏感性汇总"),
 ):
     from app.services import convertible_bond_backtest as bt
 
+    if price_min >= price_max:
+        raise HTTPException(status_code=400, detail="价格下限必须小于上限")
+    kwargs = dict(
+        n=n, rebalance=rebalance, fee=fee, conv_scale=conv_scale, start=start, end=end,
+        min_rating=min_rating, price_min=price_min, price_max=price_max, min_scale=min_scale,
+        buffer=buffer,
+    )
     if sensitivity:
-        return bt.sensitivity(n=n, rebalance=rebalance, start=start)
-    return bt.run(n=n, rebalance=rebalance, conv_scale=conv_scale, start=start)
+        return bt.sensitivity(**{k: v for k, v in kwargs.items() if k != "conv_scale"})
+    return bt.run(**kwargs)
 
 
 @router.get("/kline")
