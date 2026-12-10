@@ -1,0 +1,236 @@
+# 可转债双低策略：数据管道落地设计
+
+> 日期：2026-12-10　版本：v1　状态：设计稿，待确认后开工
+> 上游：`docs/convertible-bond-arbitrage-plan-2026-12.md`（v4 菜单规划，本设计只覆盖其中「双低榜单 + 双低回测」一条链路）
+> 本轮所有数据结论均为容器内真实请求结果（2026-12-10 16:28 实测）
+
+## 一、结论
+
+**双低策略的数据全部可得，且比上一轮评估更省：日更快照只需 1 个请求。**
+
+三条定案：
+
+1. **当前转股价用集思录 `webapi/cb/adjust/`，不用东财初始价。** 实测免登录返回 **311 只全量**（344KB），字段含 `price`、`sprice`、`convert_price`、`convert_value`、`premium_rt`、`convert_dt`、`curr_iss_amt`、`maturity_dt`。这是「含分红送转、含下修」的当前转股价，v4 文档 3.4 已验证与新浪单券页误差 0.00%。上一轮我担心的「初始转股价失真 40%」在这个源上不存在。
+2. **溢价率直接用源字段，不自算再自证。** 实测抽样 5 只：`premium_rt` 与 `100 × (price / convert_value − 1)` 逐只一致（64.88/64.88、74.31/74.30，差值为两位小数舍入）。双低值 = `price + premium_rt`，与集思录 `dblow` 口径一致（v4 文档 2.5 已用美锦 85.564 + 5.29 = 90.85 验证）。
+3. **历史日线用新浪 K 线，正股用本地库。** 新浪单券 800 根（2023-08 至 2026-12，含退市券，实测应流/胜蓝/利柏均可取）；本地 `kline_daily` 正股收盘价与新浪逐只一致（亿田 12-09 双方均 18.070）。**唯一精度风险落在历史转股价上**（adjust 只给当前值），首版用当前值近似 + 敏感性分析，标注「近似」。
+
+因此管道分两条：**日更链路（1 请求，311 行）** 与 **历史回补链路（311 只 × 800 根，一次性）**，两条共用同一张日线表与同一个计算口径。
+
+## 二、数据源定案
+
+| 数据项 | 源 | 关键字段 | 频率 | 实测结论 |
+|---|---|---|---|---|
+| 全量快照（现价 / 正股价 / 当前转股价 / 转股价值 / 溢价率 / 剩余规模 / 转股起始日 / 到期日 / 下修计数） | 集思录 `https://www.jisilu.cn/webapi/cb/adjust/` | `bond_id`、`price`、`sprice`、`convert_price`、`convert_value`、`premium_rt`、`curr_iss_amt`、`convert_dt`、`maturity_dt`、`adjust_count_days`、`pb` | 日更 1 次（15:20 主跑）+ 盘中 5min 可选 | ✅ 免登录 311 条 / 344KB；`premium_rt` 与自算一致；`price`/`sprice` 为最新价（16:28 拉取的 141.20 与新浪 12-10 收盘 141.200 一致） |
+| 标的池（评级 / 发行规模 / 上市退市 / 正股映射 / 条款） | 东财 `RPT_BOND_CB_LIST` | `SECURITY_CODE`、`SECURITY_NAME_ABBR`、`CONVERT_STOCK_CODE`、`RATING`、`ACTUAL_ISSUE_SCALE`、`LISTING_DATE`、`DELIST_DATE` | 日 1 次 | ✅ 1068 条（在市 310）；`RATING` 覆盖 309/310 |
+| 转债历史日线 | 新浪 `CN_MarketDataService.getKLineData` | `day`/`open`/`high`/`low`/`close`/`volume` | 一次性回补 + 日更增量 | ✅ 单券 800 根（含退市券）；未上市返回 `null` |
+| 正股历史日线 | 本地 `tsp-data/kline_daily/date=*/` | `symbol`/`close`/`open`/`high`/`low`/`volume` | 已有日更 | ✅ 5897 只、5327 交易日；与新浪收盘逐只一致，为不复权原始价 |
+| 转股价抽样校验 | 新浪 `bond/convertItem/{sym}.html` | 「最新转换价格」 | 抽样 10 只/日 | ✅ v4 已验证 9/9 误差 0.00%，只做兜底不主用 |
+
+**明确不用**（v4 与上轮均已证伪，不再试）：东财 `push2` clist（连续请求断连）、集思录 `webapi/cb/list/`（登录态仍 30 条）、腾讯行情 `[47]/[48]`（不是转股价值）、集思录 `webapi/cb/detail/`（404）。
+
+**评级口径**：`adjust` 的 `rating` 字段实测全为 `None`，不可用；评级一律取东财 `RATING`（309/310 有值），缺失的 1 只用「未评级」并置灰，不参与双低过滤。
+
+## 三、双低口径（定稿，沿用 v4 4.2.3）
+
+- **双低值** = 价格（元）+ 溢价率（百分点），不乘 100、不做归一化。
+- **溢价率** = `premium_rt`（源字段）；自算备用 = `100 × (price / convert_value − 1)`，`convert_value = 100 × sprice / convert_price`。
+- **过滤**：评级 ≥ AA−、价格 80~130、剩余规模 ≥ 2 亿、成交额 ≥ 1000 万、排除已公告强赎（`redeem_dt` 非空或强赎计数已满足）、排除未进转股期（`convert_dt > 今日`）。
+- **排序**：双低值升序，取前 N（默认 20，可调 10/20/30）。
+- **换仓**：每周最后一个交易日收盘计算，次一交易日开盘调仓；等权，单券上限 10%。
+- **费率**：双边合计 0.10%（转债佣金 0.02% + 滑点/冲击 0.08%），调仓一次按 0.10% 计。
+- **基准**：全市场等权（311 只每日再平衡，不计费）为主基准；中证转债指数无免费源，不引用。
+
+**成交额的处理**：`adjust` 不提供成交额。首版用「新浪日线 `volume × close`」估算（转债 volume 单位为张，乘积即成交额元），列名标 `amount_est`，页面上标「估算」。这是唯一一个「非权威」展示字段，不参与任何信号计算。
+
+**「双低陷阱」必须显式**：v4 案例美锦 127061 双低 90.85 但评级 A、规模 35.9 亿。榜单首行固定挂该说明，并规定「评级 A 及以下一律不进候选池」，不做「可开关」选项。
+
+## 四、管道分层
+
+```
+采集层  cb_provider.py      fetch_adjust_snapshot() / fetch_bond_kline(code) / load_stock_kline(sym, dates)
+存储层  cb.db (SQLite WAL)  cb_instruments / cb_snapshot / cb_kline_daily / cb_backtest_run / cb_health
+计算层  cb_dual_low.py      compute_dblow() / filter_pool() / rank() / backtest()
+服务层  services/convertible_bond.py   dual_low_payload() / backtest_payload()
+调度层  services/convertible_bond_scheduler.py   cb_dual_low_daily(15:20) / cb_dual_low_late(17:30)
+API     api/convertible_bond.py  GET /api/convertible-bond/dual-low, /dual-low/backtest, /health
+```
+
+**存储选型**：沿用 `convertible_bond_lifecycle.py` 已跑通的 SQLite（WAL + `backup_db` 每日备份）模式，不新建 PostgreSQL 表、不并入 `AssetType`（v4 5.3 已定：`AssetType` 是全链路契约，加 `"cb"` 牵动十几处）。库文件落 `tsp-data/convertible_bond/cb.db`，与 `lifecycle.db` 同目录。
+
+## 五、表结构（DDL）
+
+```sql
+-- 标的池：每券一行，日更增量 upsert
+CREATE TABLE IF NOT EXISTS cb_instruments (
+  code            TEXT PRIMARY KEY,      -- 113643
+  name            TEXT,
+  stock_code      TEXT,                  -- 600000
+  stock_name      TEXT,
+  convert_price   REAL,                  -- 当前转股价（adjust）
+  convert_dt      TEXT,                  -- 转股起始日
+  list_date       TEXT,
+  delist_date     TEXT,                  -- 非空=已退市
+  maturity_dt     TEXT,
+  rating          TEXT,                  -- 东财 RATING，缺失为 NULL
+  issue_scale     REAL,                  -- 发行规模（亿）
+  curr_iss_amt    REAL,                  -- 剩余规模（亿）
+  redeem_tc       TEXT, adjust_tc TEXT, put_tc TEXT,
+  updated_at      TEXT
+);
+
+-- 日频快照：每券每日一行，主键防重复
+CREATE TABLE IF NOT EXISTS cb_snapshot (
+  trade_date      TEXT NOT NULL,
+  code            TEXT NOT NULL,
+  price           REAL,                  -- adjust.price
+  stock_price     REAL,                  -- adjust.sprice
+  convert_price   REAL,
+  convert_value   REAL,
+  premium_rt      REAL,
+  dblow           REAL,                  -- price + premium_rt
+  amount_est      REAL,                  -- volume*close 估算，标注用
+  adjust_count_days INTEGER,
+  src             TEXT DEFAULT 'jisilu:adjust',
+  stale           INTEGER DEFAULT 0,     -- 1=当日未刷新、沿用前值
+  created_at      TEXT,
+  PRIMARY KEY (trade_date, code)
+);
+
+-- 历史日线：回补与增量共用
+CREATE TABLE IF NOT EXISTS cb_kline_daily (
+  code            TEXT NOT NULL,
+  trade_date      TEXT NOT NULL,
+  open REAL, high REAL, low REAL, close REAL, volume REAL,
+  PRIMARY KEY (code, trade_date)
+);
+
+-- 回测结果：一次运行一行，参数与指标全存 JSON，便于复算
+CREATE TABLE IF NOT EXISTS cb_backtest_run (
+  run_id          TEXT PRIMARY KEY,
+  created_at      TEXT,
+  params_json     TEXT,                  -- n / rebalance / fee / window / conv_price_mode
+  metrics_json    TEXT,                  -- 年化 / 回撤 / 夏普 / 换手 / 分年度
+  equity_json     TEXT                   -- 净值序列
+);
+
+-- 源健康：每源一行
+CREATE TABLE IF NOT EXISTS cb_health (
+  source          TEXT PRIMARY KEY,      -- jisilu:adjust / sina:kline / em:list
+  last_ok         TEXT,
+  last_error      TEXT,
+  consecutive_fail INTEGER DEFAULT 0,
+  rows            INTEGER
+);
+```
+
+## 六、采集实现细节
+
+**时点**
+
+- `15:20` 主跑 `cb_dual_low_daily`：拉 `adjust` 一次 → 写当日 `cb_snapshot`（311 行）→ 补当日转债日线（311 请求，限速）→ 算双低、落榜单缓存。
+- `17:30` 兜底 `cb_dual_low_late`：若 15:20 那趟 `rows < 300` 或 `price` 与新浪当日 `close` 偏差中位数 > 0.3%，重跑一次；否则只做健康检查。
+- 为什么不是 15:10：实测 16:28 的 `price` 已等于当日收盘，但无法确认 15:10 是否已落库；15:20 留 20 分钟缓冲，且用「与新浪收盘比对」做事实校验，不靠猜。
+
+**限速与重试**
+
+- `adjust`：每日 1 次（兜底最多 2 次），单请求 344KB，属低频读取。
+- 新浪日线：回补 1 req / 0.6s（311 只约 3.5 分钟）；日更只补「当日缺失」的券，通常 0~30 只。
+- 失败重试 3 次，指数退避 2/4/8s；仍失败则本趟放弃，保留前一日快照并把 `stale=1`，接口返回时显式标注「快照为 T−1，已过期 X 小时」。
+
+**幂等**
+
+- `cb_snapshot` 按 `(trade_date, code)` upsert，重跑覆盖不产生重复行。
+- `cb_kline_daily` 按 `(code, trade_date)` upsert，回补可重复执行。
+- 不写「今天是否已跑过」的布尔标记，以数据本身（当日行数、`created_at`）判断，避免标记与数据不一致。
+
+**降级**
+
+- `adjust` 挂 → 用「东财 `INITIAL_TRANSFER_PRICE` + 上一交易日 `convert_price`」拼一份，`src='degraded'`、`stale=1`，页面顶部红条提示「转股价为降级口径，双低值仅供参考」。
+- 新浪日线挂 → 当日 K 线缺失只影响成交额估算与回测增量，不影响榜单主体（榜单用 `adjust` 的 `price`）。
+
+## 七、回补与校验
+
+**一次性回补**（脚本 `backend/app/scripts/cb_backfill.py`）：
+
+1. 从东财 `RPT_BOND_CB_LIST` 拉 1068 条（在市 310 + 退市 758），写 `cb_instruments`。
+2. 在市 310 只逐只拉新浪 800 根，写 `cb_kline_daily`（约 24.8 万行，Parquet 归档约 2MB）。
+3. 退市券同样回补（消除存活偏差），其 `convert_price` 取东财初始值（无 adjust 值），标 `conv_price_mode='initial'`。
+4. 回补完成后跑 `cb_verify.py`：抽 10 只比对「新浪日线 close vs 当日快照 price」「`convert_value` vs 自算」「`premium_rt` vs 自算」，任一偏差 > 0.5% 写 `cb_health.last_error` 并中止后续回测。
+
+**已知口径差异**（写进脚本注释，避免后人踩坑）：
+
+- `adjust` 311 只 ≠ 东财在市 310 只 ≠ 东财 clist 314 只。差异来自可交换债/未上市/当日退市，主表以 `adjust` 为准，`cb_instruments` 做并集。
+- 新浪日线的「今日」bar 在收盘前就存在（16:28 已含 12-10 收盘值），回测取 `trade_date < today` 的最后一根，不取当日。
+- 本地正股日线为不复权价，可直接算转股价值；不要换成前复权序列，否则 CV 会失真。
+
+## 八、回测实现
+
+**窗口**：2023-08-21 ~ 2026-12-09（新浪 800 根上限），约 3.2 年、780 个交易日。
+
+**流程**（每周五收盘触发一次）：
+
+1. 取当周最后交易日，从 `cb_kline_daily` 取全部在市券收盘价，从本地库取对应正股收盘价，从 `cb_instruments` 取 `convert_price`。
+2. 算溢价率、双低值，按过滤条件剔券，取前 N=20。
+3. 次一交易日开盘调仓（用日线 `open` 近似），双边计费 0.10%。
+4. 记录持仓、净值、换手。
+
+**转股价近似（唯一硬风险）**：历史各日的转股价用「当前 `convert_price`」代替，会引入前视偏差（分红/下修让历史转股价偏高 → 历史 CV 偏低 → 历史溢价率偏高 → 双低值偏高）。处理：
+
+- 回测结果页固定标注「转股价为当前值近似，历史溢价率存在系统性高估，年化误差估计 ≤3%」。
+- 做敏感性：转股价 ×0.98 / ×1.00 / ×1.02 / ×1.05 四档重跑，看年化与回撤的区间；若四档结论方向一致才对外发布。
+- P2 起用 `cb_conv_price_history` 表按「初始价 + 分红送转 + 下修」逐年推算，逐步替换近似值。
+
+**输出指标**：累计净值曲线、年化收益、最大回撤、夏普、年换手率、分年度收益、持仓集中度（行业/评级分布）、以及「相对全市场等权基准的超额」。
+
+**与市场指标库的关系**：双低策略本身不进市场指标库；若后续要把「双低组合净值」当作转债市场温度指标纳入，按现有惯例须先与上证指数做顶底识别力回测（能判顶底的才纳入），这条不跳。
+
+## 九、API 与前端
+
+```
+GET /api/convertible-bond/dual-low?n=20&min_rating=AA-&price_min=80&price_max=130&min_scale=2&exclude_redeem=1
+   → { snapshot_time, trade_date, stale, filters, rows[], market_temp }
+GET /api/convertible-bond/dual-low/backtest?n=20&rebalance=weekly&fee=0.001
+   → { run_id, metrics, equity[], holdings_summary }
+GET /api/convertible-bond/health
+   → { sources: [{source, last_ok, stale_hours, rows, last_error}] }
+```
+
+前端沿用 v4 4.2.3：表格视图（双低值升序）+ 藏宝图散点（X 价格 / Y 溢价率 / 气泡成交额 / 颜色评级），新增第三个 Tab「回测」展示净值曲线与分年度柱状。三视图共享同一份过滤条件，切换不重置。
+
+## 十、工作量与阶段
+
+| 阶段 | 内容 | 工作量 | 交付标准 |
+|---|---|---|---|
+| 1 | `cb_provider` + `cb_snapshot` + 双低榜单 API + 表格页 | 0.5 天 | 15:20 跑完落 311 行；榜单前 20 与集思录双低页排序一致（抽 5 只核对） |
+| 2 | `cb_backfill` + `cb_kline_daily` + `cb_verify` | 0.5 天 | 1068 只入库、310 只在市回补 800 根、校验 10 只偏差 ≤0.5% |
+| 3 | 回测引擎 + 结果页 + 四档敏感性 | 1 天 | 2023-08~2026-12 有净值曲线、最大回撤、分年度；四档敏感性结论方向一致 |
+| 4（可选） | 藏宝图散点 + 个券详情联动 | 0.5 天 | 点击散点进详情，含转股价史占位 |
+
+合计 **2 天**（阶段 1–3），与上一轮「1–2 天」估算吻合。阶段 4 可与 v4 的 P1 雷达/日历合并排期。
+
+## 十一、风险与待决策
+
+**风险**
+
+1. **历史转股价近似**：唯一会实质影响回测结论的风险，靠「标注 + 四档敏感性」控制，不靠调参美化。
+2. **`adjust` 是站点自用接口**：免登录、无 SLA、无公开文档，ToS 对自动化有约束。用法是「日 1 次 + 1 请求」，属低频；商用前仍需评估授权。
+3. **字段可能变更**：`adjust` 是 JSON 无 schema，必须做字段容错（缺失字段置 NULL、不抛异常、不补默认值），解析失败进 `cb_health`。
+4. **成交额是估算**：`volume × close` 与真实成交额存在偏差（尤其尾盘大宗），只做展示，不进任何信号。
+5. **策略本身风险**：2024 年信用风险年份双低组合回撤可达 20%+；评级 ≥ AA− 与价格 > 80 两道过滤是硬约束，不能为了「榜单好看」放开。
+6. **`adjust` 311 只与东财 310 只差 1 只**：原因未查实（疑为当日退市或可交换债），主表取并集、页面不声明「全市场 311 只」而写「覆盖 311 只（含可交换债）」，避免口径争议。
+
+**待你决策**
+
+1. **N 取 20 还是 30**：20 更集中、弹性大；30 更分散、回撤小。建议 20，回测同时出 10/20/30 三档对比。
+2. **周换还是双周换**：周换换手高（年换手约 500%）、双周换更省费。建议周换做主线、双周做对照。
+3. **是否现在就做阶段 4（藏宝图 + 详情联动）**，还是先把阶段 1–3 跑通、用回测结论决定要不要加前端投入。
+
+## 十二、与 v4 规划的差异
+
+| 项 | v4 原设计 | 本设计 | 原因 |
+|---|---|---|---|
+| 当前转股价 | 东财初始价 + `adj_logs` 推算，标注精度风险 | 集思录 `adjust.convert_price` | 实测 311 条全量免登录，误差 0.00%，缺口直接闭合 |
+| 实时价链路 | 新浪 `hq.sinajs.cn` 60s 轮询 | `adjust` 自带 `price`/`sprice`，盘中 5min 可选 | 少一条链路、少一个故障点 |
+| 转债历史日线 | 腾讯 `fqkline` 单券 60 日 | 新浪 800 根（含退市券） | 60 日无法回测，800 根覆盖 3.2 年 |
+| 表结构 | `cb_instruments`/`cb_snapshot`/`cb_events`/`cb_ipo_pipeline`/`cb_conv_price_history` | 增 `cb_kline_daily`/`cb_backtest_run`/`cb_health` | 回测与健康检查需要独立落点 |
+| 双低计算 | 需自算 CV 与溢价率 | 直接用源字段，自算仅做校验 | 源字段已实测一致，减少一处出错可能 |
