@@ -11,10 +11,12 @@
  */
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { AlertTriangle, Info, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Info, Loader2, RefreshCw, X } from 'lucide-react'
 import { api, type CbBacktestMetrics, type CbBacktestResult, type CbDualLowResponse, type CbDualLowRow } from '@/lib/api'
 import { useECharts } from '@/pages/backtest/charts/useECharts'
 import { useChartTheme } from '@/lib/theme'
+import { Modal } from '@/components/Modal'
+import { StockDailyKChart } from '@/components/StockDailyKChart'
 import type { EChartsOption } from 'echarts'
 
 const cardCls =
@@ -39,6 +41,61 @@ const ratingCls = (r: string | null | undefined) => {
   if (s === 'AA') return 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
   if (s === 'AA-') return 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
   return 'bg-danger/10 text-danger'
+}
+
+/**
+ * 6 位 A 股代码 → 带交易所后缀的 symbol（日K 接口要求 000001.SZ 这种写法）。
+ * 北交所 4/8/92 开头；沪市 60/68/90 及 5 开头（B股/ETF）；其余按深市。已带后缀则原样返回。
+ */
+function toStockSymbol(code: string | null | undefined): string | null {
+  if (!code) return null
+  if (code.includes('.')) return code
+  if (/^(4|8|92)/.test(code)) return `${code}.BJ`
+  if (/^(60|68|90|5)/.test(code)) return `${code}.SH`
+  return `${code}.SZ`
+}
+
+interface StockPreview {
+  code: string
+  name: string
+}
+
+/**
+ * 正股日K 弹窗。
+ * 只拉日线（StockDailyKChart），不走 StockPreviewDialog：后者会同时加载分时/财务/自选/异动，
+ * 点一下正股就触发一堆与「看日K」无关的请求，内测期接口压力没必要。
+ */
+function StockKDialog({ stock, onClose }: { stock: StockPreview | null; onClose: () => void }) {
+  if (!stock) return null
+  const symbol = toStockSymbol(stock.code)
+  return (
+    <Modal
+      onClose={onClose}
+      ariaLabel={`${stock.name} 正股日K`}
+      panelClassName="w-[min(96vw,1180px)] bg-surface border border-border rounded-card shadow-xl"
+    >
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+        <span className="text-[13px] font-semibold text-foreground">{stock.name}</span>
+        <span className="font-mono text-[11px] text-muted">{symbol}</span>
+        <span className="text-[10px] text-muted">正股日K · 本地 enriched（前复权 + 指标）</span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="关闭"
+          className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-btn text-muted transition-colors hover:bg-elevated hover:text-foreground"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="max-h-[86vh] overflow-y-auto px-2 pb-2">
+        {symbol ? (
+          <StockDailyKChart symbol={symbol} height={520} visibleBars={120} />
+        ) : (
+          <div className="px-3 py-8 text-center text-[12px] text-muted">该券缺少正股代码，无法取日K</div>
+        )}
+      </div>
+    </Modal>
+  )
 }
 
 function TempCard({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'up' | 'down' }) {
@@ -210,6 +267,8 @@ export function ConvertibleBondDualLow() {
   const [priceMax, setPriceMax] = useState(130)
   const [minScale, setMinScale] = useState(2)
   const [excludeRedeem, setExcludeRedeem] = useState(true)
+  /** 正股日K 弹窗目标；null = 关闭 */
+  const [preview, setPreview] = useState<StockPreview | null>(null)
 
   const q = useQuery({
     queryKey: ['cb-dual-low', n, minRating, priceMin, priceMax, minScale, excludeRedeem],
@@ -345,7 +404,7 @@ export function ConvertibleBondDualLow() {
               </thead>
               <tbody>
                 {top.map(r => (
-                  <Row key={r.code} r={r} />
+                  <Row key={r.code} r={r} onPreview={setPreview} />
                 ))}
                 {top.length === 0 && !q.isFetching && (
                   <tr><td colSpan={10} className="px-3 py-8 text-center text-muted">无符合条件的券</td></tr>
@@ -362,11 +421,15 @@ export function ConvertibleBondDualLow() {
       ) : (
         <BacktestPanel n={n} rebalance="weekly" />
       )}
+
+      <StockKDialog stock={preview} onClose={() => setPreview(null)} />
     </div>
   )
 }
 
-function Row({ r }: { r: CbDualLowRow }) {
+function Row({ r, onPreview }: { r: CbDualLowRow; onPreview: (s: StockPreview) => void }) {
+  const stockCode = r.stock_code
+  const stockName = r.stock_name ?? stockCode ?? ''
   return (
     <tr className="border-b border-border/40 hover:bg-elevated/40">
       <td className="px-2 py-1.5 tabular-nums text-muted">{r.rank}</td>
@@ -386,9 +449,20 @@ function Row({ r }: { r: CbDualLowRow }) {
       </td>
       <td className="px-2 py-1.5 text-right tabular-nums text-muted">{fmt(r.curr_iss_amt, 2)}亿</td>
       <td className="px-2 py-1.5 text-right tabular-nums text-muted">{fmtAmount(r.amount_est)}</td>
-      <td className="px-2 py-1.5 text-muted">
-        {r.stock_name ?? '—'}
-        {r.stock_code ? <span className="ml-1 text-[10px]">{r.stock_code}</span> : null}
+      <td className="px-2 py-1.5">
+        {stockCode ? (
+          <button
+            type="button"
+            onClick={() => onPreview({ code: stockCode, name: stockName })}
+            title="查看正股日K"
+            className="-mx-1 inline-flex items-baseline gap-1 rounded px-1 py-0.5 text-left text-muted transition-colors hover:bg-elevated hover:text-foreground"
+          >
+            <span className="underline decoration-dotted underline-offset-2">{r.stock_name ?? '—'}</span>
+            <span className="font-mono text-[10px]">{stockCode}</span>
+          </button>
+        ) : (
+          <span className="text-muted">—</span>
+        )}
       </td>
       <td className="px-2 py-1.5 text-muted">{r.convert_dt ?? '—'}</td>
     </tr>
