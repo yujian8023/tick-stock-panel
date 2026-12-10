@@ -1,0 +1,396 @@
+/**
+ * 可转债双低榜单（转债上市后）
+ *
+ * 数据：后端 /api/convertible-bond/dual-low（集思录 adjust 311 只全量快照）
+ * 口径：双低值 = 价格（元）+ 溢价率（百分点），不乘 100；溢价率 = 100 × (价格 / 转股价值 − 1)
+ *
+ * 三个必须显式告诉用户的事：
+ * 1. 双低陷阱：低双低不等于低风险，评级 A 及以下的券一律不进候选池（美锦 127061 是标准案例）；
+ * 2. 成交额是 volume×close 估算，只做展示，不进任何信号；
+ * 3. 回测的转股价用当前值近似，历史溢价率存在系统性高估，结论看四档敏感性方向。
+ */
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { AlertTriangle, Info, Loader2, RefreshCw } from 'lucide-react'
+import { api, type CbBacktestMetrics, type CbBacktestResult, type CbDualLowResponse, type CbDualLowRow } from '@/lib/api'
+import { useECharts } from '@/pages/backtest/charts/useECharts'
+import { useChartTheme } from '@/lib/theme'
+import type { EChartsOption } from 'echarts'
+
+const cardCls =
+  'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm'
+
+const fmt = (v: number | null | undefined, d = 2) =>
+  v == null || Number.isNaN(v) ? '—' : v.toFixed(d)
+
+const fmtPct = (v: number | null | undefined, d = 2) =>
+  v == null || Number.isNaN(v) ? '—' : `${v.toFixed(d)}%`
+
+const fmtAmount = (v: number | null | undefined) => {
+  if (v == null) return '—'
+  if (v >= 1e8) return `${(v / 1e8).toFixed(2)}亿`
+  if (v >= 1e4) return `${(v / 1e4).toFixed(0)}万`
+  return String(Math.round(v))
+}
+
+const ratingCls = (r: string | null | undefined) => {
+  const s = String(r || '').replace('sti', '').replace('*', '')
+  if (s === 'AAA' || s === 'AA+') return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+  if (s === 'AA') return 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+  if (s === 'AA-') return 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+  return 'bg-danger/10 text-danger'
+}
+
+function TempCard({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'up' | 'down' }) {
+  return (
+    <div className={`${cardCls} px-3 py-2.5`}>
+      <div className="text-[11px] text-muted">{label}</div>
+      <div className={`mt-0.5 text-[20px] font-semibold tabular-nums ${tone === 'down' ? 'text-danger' : 'text-foreground'}`}>
+        {value}
+      </div>
+      {hint && <div className="mt-0.5 text-[10px] text-muted">{hint}</div>}
+    </div>
+  )
+}
+
+function NavChart({ result }: { result: CbBacktestResult }) {
+  const ct = useChartTheme()
+  const option = useMemo<EChartsOption | null>(() => {
+    if (!result.equity.length) return null
+    const dates = result.equity.map(e => e.date)
+    return {
+      animation: false,
+      grid: { left: 52, right: 16, top: 18, bottom: 34 },
+      tooltip: { trigger: 'axis', label: { backgroundColor: ct.crosshairLabelBg } },
+      xAxis: {
+        type: 'category', data: dates, boundaryGap: false,
+        axisLabel: { color: ct.text, fontSize: 10, interval: Math.floor(dates.length / 6) },
+        axisLine: { lineStyle: { color: ct.border } },
+      },
+      yAxis: {
+        type: 'value', scale: true,
+        axisLabel: { color: ct.text, fontSize: 10, formatter: (v: number) => v.toFixed(2) },
+        splitLine: { lineStyle: { color: ct.border, opacity: 0.4 } },
+      },
+      series: [
+        {
+          name: '双低组合', type: 'line', showSymbol: false, smooth: false,
+          data: result.equity.map(e => e.nav), lineStyle: { width: 1.6, color: '#3b82f6' },
+        },
+        {
+          name: '全市场等权', type: 'line', showSymbol: false, smooth: false,
+          data: result.equity.map(e => e.bench), lineStyle: { width: 1.2, color: '#64748b', type: 'dashed' },
+        },
+      ],
+      legend: {
+        top: 0, right: 0, itemWidth: 10, itemHeight: 8,
+        textStyle: { color: ct.text, fontSize: 10 },
+        data: ['双低组合', '全市场等权'],
+      },
+    }
+  }, [result, ct])
+  const ref = useECharts(option, [option])
+  return <div ref={ref} className="h-[320px] w-full" />
+}
+
+function BacktestPanel({ n, rebalance }: { n: number; rebalance: string }) {
+  const [result, setResult] = useState<CbBacktestResult | null>(null)
+  const [sens, setSens] = useState<Record<string, CbBacktestMetrics> | null>(null)
+  const runMut = useMutation({
+    mutationFn: (payload: { sensitivity?: boolean }) =>
+      api.cbDualLowBacktest({ n, rebalance, sensitivity: payload.sensitivity }),
+    onSuccess: d => {
+      if ('scales' in d) setSens(d.scales)
+      else { setResult(d as CbBacktestResult); setSens(null) }
+    },
+  })
+  const m = result?.metrics
+
+  return (
+    <div className="space-y-3">
+      <div className={`${cardCls} p-3`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[12px] text-muted">
+            N={n} · {rebalance === 'biweekly' ? '双周换' : '周换'} · 等权 · 每次调仓 0.10% 费用
+          </span>
+          <button
+            onClick={() => runMut.mutate({})}
+            disabled={runMut.isPending}
+            className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-btn bg-accent px-3 text-[12px] font-medium text-white disabled:opacity-50"
+          >
+            {runMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+            运行回测
+          </button>
+          <button
+            onClick={() => runMut.mutate({ sensitivity: true })}
+            disabled={runMut.isPending}
+            className="inline-flex h-7 items-center gap-1.5 rounded-btn border border-border px-3 text-[12px] text-foreground hover:bg-elevated disabled:opacity-50"
+          >
+            四档敏感性
+          </button>
+        </div>
+        {runMut.isError && (
+          <div className="mt-2 text-[11px] text-danger">回测失败：{String(runMut.error).slice(0, 200)}</div>
+        )}
+        {result?.error && <div className="mt-2 text-[11px] text-danger">{result.error}</div>}
+      </div>
+
+      {m && (
+        <>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+            <TempCard label="累计收益" value={fmtPct(m.total_return * 100)} hint={`基准 ${fmtPct((m.bench_total_return ?? 0) * 100)}`} />
+            <TempCard label="年化" value={fmtPct(m.annual_return * 100)} />
+            <TempCard label="最大回撤" value={fmtPct(m.max_drawdown * 100)} tone="down" />
+            <TempCard label="夏普" value={m.sharpe == null ? '—' : m.sharpe.toFixed(2)} />
+            <TempCard label="平均换手" value={fmtPct((m.avg_turnover ?? 0) * 100, 0)} hint={`${m.rebalance_count} 次调仓`} />
+          </div>
+
+          <div className={`${cardCls} p-3`}>
+            <div className="mb-1 flex items-center justify-between">
+              <span className="text-[12px] font-medium text-foreground">净值曲线</span>
+              <span className="text-[10px] text-muted">{result?.params?.start as string} ~ {result?.params?.end as string}</span>
+            </div>
+            <NavChart result={result!} />
+          </div>
+
+          <div className={`${cardCls} p-3`}>
+            <div className="mb-2 text-[12px] font-medium text-foreground">分年度收益</div>
+            <div className="flex flex-wrap gap-2">
+              {Object.entries(m.yearly).map(([y, v]) => (
+                <div key={y} className="rounded-btn border border-border px-2.5 py-1 text-[11px]">
+                  <span className="text-muted">{y}</span>
+                  <span className={`ml-2 tabular-nums ${v >= 0 ? 'text-accent' : 'text-danger'}`}>
+                    {fmtPct(v * 100)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {sens && (
+        <div className={`${cardCls} p-3`}>
+          <div className="mb-2 text-[12px] font-medium text-foreground">转股价敏感性（历史转股价只有当前值，靠四档扰动看结论是否稳）</div>
+          <table className="w-full text-[11px]">
+            <thead>
+              <tr className="border-b border-border text-muted">
+                <th className="py-1 text-left font-normal">转股价系数</th>
+                <th className="py-1 text-right font-normal">年化</th>
+                <th className="py-1 text-right font-normal">最大回撤</th>
+                <th className="py-1 text-right font-normal">夏普</th>
+                <th className="py-1 text-right font-normal">累计</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(sens).map(([k, v]) => (
+                <tr key={k} className="border-b border-border/40 tabular-nums">
+                  <td className="py-1">×{k}</td>
+                  <td className="py-1 text-right">{fmtPct((v.annual_return ?? 0) * 100)}</td>
+                  <td className="py-1 text-right text-danger">{fmtPct((v.max_drawdown ?? 0) * 100)}</td>
+                  <td className="py-1 text-right">{v.sharpe == null ? '—' : v.sharpe.toFixed(2)}</td>
+                  <td className="py-1 text-right">{fmtPct((v.total_return ?? 0) * 100)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {result?.note && <div className="text-[10px] text-muted">{result.note}</div>}
+    </div>
+  )
+}
+
+export function ConvertibleBondDualLow() {
+  const [tab, setTab] = useState<'list' | 'backtest'>('list')
+  const [n, setN] = useState(20)
+  const [minRating, setMinRating] = useState('AA-')
+  const [priceMin, setPriceMin] = useState(80)
+  const [priceMax, setPriceMax] = useState(130)
+  const [minScale, setMinScale] = useState(2)
+  const [excludeRedeem, setExcludeRedeem] = useState(true)
+
+  const q = useQuery({
+    queryKey: ['cb-dual-low', n, minRating, priceMin, priceMax, minScale, excludeRedeem],
+    queryFn: () => api.cbDualLow({
+      n, min_rating: minRating, price_min: priceMin, price_max: priceMax,
+      min_scale: minScale, exclude_redeem: excludeRedeem,
+    }),
+  })
+  const data: CbDualLowResponse | undefined = q.data
+  const top = useMemo(() => (data?.rows ?? []).slice(0, n), [data, n])
+
+  return (
+    <div className="mx-auto w-full max-w-[1240px] px-3 py-4">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <div>
+          <h1 className="text-[20px] font-semibold text-foreground">双低榜单</h1>
+          <p className="mt-0.5 text-[11px] text-muted">
+            双低值 = 价格（元）+ 溢价率（百分点）· 快照 {data?.trade_date ?? '—'}
+            {data?.market_temp ? ` · 全市场 ${data.market_temp.total} 只` : ''}
+          </p>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <div className="flex rounded-btn border border-border p-0.5">
+            {(['list', 'backtest'] as const).map(t => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={`h-6 rounded-btn px-2.5 text-[11px] ${tab === t ? 'bg-accent text-white' : 'text-muted hover:text-foreground'}`}
+              >
+                {t === 'list' ? '榜单' : '回测'}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => q.refetch()}
+            disabled={q.isFetching}
+            className="inline-flex h-7 items-center gap-1 rounded-btn border border-border px-2.5 text-[11px] text-foreground hover:bg-elevated disabled:opacity-50"
+          >
+            {q.isFetching ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+            刷新
+          </button>
+        </div>
+      </div>
+
+      <div className="mb-3 flex items-start gap-2 rounded-btn border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-400">
+        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+        <span>
+          双低陷阱：低双低不等于低风险。评级 A 及以下、剩余规模小于 2 亿的券一律不进候选池——
+          美锦转债 127061 曾以 90.85 的双低值排第一，但评级只有 A、规模 35.9 亿，是标准陷阱。
+        </span>
+      </div>
+
+      {tab === 'list' ? (
+        <>
+          <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+            <TempCard label="价格中位数" value={fmt(data?.market_temp?.price_median, 3)} hint="全市场" />
+            <TempCard label="溢价率中位数" value={fmtPct(data?.market_temp?.premium_median)} hint="全市场" />
+            <TempCard label="折价券" value={String(data?.market_temp?.discount_count ?? '—')} hint="溢价率 < 0" />
+            <TempCard label="低溢价券" value={String(data?.market_temp?.low_premium_count ?? '—')} hint="溢价率 < 5%" />
+          </div>
+
+          <div className={`${cardCls} mb-3 flex flex-wrap items-end gap-2 p-3 text-[11px]`}>
+            <label className="text-muted">
+              N
+              <select
+                value={n}
+                onChange={e => setN(Number(e.target.value))}
+                className="ml-1 h-7 rounded-btn border border-border bg-base px-2 text-foreground"
+              >
+                {[10, 20, 30, 50].map(x => <option key={x} value={x}>{x}</option>)}
+              </select>
+            </label>
+            <label className="text-muted">
+              评级 ≥
+              <select
+                value={minRating}
+                onChange={e => setMinRating(e.target.value)}
+                className="ml-1 h-7 rounded-btn border border-border bg-base px-2 text-foreground"
+              >
+                {['AA-', 'AA', 'AA+', 'AAA'].map(x => <option key={x} value={x}>{x}</option>)}
+              </select>
+            </label>
+            <label className="text-muted">
+              价格
+              <input
+                type="number" value={priceMin} onChange={e => setPriceMin(Number(e.target.value))}
+                className="ml-1 h-7 w-16 rounded-btn border border-border bg-base px-2 text-foreground"
+              />
+              <span className="mx-1">~</span>
+              <input
+                type="number" value={priceMax} onChange={e => setPriceMax(Number(e.target.value))}
+                className="h-7 w-16 rounded-btn border border-border bg-base px-2 text-foreground"
+              />
+            </label>
+            <label className="text-muted">
+              剩余规模 ≥
+              <input
+                type="number" value={minScale} onChange={e => setMinScale(Number(e.target.value))}
+                className="ml-1 h-7 w-14 rounded-btn border border-border bg-base px-2 text-foreground"
+              />
+              亿
+            </label>
+            <label className="flex items-center gap-1 text-muted">
+              <input type="checkbox" checked={excludeRedeem} onChange={e => setExcludeRedeem(e.target.checked)} />
+              排除已公告强赎
+            </label>
+            <span className="ml-auto text-muted">
+              通过 {data?.count ?? 0} 只
+              {data?.excluded && Object.keys(data.excluded).length > 0
+                ? ` · 剔除 ${Object.entries(data.excluded).map(([k, v]) => `${k}${v}`).join(' / ')}`
+                : ''}
+            </span>
+          </div>
+
+          {q.isError && <div className="mb-2 text-[12px] text-danger">加载失败：{String(q.error).slice(0, 200)}</div>}
+          {data?.error && <div className="mb-2 text-[12px] text-danger">{data.error}</div>}
+
+          <div className={`${cardCls} overflow-x-auto`}>
+            <table className="w-full min-w-[980px] text-[12px]">
+              <thead>
+                <tr className="border-b border-border text-[11px] text-muted">
+                  <th className="px-2 py-2 text-left font-normal">#</th>
+                  <th className="px-2 py-2 text-left font-normal">转债</th>
+                  <th className="px-2 py-2 text-right font-normal">价格</th>
+                  <th className="px-2 py-2 text-right font-normal">溢价率</th>
+                  <th className="px-2 py-2 text-right font-normal">双低值</th>
+                  <th className="px-2 py-2 text-left font-normal">评级</th>
+                  <th className="px-2 py-2 text-right font-normal">剩余规模</th>
+                  <th className="px-2 py-2 text-right font-normal">成交额(估)</th>
+                  <th className="px-2 py-2 text-left font-normal">正股</th>
+                  <th className="px-2 py-2 text-left font-normal">转股起始日</th>
+                </tr>
+              </thead>
+              <tbody>
+                {top.map(r => (
+                  <Row key={r.code} r={r} />
+                ))}
+                {top.length === 0 && !q.isFetching && (
+                  <tr><td colSpan={10} className="px-3 py-8 text-center text-muted">无符合条件的券</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-2 flex items-start gap-1 text-[10px] text-muted">
+            <Info className="mt-0.5 h-3 w-3 shrink-0" />
+            <span>{data?.note}</span>
+          </div>
+        </>
+      ) : (
+        <BacktestPanel n={n} rebalance="weekly" />
+      )}
+    </div>
+  )
+}
+
+function Row({ r }: { r: CbDualLowRow }) {
+  return (
+    <tr className="border-b border-border/40 hover:bg-elevated/40">
+      <td className="px-2 py-1.5 tabular-nums text-muted">{r.rank}</td>
+      <td className="px-2 py-1.5">
+        <div className="flex items-center gap-1.5">
+          <span className="text-foreground">{r.name ?? '—'}</span>
+          <span className="text-[10px] text-muted">{r.code}</span>
+        </div>
+      </td>
+      <td className="px-2 py-1.5 text-right tabular-nums text-foreground">{fmt(r.price, 3)}</td>
+      <td className={`px-2 py-1.5 text-right tabular-nums ${(r.premium_rt ?? 0) < 5 ? 'text-accent' : 'text-foreground'}`}>
+        {fmtPct(r.premium_rt)}
+      </td>
+      <td className="px-2 py-1.5 text-right font-medium tabular-nums text-foreground">{fmt(r.dblow, 2)}</td>
+      <td className="px-2 py-1.5">
+        <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${ratingCls(r.rating)}`}>{r.rating ?? '—'}</span>
+      </td>
+      <td className="px-2 py-1.5 text-right tabular-nums text-muted">{fmt(r.curr_iss_amt, 2)}亿</td>
+      <td className="px-2 py-1.5 text-right tabular-nums text-muted">{fmtAmount(r.amount_est)}</td>
+      <td className="px-2 py-1.5 text-muted">
+        {r.stock_name ?? '—'}
+        {r.stock_code ? <span className="ml-1 text-[10px]">{r.stock_code}</span> : null}
+      </td>
+      <td className="px-2 py-1.5 text-muted">{r.convert_dt ?? '—'}</td>
+    </tr>
+  )
+}

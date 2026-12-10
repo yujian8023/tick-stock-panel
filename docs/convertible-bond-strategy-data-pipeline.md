@@ -1,6 +1,6 @@
 # 可转债双低策略：数据管道落地设计
 
-> 日期：2026-12-10　版本：v1　状态：设计稿，待确认后开工
+> 日期：2026-12-10　版本：v1.1　状态：**阶段 1–3 已落地并上线**（实现记录见第十三节），阶段 4 待回测结论决定
 > 上游：`docs/convertible-bond-arbitrage-plan-2026-12.md`（v4 菜单规划，本设计只覆盖其中「双低榜单 + 双低回测」一条链路）
 > 本轮所有数据结论均为容器内真实请求结果（2026-12-10 16:28 实测）
 
@@ -234,3 +234,61 @@ GET /api/convertible-bond/health
 | 转债历史日线 | 腾讯 `fqkline` 单券 60 日 | 新浪 800 根（含退市券） | 60 日无法回测，800 根覆盖 3.2 年 |
 | 表结构 | `cb_instruments`/`cb_snapshot`/`cb_events`/`cb_ipo_pipeline`/`cb_conv_price_history` | 增 `cb_kline_daily`/`cb_backtest_run`/`cb_health` | 回测与健康检查需要独立落点 |
 | 双低计算 | 需自算 CV 与溢价率 | 直接用源字段，自算仅做校验 | 源字段已实测一致，减少一处出错可能 |
+
+## 十三、实现记录（2026-12-10，阶段 1–3 上线）
+
+参数按反馈拍板：**N=20、周换、等权、单次调仓 0.10%**，窗口 2023-08-21 ~ 2026-12-10；四档转股价敏感性 0.98 / 1.00 / 1.02 / 1.05。阶段 4（藏宝图 + 详情联动）挂起，等回测结论再定。
+
+### 13.1 代码落点
+
+| 层 | 文件 | 内容 |
+|---|---|---|
+| 数据服务 | `backend/app/services/convertible_bond_data.py` | `fetch_adjust` / `fetch_redeem` / `fetch_em_all` / `fetch_sina_kline`；`sync_instruments` / `sync_snapshot` / `sync_kline` / `fill_amount_est` / `dual_low_payload` / `health`；`rating_norm` 归一评级、`symbol_of` 拼新浪代码 |
+| 回测引擎 | `backend/app/services/convertible_bond_backtest.py` | 周频轮动（`_rebalance_dates`）、净值与指标（累计/年化/回撤/夏普/换手/分年度）、`sensitivity()` 四档 |
+| API | `backend/app/api/convertible_bond.py` | 追加 `GET /api/convertible-bond/dual-low`、`GET /api/convertible-bond/dual-low/backtest?sensitivity=`、`GET /api/convertible-bond/data/health` |
+| 调度 | `backend/app/services/convertible_bond_scheduler.py` | `run_dual_low()` + `cb_dual_low_daily`(15:20 主跑) / `cb_dual_low_late`(17:30 兜底) |
+| 回补脚本 | `backend/app/scripts/cb_backfill.py` | 一次性回补，支持 `--datalen / --sleep / --skip-kline / --codes` |
+| 前端 | `frontend/src/pages/ConvertibleBondDualLow.tsx` | 温度卡 + 过滤条 + 榜单表格 + 回测 Tab（指标卡/净值图/分年度/敏感性表）+ 双低陷阱提示 |
+| 前端接入 | `frontend/src/lib/api.ts`、`router.tsx`、`components/Layout.tsx` | 4 个类型 + 2 个方法；路由 `convertible-bond/dual-low`；导航「可转债 → 双低榜单」 |
+
+### 13.2 数据落库实况
+
+库 `tsp-data/convertible_bond/cb.db`（SQLite WAL）：
+
+| 表 | 行数 | 说明 |
+|---|---|---|
+| `cb_instruments` | 1,070 | 东财 1,068 + 集思录多出的 2 只并集 |
+| `cb_snapshot` | 311 | `trade_date=2026-12-10`，`adjust` 全量 |
+| `cb_kline_daily` | 604,993 | 1,050 只 × 最多 800 根；20 只失败（400xxx 北交所/退市边缘，新浪返回 null），不影响主链路 |
+| `cb_backtest_run` | 1 | 首跑结果已持久化 |
+
+### 13.3 首跑结果
+
+**榜单（2026-12-10 快照）**：311 只中通过 **126 只**，剔除 评级不足 45 / 未进转股期 9 / 价格越界 129 / 成交额不足 2。温度：价格中位数 126.031、溢价率中位数 60.97%、折价券 2 只、低溢价券 13 只。前五：新乳 128142（110.74）、温氏 123107（112.95）、上银 113042（118.86）、牧原 127045（119.87）、国泰 127040（120.07）。
+
+**回测（`run_id: cbdl-20-weekly-1.0-1796916688108`）**：累计 **+11.11%**、年化 **3.26%**、最大回撤 **-18.09%**、夏普 **0.397**、平均换手 **12.06%**、**170 次调仓**；基准全市场等权 **-6.78%**。分年度：2023 -2.23%、2024 +16.68%、2025 +12.64%、2026 -13.52%。
+
+**四档敏感性**（结论方向一致，见 §11 风险 1 的控制手段）：
+
+| 转股价系数 | 年化 | 最大回撤 | 夏普 | 累计 |
+|---|---|---|---|---|
+| × 0.98 | 3.41% | -17.86% | 0.41 | 11.65% |
+| × 1.00 | 3.26% | -18.09% | 0.40 | 11.11% |
+| × 1.02 | 3.17% | -17.95% | 0.39 | 10.81% |
+| × 1.05 | 3.15% | -17.60% | 0.39 | 10.74% |
+
+转股价 ±2%/±5% 扰动只带来年化 0.11pp~0.26pp 的差异，说明**结论不依赖转股价的精度假设**；真正压制收益的是 2026 年 -13.52% 这段（信用风险杀低价券），与 §11 风险 5 判断一致。
+
+### 13.4 与设计的偏差
+
+1. **通过数 126 ≠ 设计预估 123**：差异来自成交额过滤（估算成交额 < 1000 万剔除 2 只，另有 1 只评级后缀修复后补回）；不影响口径，只说明估算成交额确实在起作用。
+2. **`sina:kline` 的 `last_error` 文案曾为空数组**：原逻辑「空返回只计数不记明细」，已修为 `errors.append(f"{code}: empty")`，便于后续排查。
+3. **评级 `AA+sti` 后缀**：东财 `RATING` 带 `sti`/`*` 后缀，原字典直查会把 10 只 AA+ 误杀，已加 `rating_norm()` 去后缀，data 与 backtest 共用。
+4. **前端类型**：ECharts option 里 `type: 'category'` 被推断为 `string` 触发 TS2345，改为 `useMemo<EChartsOption | null>` 收口。
+
+### 13.5 待办
+
+- **阶段 4**（藏宝图散点 + 点击开详情抽屉）：等本轮结论定；若做，散点 X=价格、Y=溢价率、气泡=成交额、颜色=评级，详情含正股 60 日日线与转股价史占位。
+- **年化 3.26% 偏低的原因拆解**：三个候选（历史转股价近似、过滤偏严、2024 后信用风险定价），敏感性已排除第一个为主因，下一步做「放宽评级至 AA / 价格上限 140」的分组对照，而不是直接调参。
+- **转股价历史表** `cb_conv_price_history`：要真正消除近似，需按公告逐条回填下修/分红调整，属阶段 5 数据工程，不在本轮范围。
+

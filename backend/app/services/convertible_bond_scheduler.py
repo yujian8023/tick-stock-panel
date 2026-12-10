@@ -47,6 +47,34 @@ def run_once() -> dict:
     return result
 
 
+def run_dual_low() -> dict:
+    """双低策略日更：标的池 → 当日快照 → 补当日转债日线 → 成交额估算。
+
+    幂等：快照与日线都按主键 upsert，重跑不产生重复行。
+    """
+    from app.services import convertible_bond_data as cb_data
+
+    result = {"snapshot": None, "kline": None, "amount": None}
+    try:
+        result["snapshot"] = cb_data.sync_snapshot()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("双低快照同步失败: %s", exc)
+        result["snapshot"] = {"error": str(exc)}
+        return result
+    # 日常增量只补最近 5 根，避免每日 311 只 × 800 根重复拉取
+    try:
+        result["kline"] = cb_data.sync_kline(datalen=5, sleep=0.15)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("双低日线增量失败: %s", exc)
+        result["kline"] = {"error": str(exc)}
+    try:
+        result["amount"] = cb_data.fill_amount_est()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("成交额估算失败: %s", exc)
+    logger.info("cb dual-low daily: %s", result)
+    return result
+
+
 def start() -> AsyncIOScheduler:
     global _scheduler
     if _scheduler is not None:
@@ -68,9 +96,26 @@ def start() -> AsyncIOScheduler:
         misfire_grace_time=3600,
         replace_existing=True,
     )
+    # 双低日更：15:20 收盘后主跑（adjust 已落当日值），17:30 兜底重跑
+    sched.add_job(
+        run_dual_low,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=15, minute=20, timezone="Asia/Shanghai"),
+        id="cb_dual_low_daily",
+        misfire_grace_time=3600,
+        replace_existing=True,
+    )
+    sched.add_job(
+        run_dual_low,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=17, minute=30, timezone="Asia/Shanghai"),
+        id="cb_dual_low_late",
+        misfire_grace_time=3600,
+        replace_existing=True,
+    )
     sched.start()
     _scheduler = sched
-    logger.info("cb lifecycle scheduler started (mon-fri 19:30 main, 23:00 fallback)")
+    logger.info(
+        "cb lifecycle scheduler started (lifecycle 19:30/23:00; dual-low 15:20/17:30)"
+    )
     return sched
 
 

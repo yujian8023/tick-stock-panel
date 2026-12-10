@@ -1,0 +1,315 @@
+"""可转债双低策略：周频轮动回测。
+
+口径见 ``docs/convertible-bond-strategy-data-pipeline.md``：
+
+- 每自然周最后一个交易日收盘计算双低值，取前 ``n`` 名，等权持有至下一调仓日；
+- 双低值 = 转债收盘价 + 溢价率（百分点），溢价率 = 100 × (价格 / 转股价值 − 1)；
+- 转股价值 = 100 × 正股收盘价 / 当前转股价；
+- 费率按每次调仓 0.10%（双边合计）从净值扣除；
+- 历史转股价只有当前值，``conv_scale`` 用于敏感性分析（0.98 / 1.00 / 1.02 / 1.05）。
+
+存活偏差：``cb_kline_daily`` 回补了退市券，历史截面包含当时仍在交易的退市券。
+"""
+from __future__ import annotations
+
+import json
+import logging
+import time
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import polars as pl
+
+from app.config import settings
+from app.market_time import cn_today
+from app.services.convertible_bond_data import rating_norm
+
+logger = logging.getLogger(__name__)
+
+_RATING_RANK = {
+    "AAA": 9, "AA+": 8, "AA": 7, "AA-": 6,
+    "A+": 5, "A": 4, "A-": 3, "BBB+": 2, "BBB": 1, "BB": 0,
+}
+
+_TABLE = """
+CREATE TABLE IF NOT EXISTS cb_backtest_run (
+  run_id          TEXT PRIMARY KEY,
+  created_at      TEXT,
+  params_json     TEXT,
+  metrics_json    TEXT,
+  equity_json     TEXT
+);
+"""
+
+_FEE = 0.001
+_TRADING_DAYS = 252
+
+
+def _conn():
+    from app.services.convertible_bond_data import _conn as cb_conn
+    return cb_conn()
+
+
+def _stock_symbol(stock_code: str) -> str:
+    code = str(stock_code).zfill(6)
+    if code[:2] in ("60", "68", "90"):
+        return code + ".SH"
+    if code[:2] in ("00", "30", "20"):
+        return code + ".SZ"
+    return code + ".BJ"
+
+
+def _load_bond_daily(start: str) -> pl.DataFrame:
+    with _conn() as conn:
+        conn.executescript(_TABLE)
+        rows = conn.execute(
+            "SELECT code, trade_date, open, close FROM cb_kline_daily WHERE trade_date >= ?",
+            (start,),
+        ).fetchall()
+    if not rows:
+        return pl.DataFrame()
+    return pl.DataFrame(
+        [(r["code"], r["trade_date"], r["open"], r["close"]) for r in rows],
+        schema={"code": pl.Utf8, "trade_date": pl.Utf8, "open": pl.Float64, "close": pl.Float64},
+        orient="row",
+    )
+
+
+def _load_instruments() -> dict[str, dict[str, Any]]:
+    with _conn() as conn:
+        rows = conn.execute(
+            "SELECT code, stock_code, rating, curr_iss_amt, convert_price FROM cb_instruments"
+        ).fetchall()
+    return {r["code"]: dict(r) for r in rows}
+
+
+def _load_stock_daily(start: str, symbols: set[str]) -> pl.DataFrame:
+    base = Path(settings.data_dir) / "kline_daily"
+    files = [
+        str(p) for p in sorted(base.glob("date=*"))
+        if p.name.replace("date=", "") >= start and (p / "part.parquet").exists()
+    ]
+    if not files:
+        return pl.DataFrame()
+    df = (
+        pl.scan_parquet([str(Path(f) / "part.parquet") for f in files])
+        .select("symbol", "date", "close")
+        .filter(pl.col("symbol").is_in(list(symbols)))
+        .collect()
+    )
+    return df.with_columns(pl.col("date").cast(pl.Utf8).alias("trade_date")).drop("date")
+
+
+def _rebalance_dates(dates: list[str], rebalance: str) -> list[str]:
+    """每个自然周（或双周）的最后一个交易日。"""
+    dts = [date.fromisoformat(d) for d in dates]
+    result: list[str] = []
+    iso_week_of: dict[tuple[int, int], list[str]] = {}
+    for raw, d in zip(dates, dts):
+        iso_week_of.setdefault(d.isocalendar()[:2], []).append(raw)
+    weeks = sorted(iso_week_of)
+    step = 2 if rebalance == "biweekly" else 1
+    for key in weeks[::step]:
+        result.append(max(iso_week_of[key]))
+    return result
+
+
+def run(
+    n: int = 20,
+    rebalance: str = "weekly",
+    fee: float = _FEE,
+    conv_scale: float = 1.0,
+    start: str = "2023-08-21",
+    end: str | None = None,
+    min_rating: str = "AA-",
+    price_min: float = 80.0,
+    price_max: float = 130.0,
+    min_scale: float = 2.0,
+    persist: bool = True,
+) -> dict[str, Any]:
+    end = end or cn_today().isoformat()
+    started = time.time()
+    bond = _load_bond_daily(start)
+    if bond.is_empty():
+        return {"error": "cb_kline_daily 为空，请先跑回补", "params": {"start": start}}
+
+    inst = _load_instruments()
+    sym2code: dict[str, str] = {}
+    code2meta: dict[str, dict[str, Any]] = {}
+    for code, m in inst.items():
+        if m.get("stock_code"):
+            sym2code[_stock_symbol(str(m["stock_code"]))] = code
+        code2meta[code] = m
+
+    stock = _load_stock_daily(start, set(sym2code))
+    if stock.is_empty():
+        return {"error": "本地正股日线为空，无法计算转股价值"}
+
+    stock = stock.with_columns(
+        pl.col("symbol").replace_strict(sym2code, default=None, return_dtype=pl.Utf8).alias("code")
+    ).drop_nulls("code")
+
+    df = (
+        bond.join(stock, on=["code", "trade_date"], how="inner")
+        .with_columns(
+            pl.col("close_right").alias("stock_close"),
+            (
+                pl.col("close") / (100.0 * pl.col("close_right") / (pl.col("code").replace_strict(
+                    {c: (m.get("convert_price") or 1.0) * conv_scale for c, m in code2meta.items()},
+                    default=1.0, return_dtype=pl.Float64,
+                ))) - 1.0
+            ).mul(100.0).alias("premium_rt"),
+        )
+        .with_columns(
+            (pl.col("close") + pl.col("premium_rt")).alias("dblow"),
+        )
+        .drop("close_right")
+    ).filter(pl.col("trade_date") <= end)
+
+    # 过滤：评级、价格、剩余规模
+    rating_rank = {c: _RATING_RANK.get(rating_norm(m.get("rating")), -1) for c, m in code2meta.items()}
+    scale = {c: (m.get("curr_iss_amt") if m.get("curr_iss_amt") is not None else 1e9) for c, m in code2meta.items()}
+    df = df.filter(
+        pl.col("code").replace_strict(rating_rank, default=-1, return_dtype=pl.Int64) >= _RATING_RANK[min_rating]
+    ).filter(
+        pl.col("close").is_between(price_min, price_max)
+    ).filter(
+        pl.col("code").replace_strict(scale, default=1e9, return_dtype=pl.Float64) >= min_scale
+    )
+
+    dates = df.select("trade_date").unique().sort("trade_date")["trade_date"].to_list()
+    rebs = _rebalance_dates(dates, rebalance)
+    date_idx = {d: i for i, d in enumerate(dates)}
+
+    # 价格矩阵，用于逐日净值
+    pivot = (
+        df.select("trade_date", "code", "close")
+        .pivot(index="trade_date", columns="code", values="close", aggregate_function="first")
+        .sort("trade_date")
+    )
+    mat_dates = pivot["trade_date"].to_list()
+    codes = [c for c in pivot.columns if c != "trade_date"]
+    mat = pivot.drop("trade_date").to_numpy().astype(float)
+
+    # 全市场等权基准（同一过滤池，未选前 n）
+    bench_nav = 1.0
+    bench_series = []
+    prev = None
+    for i, d in enumerate(mat_dates):
+        row = mat[i]
+        valid = np.where(np.isfinite(row))[0]
+        if prev is not None and len(valid):
+            r = np.nanmean(row[valid] / prev[valid] - 1.0)
+            bench_nav = float(bench_nav * (1 + r))
+        prev = row
+        bench_series.append(round(bench_nav, 6))
+
+    nav = 1.0
+    equity: list[dict[str, Any]] = []
+    holdings: list[dict[str, Any]] = []
+    turnovers: list[float] = []
+    prev_hold: list[str] = []
+
+    for k, reb in enumerate(rebs):
+        i = date_idx.get(reb)
+        if i is None:
+            continue
+        sub = df.filter(pl.col("trade_date") == reb).sort("dblow").head(n)
+        hold = sub["code"].to_list()
+        if not hold:
+            continue
+        overlap = len(set(hold) & set(prev_hold))
+        turnover = 1 - overlap / max(len(hold), 1)
+        turnovers.append(turnover)
+        nav *= 1 - fee * (1 if k == 0 else max(turnover, 0.2))
+        prev_hold = hold
+
+        # 持有区间：本调仓日次一交易日至下一调仓日（含）
+        j_end = date_idx.get(rebs[k + 1]) if k + 1 < len(rebs) else len(dates) - 1
+        start_i = i + 1
+        hold_idx = [codes.index(c) for c in hold if c in codes]
+        for t in range(start_i, j_end + 1):
+            if t <= 0 or t >= len(mat_dates):
+                break
+            r = np.nanmean(mat[t, hold_idx] / mat[t - 1, hold_idx] - 1.0) if hold_idx else 0.0
+            nav = float(nav * (1 + (r if np.isfinite(r) else 0.0)))
+            equity.append({
+                "date": mat_dates[t],
+                "nav": round(nav, 6),
+                "bench": bench_series[t] if t < len(bench_series) else None,
+            })
+        holdings.append({"date": reb, "codes": hold, "turnover": round(turnover, 4)})
+
+    if not equity:
+        return {"error": "回测区间内无有效调仓日"}
+
+    navs = [1.0] + [e["nav"] for e in equity]
+    d0 = date.fromisoformat(equity[0]["date"])
+    d1 = date.fromisoformat(equity[-1]["date"])
+    years = max((d1 - d0).days / 365.25, 1 / 365.25)
+    total = navs[-1] / navs[0] - 1
+    annual = (navs[-1] / navs[0]) ** (1 / years) - 1 if navs[-1] > 0 else -1
+    rets = np.diff(np.array(navs)) / np.array(navs[:-1])
+    sharpe = float(np.mean(rets) / np.std(rets) * np.sqrt(_TRADING_DAYS)) if np.std(rets) > 0 else None
+    peak = np.maximum.accumulate(navs)
+    mdd = float(np.min((np.array(navs) - peak) / peak))
+
+    # 分年度：上年末净值 → 本年末净值
+    yearly: dict[str, float] = {}
+    prev_end = 1.0
+    for y in sorted({e["date"][:4] for e in equity}):
+        ys = [e["nav"] for e in equity if e["date"][:4] == y]
+        if ys and prev_end:
+            yearly[y] = float(round(ys[-1] / prev_end - 1, 4))
+            prev_end = ys[-1]
+
+    result = {
+        "params": {
+            "n": n, "rebalance": rebalance, "fee": fee, "conv_scale": conv_scale,
+            "start": equity[0]["date"], "end": equity[-1]["date"],
+            "min_rating": min_rating, "price_min": price_min, "price_max": price_max, "min_scale": min_scale,
+        },
+        "metrics": {
+            "total_return": float(round(total, 4)),
+            "annual_return": float(round(annual, 4)),
+            "max_drawdown": float(round(mdd, 4)),
+            "sharpe": float(round(sharpe, 3)) if sharpe is not None else None,
+            "avg_turnover": float(round(float(np.mean(turnovers)), 4)) if turnovers else None,
+            "rebalance_count": len(holdings),
+            "bench_total_return": float(round(bench_series[-1] / bench_series[0] - 1, 4)) if bench_series else None,
+            "yearly": yearly,
+        },
+        "equity": equity,
+        "holdings": holdings[-5:],
+        "note": "转股价为当前值近似，历史溢价率存在系统性高估；成交额未参与信号",
+    }
+    if persist:
+        run_id = f"cbdl-{n}-{rebalance}-{conv_scale}-{int(time.time() * 1000)}"
+        with _conn() as conn:
+            conn.executescript(_TABLE)
+            conn.execute(
+                "INSERT OR REPLACE INTO cb_backtest_run (run_id, created_at, params_json, metrics_json, equity_json) VALUES (?,?,?,?,?)",
+                (
+                    run_id,
+                    time.strftime("%Y-%m-%dT%H:%M:%S+08:00"),
+                    json.dumps(result["params"], ensure_ascii=False),
+                    json.dumps(result["metrics"], ensure_ascii=False),
+                    json.dumps(result["equity"], ensure_ascii=False),
+                ),
+            )
+            conn.commit()
+        result["run_id"] = run_id
+    result["elapsed_s"] = round(time.time() - started, 1)
+    logger.info("双低回测完成 n=%s scale=%s: %s", n, conv_scale, result["metrics"])
+    return result
+
+
+def sensitivity(n: int = 20, rebalance: str = "weekly", start: str = "2023-08-21") -> dict[str, Any]:
+    """四档转股价敏感性：结论方向一致才对外发布。"""
+    out = {}
+    for scale in (0.98, 1.0, 1.02, 1.05):
+        r = run(n=n, rebalance=rebalance, conv_scale=scale, start=start, persist=False)
+        out[f"{scale:.2f}"] = r.get("metrics") or {"error": r.get("error")}
+    return {"window": start, "scales": out}

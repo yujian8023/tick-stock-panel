@@ -3094,6 +3094,70 @@ export type CbHealth = {
   last_error: string | null
 }
 
+
+export type CbDualLowRow = {
+  rank: number
+  code: string
+  name: string | null
+  stock_code: string | null
+  stock_name: string | null
+  price: number | null
+  stock_price: number | null
+  convert_price: number | null
+  convert_value: number | null
+  premium_rt: number | null
+  dblow: number | null
+  amount_est: number | null
+  rating: string | null
+  curr_iss_amt: number | null
+  convert_dt: string | null
+  maturity_dt: string | null
+  redeem_dt: string | null
+  adjust_count_days: number | null
+  stale: boolean
+}
+
+export type CbDualLowResponse = {
+  trade_date: string | null
+  count: number
+  pool_count: number
+  n: number
+  rows: CbDualLowRow[]
+  market_temp: {
+    total: number
+    price_median: number | null
+    premium_median: number | null
+    discount_count: number
+    low_premium_count: number
+  } | null
+  excluded: Record<string, number>
+  filters: Record<string, unknown>
+  note: string
+  error?: string
+}
+
+export type CbBacktestMetrics = {
+  total_return: number
+  annual_return: number
+  max_drawdown: number
+  sharpe: number | null
+  avg_turnover: number | null
+  rebalance_count: number
+  bench_total_return: number | null
+  yearly: Record<string, number>
+}
+
+export type CbBacktestResult = {
+  run_id?: string
+  params: Record<string, unknown>
+  metrics: CbBacktestMetrics
+  equity: { date: string; nav: number; bench: number | null }[]
+  holdings: { date: string; codes: string[]; turnover: number }[]
+  note: string
+  error?: string
+  elapsed_s?: number
+}
+
 export const api = {
   health: () => request<{ status: string; version: string; mode: string }>('/health'),
   // ===== 可转债打新助手（上市前） =====
@@ -3141,6 +3205,46 @@ export const api = {
       error: string | null
     }>('/api/convertible-bond/ipo/refresh', { method: 'POST' }),
   cbHealth: () => request<CbHealth>('/api/convertible-bond/health'),
+  cbDualLow: (params: {
+    n?: number
+    min_rating?: string
+    price_min?: number
+    price_max?: number
+    min_scale?: number
+    min_amount?: number
+    exclude_redeem?: boolean
+    exclude_not_convertible?: boolean
+    refresh?: boolean
+  } = {}) => {
+    const qs = new URLSearchParams()
+    if (params.n != null) qs.set('n', String(params.n))
+    if (params.min_rating) qs.set('min_rating', params.min_rating)
+    if (params.price_min != null) qs.set('price_min', String(params.price_min))
+    if (params.price_max != null) qs.set('price_max', String(params.price_max))
+    if (params.min_scale != null) qs.set('min_scale', String(params.min_scale))
+    if (params.min_amount != null) qs.set('min_amount', String(params.min_amount))
+    if (params.exclude_redeem != null) qs.set('exclude_redeem', String(params.exclude_redeem))
+    if (params.exclude_not_convertible != null) qs.set('exclude_not_convertible', String(params.exclude_not_convertible))
+    if (params.refresh) qs.set('refresh', 'true')
+    const q = qs.toString()
+    return request<CbDualLowResponse>(`/api/convertible-bond/dual-low${q ? `?${q}` : ''}`)
+  },
+  cbDualLowBacktest: (params: {
+    n?: number
+    rebalance?: string
+    conv_scale?: number
+    start?: string
+    sensitivity?: boolean
+  } = {}) => {
+    const qs = new URLSearchParams()
+    if (params.n != null) qs.set('n', String(params.n))
+    if (params.rebalance) qs.set('rebalance', params.rebalance)
+    if (params.conv_scale != null) qs.set('conv_scale', String(params.conv_scale))
+    if (params.start) qs.set('start', params.start)
+    if (params.sensitivity) qs.set('sensitivity', 'true')
+    const q = qs.toString()
+    return request<CbBacktestResult | { window: string; scales: Record<string, CbBacktestMetrics> }>(`/api/convertible-bond/dual-low/backtest${q ? `?${q}` : ''}`)
+  },
   // ===== 个股周期阶段 =====
   cycleStages: () =>
     request<{ stages: CycleStageMeta[]; backtest: Record<string, unknown> }>('/api/cycle/stages'),

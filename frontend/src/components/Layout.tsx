@@ -113,6 +113,7 @@ const nav = [
   { to: '/limit-ladder',     label: '连板梯队', icon: IconLadder,    group: '行情分析' as NavGroup },
   { to: '/cycle',            label: '周期定位', icon: Activity,      group: '行情分析' as NavGroup },
   { to: '/convertible-bond/ipo', label: '打新助手', icon: IconConvertibleBond, group: '可转债' as NavGroup },
+  { to: '/convertible-bond/dual-low', label: '双低榜单', icon: IconBacktest, group: '可转债' as NavGroup },
   { to: '/screener',         label: '策略',     icon: IconStrategy,  group: '量化策略' as NavGroup },
   { to: '/factors',          label: '因子',     icon: IconFactors,   group: '量化策略' as NavGroup },
   { to: '/backtest',         label: '回测',     icon: IconBacktest,  group: '量化策略' as NavGroup },
