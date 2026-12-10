@@ -11,7 +11,7 @@
  */
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { AlertTriangle, Info, Loader2, RefreshCw, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Info, Loader2, RefreshCw, X } from 'lucide-react'
 import { api, type CbBacktestMetrics, type CbBacktestResult, type CbDualLowResponse, type CbDualLowRow } from '@/lib/api'
 import { useECharts } from '@/pages/backtest/charts/useECharts'
 import { useChartTheme } from '@/lib/theme'
@@ -53,6 +53,58 @@ function toStockSymbol(code: string | null | undefined): string | null {
   if (/^(4|8|92)/.test(code)) return `${code}.BJ`
   if (/^(60|68|90|5)/.test(code)) return `${code}.SH`
   return `${code}.SZ`
+}
+
+/** 可点排序的数值列 */
+type SortKey = 'price' | 'premium_rt' | 'dblow' | 'curr_iss_amt' | 'amount_est'
+type SortDir = 'asc' | 'desc'
+interface SortState { key: SortKey; dir: SortDir }
+
+/** 首次点击的默认方向：越低越好的列用升序，成交额用降序（越大越活跃） */
+const SORT_FIRST: Record<SortKey, SortDir> = {
+  price: 'asc',
+  premium_rt: 'asc',
+  dblow: 'asc',
+  curr_iss_amt: 'asc',
+  amount_est: 'desc',
+}
+
+const SORT_LABEL: Record<SortKey, string> = {
+  price: '价格',
+  premium_rt: '溢价率',
+  dblow: '双低值',
+  curr_iss_amt: '剩余规模',
+  amount_est: '成交额',
+}
+
+/**
+ * 可排序表头：点一次按默认方向排 → 再点反向 → 第三次取消回到后端的双低升序。
+ * 三态循环的意义：不额外占一行工具栏就能复位，且首点方向符合「越低越好」的直觉。
+ */
+function SortTh({ label, col, sort, onSort }: {
+  label: string
+  col: SortKey
+  sort: SortState | null
+  onSort: (k: SortKey) => void
+}) {
+  const active = sort?.key === col
+  const dir = active ? sort!.dir : null
+  const Icon = !active ? ArrowUpDown : dir === 'asc' ? ArrowUp : ArrowDown
+  return (
+    <th className="px-2 py-2 text-right font-normal">
+      <button
+        type="button"
+        onClick={() => onSort(col)}
+        title={active
+          ? `当前：${label} ${dir === 'asc' ? '升序' : '降序'}，再点切换，第三次恢复双低排序`
+          : `按${label}排序`}
+        className={`-mx-1 inline-flex items-center gap-0.5 rounded px-1 transition-colors hover:text-foreground ${active ? 'text-foreground' : 'text-muted'}`}
+      >
+        <span>{label}</span>
+        <Icon className={`h-3 w-3 shrink-0 ${active ? 'text-accent' : 'text-muted/40'}`} />
+      </button>
+    </th>
+  )
 }
 
 interface StockPreview {
@@ -269,6 +321,8 @@ export function ConvertibleBondDualLow() {
   const [excludeRedeem, setExcludeRedeem] = useState(true)
   /** 正股日K 弹窗目标；null = 关闭 */
   const [preview, setPreview] = useState<StockPreview | null>(null)
+  /** 表格排序；null = 后端默认的双低升序 */
+  const [sort, setSort] = useState<SortState | null>(null)
 
   const q = useQuery({
     queryKey: ['cb-dual-low', n, minRating, priceMin, priceMax, minScale, excludeRedeem],
@@ -278,7 +332,30 @@ export function ConvertibleBondDualLow() {
     }),
   })
   const data: CbDualLowResponse | undefined = q.data
-  const top = useMemo(() => (data?.rows ?? []).slice(0, n), [data, n])
+  // 排序作用于「全部通过过滤的券」，再取前 N —— 这样「按价格升序」拿到的是最便宜的 20 只，
+  // 而不是在双低前 20 内部重排（后者信息量为零）。
+  const sortedRows = useMemo(() => {
+    const rows = data?.rows ?? []
+    if (!sort) return rows
+    const sign = sort.dir === 'asc' ? 1 : -1
+    return [...rows].sort((a, b) => {
+      const av = a[sort.key]
+      const bv = b[sort.key]
+      if (av == null && bv == null) return 0
+      if (av == null) return 1   // 空值恒排末尾，不随方向翻转
+      if (bv == null) return -1
+      return (av - bv) * sign
+    })
+  }, [data, sort])
+  const top = useMemo(() => sortedRows.slice(0, n), [sortedRows, n])
+
+  const onSort = (key: SortKey) => {
+    setSort(prev => {
+      if (!prev || prev.key !== key) return { key, dir: SORT_FIRST[key] }
+      if (prev.dir === SORT_FIRST[key]) return { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+      return null
+    })
+  }
 
   return (
     <div className="mx-auto w-full max-w-[1240px] px-3 py-4">
@@ -387,17 +464,37 @@ export function ConvertibleBondDualLow() {
           {data?.error && <div className="mb-2 text-[12px] text-danger">{data.error}</div>}
 
           <div className={`${cardCls} overflow-x-auto`}>
+            {sort && (
+              <div className="flex flex-wrap items-center gap-2 border-b border-border/40 px-2 py-1.5 text-[10px] text-muted">
+                <span>
+                  已按「{SORT_LABEL[sort.key]}」{sort.dir === 'asc' ? '升序' : '降序'}排列
+                  （排序范围：全部 {data?.count ?? 0} 只候选，取前 {n}）
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSort(null)}
+                  className="rounded px-1 text-accent hover:underline"
+                >
+                  恢复双低排序
+                </button>
+              </div>
+            )}
             <table className="w-full min-w-[980px] text-[12px]">
               <thead>
                 <tr className="border-b border-border text-[11px] text-muted">
-                  <th className="px-2 py-2 text-left font-normal">#</th>
+                  <th
+                    className="px-2 py-2 text-left font-normal"
+                    title="双低排名（后端按双低值升序的名次，不随表格排序变化）"
+                  >
+                    #
+                  </th>
                   <th className="px-2 py-2 text-left font-normal">转债</th>
-                  <th className="px-2 py-2 text-right font-normal">价格</th>
-                  <th className="px-2 py-2 text-right font-normal">溢价率</th>
-                  <th className="px-2 py-2 text-right font-normal">双低值</th>
+                  <SortTh label="价格" col="price" sort={sort} onSort={onSort} />
+                  <SortTh label="溢价率" col="premium_rt" sort={sort} onSort={onSort} />
+                  <SortTh label="双低值" col="dblow" sort={sort} onSort={onSort} />
                   <th className="px-2 py-2 text-left font-normal">评级</th>
-                  <th className="px-2 py-2 text-right font-normal">剩余规模</th>
-                  <th className="px-2 py-2 text-right font-normal">成交额(估)</th>
+                  <SortTh label="剩余规模" col="curr_iss_amt" sort={sort} onSort={onSort} />
+                  <SortTh label="成交额(估)" col="amount_est" sort={sort} onSort={onSort} />
                   <th className="px-2 py-2 text-left font-normal">正股</th>
                   <th className="px-2 py-2 text-left font-normal">转股起始日</th>
                 </tr>
