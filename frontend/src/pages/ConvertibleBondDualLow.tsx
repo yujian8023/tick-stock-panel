@@ -166,6 +166,37 @@ function StrategyGuide({ n }: { n: number }) {
           </section>
 
           <section>
+            <div className="mb-1.5 font-semibold text-foreground">利润空间从哪来</div>
+            <p className="mb-1.5">
+              双低赚的是「下有底、上有弹性」的不对称，不是高收益。三类来源按确定性排序：
+            </p>
+            <ul className="ml-4 list-disc space-y-1.5">
+              <li>
+                <b className="text-foreground">债底（确定性最高）</b>：105 元上下、剩余 2~3 年的券，按票息与到期赎回价折现，
+                债底约 88~92 元，最坏跌 10~15% 到底，且随时间抬升。这是「亏有下限」。
+              </li>
+              <li>
+                <b className="text-foreground">低溢价率买股性</b>：溢价率 10% 以内，正股涨 50% 大致能跟 40~45%；
+                溢价率 40% 的券正股涨 50% 可能只涨 15%。溢价越低，正股上涨的参与权越便宜。
+              </li>
+              <li>
+                <b className="text-foreground">条款事件（超额来源）</b>：下修转股价带来 5~15% 的一次性重估，
+                强赎博弈是价格向 130 元收敛的脉冲。这两块决定超额，但概率和时点都不确定。
+              </li>
+            </ul>
+            <p className="mt-1.5">
+              典型赔率：105 元、溢价率 8% 的券，下跌 10~15% 到债底、正股翻倍时上涨 60~80%，赔率约 4:1~6:1，
+              但多数时间窄幅震荡吃票息——高胜率、低赔率。本策略回测三年累计 +11.11%、年化 3.26%、最大回撤 18.09%，
+              说明干净池子里的超额已被磨薄；提高收益只能放宽条件换风险敞口（评级放到 AA 以下加信用风险、
+              价格上限放到 140 牺牲债底），不是策略本身变大。
+            </p>
+            <p className="mt-1.5">
+              <b className="text-foreground">什么时候没有空间</b>：价格低是因为快违约、溢价低是因为正股没人要，
+              两者同时出现就是双低陷阱——便宜是结果，不是原因。规模 2 亿以下的小券，买卖价差还能吃掉 1~2%。
+            </p>
+          </section>
+
+          <section>
             <div className="mb-1.5 font-semibold text-foreground">七个注意点</div>
             <ul className="ml-4 list-disc space-y-1.5">
               <li>
