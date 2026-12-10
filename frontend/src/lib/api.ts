@@ -3165,11 +3165,23 @@ export type CbBacktestMetrics = {
   annual_return: number
   max_drawdown: number
   sharpe: number | null
+  volatility?: number | null
+  calmar?: number | null
   avg_turnover: number | null
   avg_hold_ratio?: number | null
   rebalance_count: number
+  win_rate?: number | null
+  best_period?: number | null
+  worst_period?: number | null
+  cost_total?: number | null
+  final_nav?: number | null
   bench_total_return: number | null
+  excess_return?: number | null
+  mdd_start?: string | null
+  mdd_trough?: string | null
+  mdd_recover_days?: number | null
   yearly: Record<string, number>
+  monthly?: Record<string, Record<string, number>>
 }
 
 export type CbBacktestHolding = {
@@ -3178,8 +3190,10 @@ export type CbBacktestHolding = {
   names: string[]
   turnover: number
   kept: number
+  period_ret?: number
   buys: { code: string; name: string }[]
   sells: { code: string; name: string }[]
+  items?: { code: string; name: string; entry: number | null; exit: number | null; ret: number | null }[]
 }
 
 export type CbBacktestParams = {

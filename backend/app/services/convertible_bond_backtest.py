@@ -224,7 +224,10 @@ def run(
     equity: list[dict[str, Any]] = []
     holdings: list[dict[str, Any]] = []
     turnovers: list[float] = []
+    period_rets: list[float] = []
+    fees_paid = 0.0
     prev_hold: list[str] = []
+    idx_cache = {c: j for j, c in enumerate(codes)}
 
     for k, reb in enumerate(rebs):
         i = date_idx.get(reb)
@@ -251,13 +254,16 @@ def run(
         turnover = len(buys) / len(hold) if hold else 0.0
         if k > 0:
             turnovers.append(turnover)
-        nav *= 1 - fee * turnover
+        cost = fee * turnover
+        nav *= 1 - cost
+        fees_paid += cost
+        p_start = nav
         prev_hold = hold
 
         # 持有区间：本调仓日次一交易日至下一调仓日（含）
         j_end = date_idx.get(rebs[k + 1]) if k + 1 < len(rebs) else len(dates) - 1
         start_i = i + 1
-        hold_idx = [codes.index(c) for c in hold if c in codes]
+        hold_idx = [j for j in (idx_cache.get(c) for c in hold) if j is not None]
         for t in range(start_i, j_end + 1):
             if t <= 0 or t >= len(mat_dates):
                 break
@@ -268,14 +274,38 @@ def run(
                 "nav": round(nav, 6),
                 "bench": bench_series[t] if t < len(bench_series) else None,
             })
+
+        # 逐券明细：以调仓日收盘为买入基准，下期调仓日收盘为卖出基准
+        exit_i = min(j_end, len(mat_dates) - 1)
+        items: list[dict[str, Any]] = []
+        for c in hold:
+            ci = idx_cache.get(c)
+            if ci is None:
+                continue
+            entry = mat[i, ci]
+            exit_p = mat[exit_i, ci]
+            ret = None
+            if np.isfinite(entry) and np.isfinite(exit_p) and entry > 0:
+                ret = float(exit_p / entry - 1)
+            items.append({
+                "code": c,
+                "name": name_map.get(c, c),
+                "entry": round(float(entry), 3) if np.isfinite(entry) else None,
+                "exit": round(float(exit_p), 3) if np.isfinite(exit_p) else None,
+                "ret": round(ret, 4) if ret is not None else None,
+            })
+        period_ret = (nav / p_start - 1) if p_start else 0.0
+        period_rets.append(period_ret)
         holdings.append({
             "date": reb,
             "codes": hold,
             "names": [name_map.get(c, c) for c in hold],
             "turnover": round(turnover, 4),
             "kept": len(keep),
+            "period_ret": round(period_ret, 4),
             "buys": [{"code": c, "name": name_map.get(c, c)} for c in buys],
             "sells": [{"code": c, "name": name_map.get(c, c)} for c in sells],
+            "items": items,
         })
 
     if not equity:
@@ -291,6 +321,27 @@ def run(
     sharpe = float(np.mean(rets) / np.std(rets) * np.sqrt(_TRADING_DAYS)) if np.std(rets) > 0 else None
     peak = np.maximum.accumulate(navs)
     mdd = float(np.min((np.array(navs) - peak) / peak))
+    volatility = float(np.std(rets) * np.sqrt(_TRADING_DAYS)) if len(rets) > 1 else None
+    calmar = float(annual / abs(mdd)) if mdd < 0 else None
+    bench_total = float(bench_series[-1] / bench_series[0] - 1) if bench_series else None
+    excess = float(total - bench_total) if bench_total is not None else None
+    win_rate = float(sum(1 for x in period_rets if x > 0) / len(period_rets)) if period_rets else None
+    best_period = float(max(period_rets)) if period_rets else None
+    worst_period = float(min(period_rets)) if period_rets else None
+
+    # 最大回撤区间：峰值日 → 谷底日 → 修复日（未修复为 None）
+    eq_navs = np.array([e["nav"] for e in equity])
+    eq_peak = np.maximum.accumulate(eq_navs)
+    dd = (eq_navs - eq_peak) / eq_peak
+    trough_i = int(np.argmin(dd))
+    peak_i = int(np.argmax(eq_navs[: trough_i + 1]))
+    recover_i = next((j for j in range(trough_i, len(eq_navs)) if eq_navs[j] >= eq_navs[peak_i]), None)
+    mdd_start = equity[peak_i]["date"]
+    mdd_trough = equity[trough_i]["date"]
+    mdd_recover_days = (
+        (date.fromisoformat(equity[recover_i]["date"]) - date.fromisoformat(mdd_trough)).days
+        if recover_i is not None else None
+    )
 
     # 分年度：上年末净值 → 本年末净值
     yearly: dict[str, float] = {}
@@ -300,6 +351,18 @@ def run(
         if ys and prev_end:
             yearly[y] = float(round(ys[-1] / prev_end - 1, 4))
             prev_end = ys[-1]
+
+    # 月度收益：每月最后一个净值 / 上月末净值 − 1，用于热力图
+    monthly: dict[str, dict[str, float]] = {}
+    prev_month_nav = 1.0
+    for y in sorted({e["date"][:4] for e in equity}):
+        m_last: dict[str, float] = {}
+        for e in equity:
+            if e["date"][:4] == y:
+                m_last[e["date"][5:7]] = e["nav"]
+        for m in sorted(m_last):
+            monthly.setdefault(y, {})[m] = float(round(m_last[m] / prev_month_nav - 1, 4)) if prev_month_nav else 0.0
+            prev_month_nav = m_last[m]
 
     result = {
         "params": {
@@ -313,14 +376,26 @@ def run(
             "annual_return": float(round(annual, 4)),
             "max_drawdown": float(round(mdd, 4)),
             "sharpe": float(round(sharpe, 3)) if sharpe is not None else None,
+            "volatility": float(round(volatility, 4)) if volatility is not None else None,
+            "calmar": float(round(calmar, 3)) if calmar is not None else None,
             "avg_turnover": float(round(float(np.mean(turnovers)), 4)) if turnovers else None,
             "avg_hold_ratio": float(round(1 - float(np.mean(turnovers)), 3)) if turnovers else None,
             "rebalance_count": len(holdings),
-            "bench_total_return": float(round(bench_series[-1] / bench_series[0] - 1, 4)) if bench_series else None,
+            "win_rate": float(round(win_rate, 4)) if win_rate is not None else None,
+            "best_period": float(round(best_period, 4)) if best_period is not None else None,
+            "worst_period": float(round(worst_period, 4)) if worst_period is not None else None,
+            "cost_total": float(round(fees_paid, 4)),
+            "final_nav": float(round(nav, 4)),
+            "bench_total_return": float(round(bench_total, 4)) if bench_total is not None else None,
+            "excess_return": float(round(excess, 4)) if excess is not None else None,
+            "mdd_start": mdd_start,
+            "mdd_trough": mdd_trough,
+            "mdd_recover_days": mdd_recover_days,
             "yearly": yearly,
+            "monthly": monthly,
         },
         "equity": equity,
-        "holdings": holdings[-10:],
+        "holdings": holdings,
         "note": "转股价为当前值近似，历史溢价率存在系统性高估；成交额与强赎状态未参与信号（历史截面无该字段）",
     }
     if persist:

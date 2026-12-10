@@ -9,7 +9,7 @@
  * 2. 成交额是 volume×close 估算，只做展示，不进任何信号；
  * 3. 回测的转股价用当前值近似，历史溢价率存在系统性高估，结论看四档敏感性方向。
  */
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, BookOpen, ChevronDown, Info, Loader2, RefreshCw } from 'lucide-react'
 import { api, type CbBacktestMetrics, type CbBacktestParams, type CbBacktestResult, type CbDualLowResponse, type CbDualLowRow } from '@/lib/api'
@@ -291,6 +291,100 @@ function NavChart({ result }: { result: CbBacktestResult }) {
   return <div ref={ref} className="h-[320px] w-full" />
 }
 
+const MONTHS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12']
+
+/** 月度收益热力图：行=年，列=12 个月，右侧全年（按月度复利） */
+function MonthlyHeatmap({ monthly }: { monthly: Record<string, Record<string, number>> }) {
+  const years = Object.keys(monthly).sort()
+  const cellCls = (v: number | undefined) => {
+    if (v == null) return 'text-muted'
+    if (v >= 0.03) return 'bg-accent/25 text-accent'
+    if (v >= 0.01) return 'bg-accent/15 text-accent'
+    if (v > 0) return 'text-accent'
+    if (v <= -0.03) return 'bg-danger/25 text-danger'
+    if (v <= -0.01) return 'bg-danger/15 text-danger'
+    return 'text-danger'
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[620px] text-[10px]">
+        <thead>
+          <tr className="text-muted">
+            <th className="py-1 text-left font-normal">年份</th>
+            {MONTHS.map(m => <th key={m} className="py-1 text-right font-normal">{m}月</th>)}
+            <th className="py-1 text-right font-normal">全年</th>
+          </tr>
+        </thead>
+        <tbody>
+          {years.map(y => {
+            const vals = monthly[y] ?? {}
+            const total = Object.values(vals).reduce((acc, v) => acc * (1 + v), 1) - 1
+            return (
+              <tr key={y} className="border-t border-border/40">
+                <td className="py-0.5 pr-1 text-muted">{y}</td>
+                {MONTHS.map(m => (
+                  <td key={m} className={`px-0.5 py-0.5 text-right tabular-nums ${cellCls(vals[m])}`}>
+                    {vals[m] == null ? '—' : (vals[m] * 100).toFixed(1)}
+                  </td>
+                ))}
+                <td className={`px-1 py-0.5 text-right font-medium tabular-nums ${total >= 0 ? 'text-accent' : 'text-danger'}`}>
+                  {(total * 100).toFixed(2)}%
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** 净值水下曲线：相对历史最高点的回撤（%） */
+function DrawdownChart({ equity }: { equity: { date: string; nav: number }[] }) {
+  const ct = useChartTheme()
+  const option = useMemo<EChartsOption>(() => {
+    let peak = 1
+    const rows = equity.map(e => {
+      peak = Math.max(peak, e.nav)
+      return [e.date, Math.round((e.nav / peak - 1) * 10000) / 100] as [string, number]
+    })
+    return {
+      backgroundColor: 'transparent',
+      grid: { left: 44, right: 12, top: 8, bottom: 20 },
+      xAxis: {
+        type: 'category',
+        data: rows.map(r => r[0]),
+        axisLabel: { color: ct.text, fontSize: 10, hideOverlap: true },
+        axisLine: { lineStyle: { color: ct.grid } },
+        axisTick: { show: false },
+      },
+      yAxis: {
+        type: 'value',
+        max: 0,
+        axisLabel: { color: ct.text, fontSize: 10, formatter: '{value}%' },
+        splitLine: { lineStyle: { color: ct.grid, opacity: 0.4 } },
+      },
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 11 },
+        valueFormatter: (v: unknown) => `${Number(v).toFixed(2)}%`,
+      },
+      series: [{
+        type: 'line',
+        data: rows.map(r => r[1]),
+        showSymbol: false,
+        lineStyle: { width: 1, color: '#ef4444' },
+        areaStyle: { color: 'rgba(239,68,68,0.18)' },
+        name: '回撤',
+      }],
+    }
+  }, [equity, ct])
+  const ref = useECharts(option, [option])
+  return <div ref={ref} className="h-[150px] w-full" />
+}
+
 const REB_LABEL: Record<string, string> = { weekly: '每周', biweekly: '双周', monthly: '每月' }
 const inpCls = 'h-6 rounded-btn border border-border bg-base px-1.5 text-foreground'
 const selCls = 'h-6 rounded-btn border border-border bg-base px-1 text-foreground'
@@ -309,6 +403,8 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
   })
   const [result, setResult] = useState<CbBacktestResult | null>(null)
   const [sens, setSens] = useState<Record<string, CbBacktestMetrics> | null>(null)
+  /** 展开逐券明细的调仓期（日期字符串） */
+  const [expanded, setExpanded] = useState<string | null>(null)
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm(f => ({ ...f, [k]: v }))
   const priceInvalid = form.priceMin >= form.priceMax
   const toParams = (extra?: Partial<CbBacktestParams>): CbBacktestParams => ({
@@ -341,6 +437,55 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
     rp.buffer !== form.buffer ||
     Math.abs((rp.fee ?? 0.001) - form.feePct / 100) > 1e-9
   )
+
+  const exportCsv = () => {
+    if (!result) return
+    const q = (v: string | number | null | undefined) => {
+      const s = v == null ? '' : String(v)
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    }
+    const lines: string[] = ['双低策略回测']
+    const kv = (k: string, v: string | number | null | undefined) => lines.push(`${q(k)},${q(v)}`)
+    kv('N', rp?.n)
+    kv('调仓频率', rp?.rebalance)
+    kv('缓冲', `${rp?.buffer ?? 1}xN`)
+    kv('双边费率', `${((rp?.fee ?? 0.001) * 100).toFixed(2)}%`)
+    kv('区间', `${rp?.start}~${rp?.end}`)
+    kv('累计收益', fmtPct(m?.total_return == null ? null : m.total_return * 100))
+    kv('年化', fmtPct(m?.annual_return == null ? null : m.annual_return * 100))
+    kv('超额(vs等权)', fmtPct(m?.excess_return == null ? null : m.excess_return * 100))
+    kv('最大回撤', fmtPct(m?.max_drawdown == null ? null : m.max_drawdown * 100))
+    kv('回撤区间', `${m?.mdd_start ?? ''}~${m?.mdd_trough ?? ''}`)
+    kv('修复天数', m?.mdd_recover_days ?? '未修复')
+    kv('夏普', m?.sharpe == null ? null : m.sharpe.toFixed(3))
+    kv('卡玛', m?.calmar == null ? null : m.calmar.toFixed(3))
+    kv('年化波动', fmtPct(m?.volatility == null ? null : m.volatility * 100))
+    kv('周胜率', fmtPct(m?.win_rate == null ? null : m.win_rate * 100))
+    kv('平均换手', fmtPct(m?.avg_turnover == null ? null : m.avg_turnover * 100))
+    kv('成本累计', fmtPct(m?.cost_total == null ? null : m.cost_total * 100))
+    kv('期末净值', m?.final_nav)
+    lines.push('', '净值曲线', '日期,净值,基准')
+    result.equity.forEach(e => lines.push(`${e.date},${e.nav},${e.bench ?? ''}`))
+    lines.push('', '调仓明细', '调仓日,换手%,本期收益%,保留,买入数,卖出数,持仓明细(代码:名称:期间收益%)')
+    result.holdings.forEach(h => {
+      lines.push([
+        h.date,
+        (h.turnover * 100).toFixed(2),
+        ((h.period_ret ?? 0) * 100).toFixed(2),
+        h.kept,
+        h.buys.length,
+        h.sells.length,
+        (h.items ?? []).map(i => `${i.code}:${i.name}:${i.ret == null ? '' : (i.ret * 100).toFixed(2)}`).join(' '),
+      ].map(q).join(','))
+    })
+    const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `cb-dual-low-${result.run_id ?? 'result'}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
 
   return (
     <div className="space-y-3">
@@ -460,16 +605,49 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
 
       {m && (
         <>
-          <div className="text-[10px] text-muted">
-            本次结果：{rp?.n ?? '—'} 只 · {REB_LABEL[rp?.rebalance ?? 'weekly']} · 缓冲 {rp?.buffer ?? 1}×N ·
-            双边 {((rp?.fee ?? 0.001) * 100).toFixed(2)}% · {rp?.start ?? '—'} ~ {rp?.end ?? '—'}
-            {dirty ? '（与上方参数不一致，点「运行回测」更新）' : ''}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted">
+            <span>
+              本次结果：{rp?.n ?? '—'} 只 · {REB_LABEL[rp?.rebalance ?? 'weekly']} · 缓冲 {rp?.buffer ?? 1}×N ·
+              双边 {((rp?.fee ?? 0.001) * 100).toFixed(2)}% · {rp?.start ?? '—'} ~ {rp?.end ?? '—'}
+              {dirty ? '（与上方参数不一致，点「运行回测」更新）' : ''}
+            </span>
+            <button
+              type="button"
+              onClick={exportCsv}
+              className="inline-flex h-6 items-center gap-1 rounded-btn border border-border px-2 text-[10px] text-muted hover:text-foreground"
+              title="导出指标、净值与全部调仓明细"
+            >
+              <ArrowDown className="h-3 w-3" />
+              导出 CSV
+            </button>
           </div>
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
-            <TempCard label="累计收益" value={fmtPct(m.total_return * 100)} hint={`基准 ${fmtPct((m.bench_total_return ?? 0) * 100)}`} />
+
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-5">
+            <TempCard
+              label="累计收益"
+              value={fmtPct(m.total_return * 100)}
+              hint={`基准 ${fmtPct((m.bench_total_return ?? 0) * 100)}`}
+            />
             <TempCard label="年化" value={fmtPct(m.annual_return * 100)} />
-            <TempCard label="最大回撤" value={fmtPct(m.max_drawdown * 100)} tone="down" />
+            <TempCard
+              label="超额收益"
+              value={m.excess_return == null ? '—' : fmtPct(m.excess_return * 100)}
+              hint="vs 全市场等权"
+            />
+            <TempCard
+              label="最大回撤"
+              value={fmtPct(m.max_drawdown * 100)}
+              tone="down"
+              hint={m.mdd_trough ? `${m.mdd_start} 峰值 → ${m.mdd_trough} 谷底${m.mdd_recover_days == null ? '（未修复）' : `，${m.mdd_recover_days} 天修复`}` : undefined}
+            />
             <TempCard label="夏普" value={m.sharpe == null ? '—' : m.sharpe.toFixed(2)} />
+            <TempCard label="卡玛" value={m.calmar == null ? '—' : m.calmar.toFixed(2)} hint="年化 / 回撤" />
+            <TempCard label="年化波动" value={m.volatility == null ? '—' : fmtPct(m.volatility * 100)} />
+            <TempCard
+              label="周胜率"
+              value={m.win_rate == null ? '—' : fmtPct(m.win_rate * 100, 0)}
+              hint={`最好 ${fmtPct((m.best_period ?? 0) * 100, 1)} / 最差 ${fmtPct((m.worst_period ?? 0) * 100, 1)}`}
+            />
             <TempCard
               label="平均换手"
               value={m.avg_turnover == null ? '—' : fmtPct(m.avg_turnover * 100, 1)}
@@ -478,7 +656,7 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
             <TempCard
               label="平均保留"
               value={m.avg_hold_ratio == null ? '—' : fmtPct(m.avg_hold_ratio * 100, 0)}
-              hint="不含首次建仓"
+              hint={`成本累计 ${fmtPct((m.cost_total ?? 0) * 100)}`}
             />
           </div>
 
@@ -488,10 +666,21 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
               <span className="text-[10px] text-muted">{result?.params?.start as string} ~ {result?.params?.end as string}</span>
             </div>
             <NavChart result={result!} />
+            {result && result.equity.length > 1 && (
+              <div className="mt-2 border-t border-border/40 pt-2">
+                <div className="mb-1 text-[10px] text-muted">水下曲线（相对历史最高点的回撤）</div>
+                <DrawdownChart equity={result.equity} />
+              </div>
+            )}
           </div>
 
           <div className={`${cardCls} p-3`}>
-            <div className="mb-2 text-[12px] font-medium text-foreground">分年度收益</div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[12px] font-medium text-foreground">分年度收益</span>
+              {m.final_nav != null && (
+                <span className="text-[10px] text-muted">期末净值 {m.final_nav.toFixed(4)}</span>
+              )}
+            </div>
             <div className="flex flex-wrap gap-2">
               {Object.entries(m.yearly).map(([y, v]) => (
                 <div key={y} className="rounded-btn border border-border px-2.5 py-1 text-[11px]">
@@ -502,52 +691,96 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
                 </div>
               ))}
             </div>
+            {m.monthly && Object.keys(m.monthly).length > 0 && (
+              <div className="mt-3 border-t border-border/40 pt-2">
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="text-[11px] font-medium text-foreground">月度收益（%）</span>
+                  <span className="text-[10px] text-muted">绿=正 · 红=负 · 空=未交易</span>
+                </div>
+                <MonthlyHeatmap monthly={m.monthly} />
+              </div>
+            )}
           </div>
 
           {result?.holdings?.length > 0 && (
             <div className={`${cardCls} p-3`}>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[12px] font-medium text-foreground">最近 {result.holdings.length} 次调仓</span>
+                <span className="text-[12px] font-medium text-foreground">
+                  调仓记录 <span className="text-muted">（全部 {result.holdings.length} 期）</span>
+                </span>
                 <span className="text-[10px] text-muted">
                   {form.buffer > 1
                     ? `缓冲 ${form.buffer}×N：老持仓跌出前 ${Math.round(form.n * form.buffer)} 名才卖，空位按双低顺序补入`
                     : `严格按双低前 ${form.n} 名换仓`}
                 </span>
               </div>
-              <table className="w-full text-[11px]">
-                <thead>
-                  <tr className="border-b border-border text-muted">
-                    <th className="py-1 text-left font-normal">调仓日</th>
-                    <th className="py-1 text-right font-normal">换手</th>
-                    <th className="py-1 text-right font-normal">保留</th>
-                    <th className="py-1 text-right font-normal">买入</th>
-                    <th className="py-1 text-right font-normal">卖出</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...result.holdings].reverse().map(h => (
-                    <tr key={h.date} className="border-b border-border/40 tabular-nums">
-                      <td className="py-1 text-muted">{h.date}</td>
-                      <td className="py-1 text-right">{fmtPct(h.turnover * 100, 0)}</td>
-                      <td className="py-1 text-right text-muted">{h.kept}</td>
-                      <td
-                        className="py-1 text-right text-accent"
-                        title={h.buys.map(b => `${b.name} ${b.code}`).join('、') || '无'}
-                      >
-                        {h.buys.length}
-                      </td>
-                      <td
-                        className="py-1 text-right text-danger"
-                        title={h.sells.map(s => `${s.name} ${s.code}`).join('、') || '无'}
-                      >
-                        {h.sells.length}
-                      </td>
+              <div className="max-h-[420px] overflow-y-auto">
+                <table className="w-full text-[11px]">
+                  <thead className="sticky top-0 z-10 bg-surface">
+                    <tr className="border-b border-border text-muted">
+                      <th className="py-1 text-left font-normal">调仓日</th>
+                      <th className="py-1 text-right font-normal">换手</th>
+                      <th className="py-1 text-right font-normal">本期收益</th>
+                      <th className="py-1 text-right font-normal">保留</th>
+                      <th className="py-1 text-right font-normal">买入</th>
+                      <th className="py-1 text-right font-normal">卖出</th>
+                      <th className="py-1 text-right font-normal">明细</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {[...result.holdings].reverse().map((h, idx) => {
+                      const isLast = idx === 0
+                      const open = expanded === h.date
+                      return (
+                        <Fragment key={h.date}>
+                          <tr
+                            className="cursor-pointer border-b border-border/40 tabular-nums hover:bg-elevated/40"
+                            onClick={() => setExpanded(open ? null : h.date)}
+                          >
+                            <td className="py-1 text-muted">{h.date}</td>
+                            <td className="py-1 text-right">{fmtPct(h.turnover * 100, 0)}</td>
+                            <td className={`py-1 text-right ${(h.period_ret ?? 0) >= 0 ? 'text-accent' : 'text-danger'}`}>
+                              {isLast ? '持有中' : fmtPct((h.period_ret ?? 0) * 100, 1)}
+                            </td>
+                            <td className="py-1 text-right text-muted">{h.kept}</td>
+                            <td className="py-1 text-right text-accent" title={h.buys.map(b => `${b.name} ${b.code}`).join('、') || '无'}>
+                              {h.buys.length}
+                            </td>
+                            <td className="py-1 text-right text-danger" title={h.sells.map(s => `${s.name} ${s.code}`).join('、') || '无'}>
+                              {h.sells.length}
+                            </td>
+                            <td className="py-1 text-right text-muted">{open ? '收起' : '展开'}</td>
+                          </tr>
+                          {open && (
+                            <tr key={`${h.date}-detail`}>
+                              <td colSpan={7} className="border-b border-border/40 bg-base/40 px-2 py-2">
+                                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[10px] md:grid-cols-4">
+                                  {(h.items ?? []).map(it => (
+                                    <div key={it.code} className="flex items-baseline justify-between gap-1">
+                                      <span className="truncate text-muted">
+                                        {it.name}
+                                        <span className="ml-1 font-mono">{it.code}</span>
+                                      </span>
+                                      <span className={`shrink-0 tabular-nums ${isLast ? 'text-muted' : (it.ret ?? 0) >= 0 ? 'text-accent' : 'text-danger'}`}>
+                                        {isLast ? '持有中' : it.ret == null ? '—' : fmtPct(it.ret * 100, 1)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                                <div className="mt-1.5 text-[10px] text-muted">
+                                  期间收益 = 下一调仓日收盘 / 本期调仓日收盘 − 1；最后一行尚未结算。
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
               <div className="mt-1.5 text-[10px] text-muted">
-                悬停「买入 / 卖出」可看具体券；首期为建仓，换手 100%。
+                点任意一行看该期 20 只券的进出价与期间收益；顶部「买入 / 卖出」悬停也可看名单。
               </div>
             </div>
           )}
