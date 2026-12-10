@@ -16,6 +16,7 @@ import { api, type CbBacktestMetrics, type CbBacktestResult, type CbDualLowRespo
 import { useECharts } from '@/pages/backtest/charts/useECharts'
 import { useChartTheme } from '@/lib/theme'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
+import { BondPreviewDialog } from '@/components/BondPreviewDialog'
 import type { EChartsOption } from 'echarts'
 
 const cardCls =
@@ -288,6 +289,8 @@ export function ConvertibleBondDualLow() {
   const [excludeRedeem, setExcludeRedeem] = useState(true)
   /** 正股日K 弹窗目标；null = 关闭 */
   const [preview, setPreview] = useState<StockPreview | null>(null)
+  /** 转债预览弹窗目标；null = 关闭。与个股预览互斥，同一时间只开一个 */
+  const [bondPreview, setBondPreview] = useState<CbDualLowRow | null>(null)
   /** 表格排序；null = 后端默认的双低升序 */
   const [sort, setSort] = useState<SortState | null>(null)
 
@@ -479,7 +482,12 @@ export function ConvertibleBondDualLow() {
               </thead>
               <tbody>
                 {top.map(r => (
-                  <Row key={r.code} r={r} onPreview={setPreview} />
+                  <Row
+                    key={r.code}
+                    r={r}
+                    onPreview={s => { setBondPreview(null); setPreview(s) }}
+                    onBondPreview={r => { setPreview(null); setBondPreview(r) }}
+                  />
                 ))}
                 {top.length === 0 && !q.isFetching && (
                   <tr><td colSpan={10} className="px-3 py-8 text-center text-muted">无符合条件的券</td></tr>
@@ -504,21 +512,41 @@ export function ConvertibleBondDualLow() {
         navList={navList}
         onNavigate={(symbol, name) => setPreview({ symbol, name: name ?? symbol })}
       />
+
+      <BondPreviewDialog
+        row={bondPreview}
+        navList={data?.rows ?? []}
+        onClose={() => setBondPreview(null)}
+        onNavigate={setBondPreview}
+        onOpenStock={(symbol, name) => {
+          setBondPreview(null)
+          setPreview({ symbol, name: name ?? symbol })
+        }}
+      />
     </div>
   )
 }
 
-function Row({ r, onPreview }: { r: CbDualLowRow; onPreview: (s: StockPreview) => void }) {
+function Row({ r, onPreview, onBondPreview }: {
+  r: CbDualLowRow
+  onPreview: (s: StockPreview) => void
+  onBondPreview: (r: CbDualLowRow) => void
+}) {
   const stockCode = r.stock_code
   const stockName = r.stock_name ?? stockCode ?? ''
   return (
     <tr className="border-b border-border/40 hover:bg-elevated/40">
       <td className="px-2 py-1.5 tabular-nums text-muted">{r.rank}</td>
       <td className="px-2 py-1.5">
-        <div className="flex items-center gap-1.5">
-          <span className="text-foreground">{r.name ?? '—'}</span>
-          <span className="text-[10px] text-muted">{r.code}</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => onBondPreview(r)}
+          title="查看转债（日K / 分时 / 条款）"
+          className="-mx-1 inline-flex items-baseline gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-elevated"
+        >
+          <span className="text-foreground underline decoration-dotted underline-offset-2">{r.name ?? '—'}</span>
+          <span className="font-mono text-[10px] text-muted">{r.code}</span>
+        </button>
       </td>
       <td className="px-2 py-1.5 text-right tabular-nums text-foreground">{fmt(r.price, 3)}</td>
       <td className={`px-2 py-1.5 text-right tabular-nums ${(r.premium_rt ?? 0) < 5 ? 'text-accent' : 'text-foreground'}`}>

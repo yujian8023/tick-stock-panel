@@ -3136,6 +3136,30 @@ export type CbDualLowResponse = {
   error?: string
 }
 
+export type CbKlineRow = {
+  date: string
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number | null
+}
+
+export type CbKlineResponse = {
+  code: string
+  count: number
+  rows: CbKlineRow[]
+}
+
+export type CbIntradayResponse = {
+  code: string
+  date: string | null
+  prev_close: number | null
+  rows: MinuteKlineRow[]
+  scale?: number
+  note?: string
+}
+
 export type CbBacktestMetrics = {
   total_return: number
   annual_return: number
@@ -3245,6 +3269,10 @@ export const api = {
     const q = qs.toString()
     return request<CbBacktestResult | { window: string; scales: Record<string, CbBacktestMetrics> }>(`/api/convertible-bond/dual-low/backtest${q ? `?${q}` : ''}`)
   },
+  cbKline: (code: string, days = 400) =>
+    request<CbKlineResponse>(`/api/convertible-bond/kline?code=${encodeURIComponent(code)}&days=${days}`),
+  cbIntraday: (code: string, scale = 5) =>
+    request<CbIntradayResponse>(`/api/convertible-bond/intraday?code=${encodeURIComponent(code)}&scale=${scale}`),
   // ===== 个股周期阶段 =====
   cycleStages: () =>
     request<{ stages: CycleStageMeta[]; backtest: Record<string, unknown> }>('/api/cycle/stages'),

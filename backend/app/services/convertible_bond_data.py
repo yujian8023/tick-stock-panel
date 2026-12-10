@@ -229,10 +229,10 @@ def fetch_em_all() -> list[dict[str, Any]]:
     return rows
 
 
-def fetch_sina_kline(code: str, datalen: int = 800) -> list[dict[str, Any]]:
+def fetch_sina_kline(code: str, datalen: int = 800, scale: int = 240) -> list[dict[str, Any]]:
     resp = _kline_client.get(
         _SINA_KLINE_URL,
-        params={"symbol": symbol_of(code), "scale": 240, "ma": "no", "datalen": datalen},
+        params={"symbol": symbol_of(code), "scale": scale, "ma": "no", "datalen": datalen},
     )
     resp.raise_for_status()
     arr = resp.json()
@@ -553,6 +553,77 @@ def dual_low_payload(
             "exclude_redeem": exclude_redeem, "exclude_not_convertible": exclude_not_convertible,
         },
         "note": "双低值 = 价格 + 溢价率；成交额为 volume×close 估算，仅展示",
+    }
+
+
+def bond_kline(code: str, days: int = 400) -> list[dict[str, Any]]:
+    """单只转债日线（本库 cb_kline_daily），最近 days 根、按日期升序。"""
+    code = str(code).zfill(6)
+    with _conn() as conn:
+        rows = conn.execute(
+            "SELECT trade_date, open, high, low, close, volume FROM cb_kline_daily "
+            "WHERE code=? ORDER BY trade_date DESC LIMIT ?",
+            (code, max(1, int(days))),
+        ).fetchall()
+    out = [
+        {
+            "date": r["trade_date"],
+            "open": r["open"],
+            "high": r["high"],
+            "low": r["low"],
+            "close": r["close"],
+            "volume": r["volume"],
+        }
+        for r in rows
+        if r["close"] is not None
+    ]
+    return list(reversed(out))
+
+
+def bond_intraday(code: str, scale: int = 5) -> dict[str, Any]:
+    """单只转债当日分时：新浪分钟线取最近交易日切片，附前收盘（用于涨跌与均价）。"""
+    code = str(code).zfill(6)
+    raw = fetch_sina_kline(code, datalen=240, scale=scale)
+    if not raw:
+        return {"code": code, "date": None, "prev_close": None, "rows": [], "note": "分钟线为空（可能已停牌或退市）"}
+
+    last_day = str(raw[-1].get("day") or "")[:10]
+    rows: list[dict[str, Any]] = []
+    for r in raw:
+        d = str(r.get("day") or "")
+        if d[:10] != last_day:
+            continue
+        close = _num(r.get("close"))
+        if close is None:
+            continue
+        open_ = _num(r.get("open"))
+        rows.append(
+            {
+                "datetime": d,
+                "open": open_ if open_ is not None else close,
+                "high": _num(r.get("high")) or close,
+                "low": _num(r.get("low")) or close,
+                "close": close,
+                "volume": _num(r.get("volume")) or 0.0,
+                "amount": _num(r.get("amount")),
+            }
+        )
+
+    prev_close = None
+    with _conn() as conn:
+        hit = conn.execute(
+            "SELECT close FROM cb_kline_daily WHERE code=? AND trade_date<? ORDER BY trade_date DESC LIMIT 1",
+            (code, last_day),
+        ).fetchone()
+        if hit:
+            prev_close = hit["close"]
+    return {
+        "code": code,
+        "date": last_day,
+        "prev_close": prev_close,
+        "rows": rows,
+        "scale": scale,
+        "note": "" if rows else "当日无分钟数据",
     }
 
 

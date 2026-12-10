@@ -225,6 +225,29 @@ def dual_low_backtest(
     return bt.run(n=n, rebalance=rebalance, conv_scale=conv_scale, start=start)
 
 
+@router.get("/kline")
+def bond_kline(
+    code: str = Query(..., min_length=5, max_length=6, description="转债代码，如 128142"),
+    days: int = Query(400, ge=30, le=800, description="返回最近 N 根日线"),
+):
+    """单只转债日线（本地 cb_kline_daily）。"""
+    from app.services import convertible_bond_data as cb_data
+
+    rows = cb_data.bond_kline(code, days)
+    return {"code": str(code).zfill(6), "count": len(rows), "rows": rows}
+
+
+@router.get("/intraday")
+def bond_intraday(
+    code: str = Query(..., min_length=5, max_length=6),
+    scale: int = Query(5, ge=1, le=60, description="分钟粒度"),
+):
+    """单只转债当日分时（新浪分钟线，非入库数据）。"""
+    from app.services import convertible_bond_data as cb_data
+
+    return cb_data.bond_intraday(code, scale=scale)
+
+
 @router.get("/data/health")
 def data_health():
     from app.services import convertible_bond_data as cb_data
