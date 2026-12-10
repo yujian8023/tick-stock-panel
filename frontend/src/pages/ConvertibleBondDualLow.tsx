@@ -11,7 +11,7 @@
  */
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Info, Loader2, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, BookOpen, ChevronDown, Info, Loader2, RefreshCw } from 'lucide-react'
 import { api, type CbBacktestMetrics, type CbBacktestResult, type CbDualLowResponse, type CbDualLowRow } from '@/lib/api'
 import { useECharts } from '@/pages/backtest/charts/useECharts'
 import { useChartTheme } from '@/lib/theme'
@@ -118,8 +118,98 @@ interface StockPreview {
   name: string
 }
 
-function TempCard({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'up' | 'down' }) {
+/**
+ * 策略用法与注意点：默认收起，避免榜单页一打开就被大段说明挡住。
+ * 文字只讲本页真实口径（过滤条件、排序、换仓节奏、数据时点），不写泛泛的策略科普。
+ */
+function StrategyGuide({ n }: { n: number }) {
+  const [open, setOpen] = useState(false)
   return (
+    <div className={`${cardCls} mb-3`}>
+      <button
+        type="button"
+        onClick={() => setOpen(v => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-elevated/40"
+      >
+        <BookOpen className="h-3.5 w-3.5 shrink-0 text-accent" />
+        <span className="text-[12px] font-medium text-foreground">双低策略怎么用</span>
+        <span className="hidden text-[11px] text-muted sm:inline">
+          · 取「价格 + 溢价率」最低的 {n} 只等权，每周换一次
+        </span>
+        <ChevronDown className={`ml-auto h-3.5 w-3.5 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <div className="space-y-3.5 border-t border-border/60 px-3 py-3 text-[11.5px] leading-relaxed text-secondary">
+          <section>
+            <div className="mb-1.5 font-semibold text-foreground">四步用法</div>
+            <ol className="ml-4 list-decimal space-y-1.5">
+              <li>
+                <b className="text-foreground">选池</b>：页面默认口径已经帮你过滤——评级 ≥ AA−、价格 80~130 元、剩余规模 ≥ 2 亿、
+                成交额(估) ≥ 1000 万、排除已公告强赎与未进转股期。剩下的是「跌得动、卖得掉、不至于违约」的池子，
+                不是全市场 311 只。
+              </li>
+              <li>
+                <b className="text-foreground">排序取前 {n}</b>：双低值 = 价格（元）+ 溢价率（百分点），越小越便宜。
+                N 可以改，N 越大越分散、越接近指数，N 越小越集中、越吃单券风险。改完直接看榜单，不用等刷新。
+              </li>
+              <li>
+                <b className="text-foreground">单券核对</b>：点转债名称打开弹窗，看四件事——转股价值与溢价率是否匹配、
+                剩余规模与到期日（越近到期越看信用）、强赎与下修状态、正股走势。榜单排名只说明「便宜」，不说明「安全」。
+              </li>
+              <li>
+                <b className="text-foreground">定期换仓</b>：每周最后一个交易日收盘后刷新一次名单，次日按新名单调仓，
+                进出各按 0.1% 计成本（回测同口径）。换得越勤，成本与滑点越吃收益。
+              </li>
+            </ol>
+          </section>
+
+          <section>
+            <div className="mb-1.5 font-semibold text-foreground">七个注意点</div>
+            <ul className="ml-4 list-disc space-y-1.5">
+              <li>
+                <b className="text-foreground">双低 ≠ 低风险</b>：低价格往往来自信用瑕疵或正股走弱，低溢价往往来自正股弹性差。
+                评级 AA− 只是准入门槛，不是安全垫。
+              </li>
+              <li>
+                <b className="text-foreground">强赎是最大杀手</b>：公告强赎后溢价率会被迅速压向 0，价格向转股价值靠拢，
+                常见两位数回撤。本页默认排除已公告的券，但公告是每天盘后发的，持有期内要自己盯。
+              </li>
+              <li>
+                <b className="text-foreground">下修要分清状态</b>：转股价下修会抬升转股价值，对双低是利好；
+                「下修计数」大不代表坏，但要区分「已经下修」和「满足条件待下修」，后者有博弈也有落空。
+              </li>
+              <li>
+                <b className="text-foreground">回测的转股价是近似值</b>：历史区间用当前转股价折算，历史溢价率会系统性偏高，
+                所以看四档敏感性（0.98~1.05）的方向是否一致，别盯着年化绝对值。
+              </li>
+              <li>
+                <b className="text-foreground">成交额是估算</b>：按 volume×close 折算，只用于过滤和展示，不是真实成交额，
+                小券在弱流动性时段的实际滑点会明显更大。
+              </li>
+              <li>
+                <b className="text-foreground">数据时点</b>：快照 15:20 更新一次，17:30 兜底。盘中打开看到的是上一交易日收盘数据，
+                不是实时价。
+              </li>
+              <li>
+                <b className="text-foreground">回测收益温和</b>：这类策略长期年化个位数、回撤可能接近 20%，
+                靠的是纪律和分散，不是弹性。别上杠杆，也别把某一段的高收益当常态。
+              </li>
+            </ul>
+          </section>
+
+          <p className="text-[10.5px] text-muted">
+            补充两条交易规则：转债 T+0、无涨跌停（上市首日除外），深市盘中有临停；临近到期或规模很小的券，
+            报价稀疏、买卖价差大。以上仅为研究工具的使用说明，不构成投资建议。
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function TempCard({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'up' | 'down' }) {  return (
     <div className={`${cardCls} px-3 py-2.5`}>
       <div className="text-[11px] text-muted">{label}</div>
       <div className={`mt-0.5 text-[20px] font-semibold tabular-nums ${tone === 'down' ? 'text-danger' : 'text-foreground'}`}>
@@ -378,6 +468,8 @@ export function ConvertibleBondDualLow() {
           美锦转债 127061 曾以 90.85 的双低值排第一，但评级只有 A、规模 35.9 亿，是标准陷阱。
         </span>
       </div>
+
+      <StrategyGuide n={n} />
 
       {tab === 'list' ? (
         <>
