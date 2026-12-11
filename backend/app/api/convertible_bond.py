@@ -223,6 +223,7 @@ def dual_low_backtest(
     price_max: float = Query(130.0, ge=0, le=1000),
     min_scale: float = Query(2.0, ge=0, le=100),
     buffer: float = Query(1.0, ge=1.0, le=4.0, description="持仓缓冲倍数，>1 表示老持仓跌出前 N×buffer 才卖"),
+    initial_capital: float = Query(1_000_000.0, ge=1_000, le=1_000_000_000, description="初始资金（元）"),
     sensitivity: bool = Query(False, description="返回四档敏感性汇总"),
 ):
     from app.services import convertible_bond_backtest as bt
@@ -232,10 +233,10 @@ def dual_low_backtest(
     kwargs = dict(
         n=n, rebalance=rebalance, fee=fee, conv_scale=conv_scale, start=start, end=end,
         min_rating=min_rating, price_min=price_min, price_max=price_max, min_scale=min_scale,
-        buffer=buffer,
+        buffer=buffer, initial_capital=initial_capital,
     )
     if sensitivity:
-        return bt.sensitivity(**{k: v for k, v in kwargs.items() if k != "conv_scale"})
+        return bt.sensitivity(**{k: v for k, v in kwargs.items() if k not in ("conv_scale", "initial_capital")})
     return bt.run(**kwargs)
 
 

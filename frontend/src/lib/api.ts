@@ -3177,6 +3177,10 @@ export type CbBacktestMetrics = {
   final_nav?: number | null
   bench_total_return: number | null
   excess_return?: number | null
+  initial_capital?: number | null
+  final_value?: number | null
+  sh_total_return?: number | null
+  excess_vs_sh?: number | null
   mdd_start?: string | null
   mdd_trough?: string | null
   mdd_recover_days?: number | null
@@ -3208,6 +3212,7 @@ export type CbBacktestParams = {
   price_max?: number
   min_scale?: number
   buffer?: number
+  initial_capital?: number
   sensitivity?: boolean
 }
 
@@ -3215,7 +3220,7 @@ export type CbBacktestResult = {
   run_id?: string
   params: Record<string, unknown>
   metrics: CbBacktestMetrics
-  equity: { date: string; nav: number; bench: number | null }[]
+  equity: { date: string; nav: number; bench: number | null; sh?: number | null; value?: number | null }[]
   holdings: CbBacktestHolding[]
   note: string
   error?: string
@@ -3306,6 +3311,7 @@ export const api = {
     if (params.price_max != null) qs.set('price_max', String(params.price_max))
     if (params.min_scale != null) qs.set('min_scale', String(params.min_scale))
     if (params.buffer != null) qs.set('buffer', String(params.buffer))
+    if (params.initial_capital != null) qs.set('initial_capital', String(params.initial_capital))
     if (params.sensitivity) qs.set('sensitivity', 'true')
     const q = qs.toString()
     return request<CbBacktestResult | { window: string; scales: Record<string, CbBacktestMetrics> }>(`/api/convertible-bond/dual-low/backtest${q ? `?${q}` : ''}`)

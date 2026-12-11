@@ -28,6 +28,13 @@ const fmt = (v: number | null | undefined, d = 2) =>
 const fmtPct = (v: number | null | undefined, d = 2) =>
   v == null || Number.isNaN(v) ? '—' : `${v.toFixed(d)}%`
 
+const fmtMoney = (v: number | null | undefined) => {
+  if (v == null || Number.isNaN(v)) return '—'
+  if (Math.abs(v) >= 1e8) return `${(v / 1e8).toFixed(2)} 亿`
+  if (Math.abs(v) >= 1e4) return `${(v / 1e4).toFixed(2)} 万`
+  return `${v.toFixed(0)} 元`
+}
+
 const fmtAmount = (v: number | null | undefined) => {
   if (v == null) return '—'
   if (v >= 1e8) return `${(v / 1e8).toFixed(2)}亿`
@@ -253,40 +260,61 @@ function TempCard({ label, value, hint, tone }: { label: string; value: string; 
 
 function NavChart({ result }: { result: CbBacktestResult }) {
   const ct = useChartTheme()
+  const capital = result.metrics?.initial_capital ?? 1_000_000
   const option = useMemo<EChartsOption | null>(() => {
     if (!result.equity.length) return null
     const dates = result.equity.map(e => e.date)
     return {
       animation: false,
-      grid: { left: 52, right: 16, top: 18, bottom: 34 },
-      tooltip: { trigger: 'axis', label: { backgroundColor: ct.crosshairLabelBg } },
+      grid: { left: 52, right: 64, top: 28, bottom: 34 },
+      tooltip: {
+        trigger: 'axis', label: { backgroundColor: ct.crosshairLabelBg },
+        axisPointer: { type: 'line', lineStyle: { color: ct.border } },
+      },
       xAxis: {
         type: 'category', data: dates, boundaryGap: false,
         axisLabel: { color: ct.text, fontSize: 10, interval: Math.floor(dates.length / 6) },
         axisLine: { lineStyle: { color: ct.border } },
       },
-      yAxis: {
-        type: 'value', scale: true,
-        axisLabel: { color: ct.text, fontSize: 10, formatter: (v: number) => v.toFixed(2) },
-        splitLine: { lineStyle: { color: ct.border, opacity: 0.4 } },
-      },
-      series: [
+      yAxis: [
         {
-          name: '双低组合', type: 'line', showSymbol: false, smooth: false,
-          data: result.equity.map(e => e.nav), lineStyle: { width: 1.6, color: '#3b82f6' },
+          type: 'value', scale: true,
+          axisLabel: { color: ct.text, fontSize: 10, formatter: (v: number) => v.toFixed(0) },
+          splitLine: { lineStyle: { color: ct.border, opacity: 0.4 } },
         },
         {
-          name: '全市场等权', type: 'line', showSymbol: false, smooth: false,
-          data: result.equity.map(e => e.bench), lineStyle: { width: 1.2, color: '#64748b', type: 'dashed' },
+          type: 'value', scale: true,
+          axisLabel: { color: ct.text, fontSize: 10, formatter: (v: number) => fmtAmount(v) },
+          splitLine: { show: false },
+        },
+      ],
+      series: [
+        {
+          name: '上证指数', type: 'line', showSymbol: false, smooth: false, yAxisIndex: 0,
+          data: result.equity.map(e => e.sh ?? null),
+          lineStyle: { width: 1.2, color: '#f59e0b' },
+          tooltip: { valueFormatter: (v: unknown) => (typeof v === 'number' ? v.toFixed(2) : '—') },
+        },
+        {
+          name: '双低组合', type: 'line', showSymbol: false, smooth: false, yAxisIndex: 1,
+          data: result.equity.map(e => e.value ?? capital * e.nav),
+          lineStyle: { width: 1.6, color: '#3b82f6' },
+          tooltip: { valueFormatter: (v: unknown) => fmtMoney(typeof v === 'number' ? v : null) },
+        },
+        {
+          name: '等权基准', type: 'line', showSymbol: false, smooth: false, yAxisIndex: 1,
+          data: result.equity.map(e => (e.bench == null ? null : capital * e.bench)),
+          lineStyle: { width: 1.2, color: '#64748b', type: 'dashed' },
+          tooltip: { valueFormatter: (v: unknown) => fmtMoney(typeof v === 'number' ? v : null) },
         },
       ],
       legend: {
-        top: 0, right: 0, itemWidth: 10, itemHeight: 8,
+        top: 0, left: 48, itemWidth: 10, itemHeight: 8, itemGap: 14,
         textStyle: { color: ct.text, fontSize: 10 },
-        data: ['双低组合', '全市场等权'],
+        data: ['上证指数', '双低组合', '等权基准'],
       },
     }
-  }, [result, ct])
+  }, [result, ct, capital])
   const ref = useECharts(option, [option])
   return <div ref={ref} className="h-[320px] w-full" />
 }
@@ -400,6 +428,7 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
     priceMin: 80,
     priceMax: 130,
     minScale: 2,
+    capital: 1_000_000,
   })
   const [result, setResult] = useState<CbBacktestResult | null>(null)
   const [sens, setSens] = useState<Record<string, CbBacktestMetrics> | null>(null)
@@ -417,6 +446,7 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
     price_min: form.priceMin,
     price_max: form.priceMax,
     min_scale: form.minScale,
+    initial_capital: form.capital,
     ...extra,
   })
   const runMut = useMutation({
@@ -428,13 +458,14 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
   })
   const m = result?.metrics
   const rp = result?.params as
-    | { n?: number; rebalance?: string; buffer?: number; fee?: number; start?: string; end?: string }
+    | { n?: number; rebalance?: string; buffer?: number; fee?: number; start?: string; end?: string; initial_capital?: number }
     | undefined
   /** 表单改过但还没重新跑，避免把旧结果的指标当成新参数的结果 */
   const dirty = !!rp && (
     rp.n !== form.n ||
     rp.rebalance !== form.rebalance ||
     rp.buffer !== form.buffer ||
+    Math.abs((rp.initial_capital ?? 1_000_000) - form.capital) > 1 ||
     Math.abs((rp.fee ?? 0.001) - form.feePct / 100) > 1e-9
   )
 
@@ -451,8 +482,12 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
     kv('缓冲', `${rp?.buffer ?? 1}xN`)
     kv('双边费率', `${((rp?.fee ?? 0.001) * 100).toFixed(2)}%`)
     kv('区间', `${rp?.start}~${rp?.end}`)
+    kv('初始资金', rp?.initial_capital ?? 1_000_000)
+    kv('期末权益', m?.final_value == null ? null : m.final_value.toFixed(2))
     kv('累计收益', fmtPct(m?.total_return == null ? null : m.total_return * 100))
     kv('年化', fmtPct(m?.annual_return == null ? null : m.annual_return * 100))
+    kv('同期上证', fmtPct(m?.sh_total_return == null ? null : m.sh_total_return * 100))
+    kv('超额(vs上证)', fmtPct(m?.excess_vs_sh == null ? null : m.excess_vs_sh * 100))
     kv('超额(vs等权)', fmtPct(m?.excess_return == null ? null : m.excess_return * 100))
     kv('最大回撤', fmtPct(m?.max_drawdown == null ? null : m.max_drawdown * 100))
     kv('回撤区间', `${m?.mdd_start ?? ''}~${m?.mdd_trough ?? ''}`)
@@ -464,8 +499,10 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
     kv('平均换手', fmtPct(m?.avg_turnover == null ? null : m.avg_turnover * 100))
     kv('成本累计', fmtPct(m?.cost_total == null ? null : m.cost_total * 100))
     kv('期末净值', m?.final_nav)
-    lines.push('', '净值曲线', '日期,净值,基准')
-    result.equity.forEach(e => lines.push(`${e.date},${e.nav},${e.bench ?? ''}`))
+    lines.push('', '净值曲线', '日期,净值,等权基准净值,上证点位,组合权益')
+    result.equity.forEach(e => lines.push(
+      `${e.date},${e.nav},${e.bench ?? ''},${e.sh ?? ''},${e.value == null ? '' : e.value.toFixed(2)}`,
+    ))
     lines.push('', '调仓明细', '调仓日,换手%,本期收益%,保留,买入数,卖出数,持仓明细(代码:名称:期间收益%)')
     result.holdings.forEach(h => {
       lines.push([
@@ -497,6 +534,7 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
             onClick={() => setForm({
               n: defaultN, rebalance: 'weekly', feePct: 0.1, buffer: 1,
               start: '2023-08-21', minRating: 'AA-', priceMin: 80, priceMax: 130, minScale: 2,
+              capital: 1_000_000,
             })}
             className="ml-auto text-[11px] text-muted hover:text-foreground"
           >
@@ -572,6 +610,15 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
             />
             亿
           </label>
+          <label className="flex items-center gap-1.5 text-muted" title="用于换算期末权益，不影响收益率">
+            初始资金
+            <input
+              type="number" step={10000} min={1000} value={form.capital}
+              onChange={e => set('capital', Math.max(1000, Number(e.target.value) || 1000))}
+              className={`${inpCls} w-24`}
+            />
+            元
+          </label>
         </div>
 
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -608,7 +655,8 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted">
             <span>
               本次结果：{rp?.n ?? '—'} 只 · {REB_LABEL[rp?.rebalance ?? 'weekly']} · 缓冲 {rp?.buffer ?? 1}×N ·
-              双边 {((rp?.fee ?? 0.001) * 100).toFixed(2)}% · {rp?.start ?? '—'} ~ {rp?.end ?? '—'}
+              双边 {((rp?.fee ?? 0.001) * 100).toFixed(2)}% · 初始 {fmtMoney(rp?.initial_capital ?? 1_000_000)}{' '}
+              · {rp?.start ?? '—'} ~ {rp?.end ?? '—'}
               {dirty ? '（与上方参数不一致，点「运行回测」更新）' : ''}
             </span>
             <button
@@ -627,14 +675,14 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
               label="累计收益"
               value={fmtPct(m.total_return * 100)}
               tone={m.total_return >= 0 ? 'up' : 'down'}
-              hint={`基准 ${fmtPct((m.bench_total_return ?? 0) * 100)}`}
+              hint={`期末 ${fmtMoney(m.final_value)} · 等权 ${fmtPct((m.bench_total_return ?? 0) * 100)}`}
             />
             <TempCard label="年化" value={fmtPct(m.annual_return * 100)} tone={m.annual_return >= 0 ? 'up' : 'down'} />
             <TempCard
               label="超额收益"
-              value={m.excess_return == null ? '—' : fmtPct(m.excess_return * 100)}
-              tone={(m.excess_return ?? 0) >= 0 ? 'up' : 'down'}
-              hint="vs 全市场等权"
+              value={fmtPct((m.excess_vs_sh ?? m.excess_return) == null ? null : (m.excess_vs_sh ?? m.excess_return)! * 100)}
+              tone={(m.excess_vs_sh ?? m.excess_return ?? 0) >= 0 ? 'up' : 'down'}
+              hint={`vs 上证 ${fmtPct((m.sh_total_return ?? 0) * 100)} · 等权超额 ${fmtPct((m.excess_return ?? 0) * 100)}`}
             />
             <TempCard
               label="最大回撤"
@@ -664,7 +712,10 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
 
           <div className={`${cardCls} p-3`}>
             <div className="mb-1 flex items-center justify-between">
-              <span className="text-[12px] font-medium text-foreground">净值曲线</span>
+              <span className="text-[12px] font-medium text-foreground">
+                净值曲线
+                <span className="ml-2 text-[10px] font-normal text-muted">左轴上证点位 · 右轴组合资金</span>
+              </span>
               <span className="text-[10px] text-muted">{result?.params?.start as string} ~ {result?.params?.end as string}</span>
             </div>
             <NavChart result={result!} />
@@ -680,7 +731,9 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[12px] font-medium text-foreground">分年度收益</span>
               {m.final_nav != null && (
-                <span className="text-[10px] text-muted">期末净值 {m.final_nav.toFixed(4)}</span>
+                <span className="text-[10px] text-muted">
+                  {m.final_value != null ? `期末权益 ${fmtMoney(m.final_value)} · ` : ''}期末净值 {m.final_nav.toFixed(4)}
+                </span>
               )}
             </div>
             <div className="flex flex-wrap gap-2">

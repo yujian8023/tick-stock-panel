@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from bisect import bisect_right
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -102,6 +103,29 @@ def _load_stock_daily(start: str, symbols: set[str]) -> pl.DataFrame:
     return df.with_columns(pl.col("date").cast(pl.Utf8).alias("trade_date")).drop("date")
 
 
+def _load_index_daily(start: str, end: str, symbol: str = "000001.SH") -> dict[str, float]:
+    """指数日收盘（``kline_index_daily`` 分区 parquet），用于基准曲线。"""
+    base = Path(settings.data_dir) / "kline_index_daily"
+    files = [
+        str(p / "part.parquet")
+        for p in sorted(base.glob("date=*"))
+        if start <= p.name.replace("date=", "") <= end and (p / "part.parquet").exists()
+    ]
+    if not files:
+        return {}
+    df = (
+        pl.scan_parquet(files)
+        .filter(pl.col("symbol") == symbol)
+        .select("date", "close")
+        .collect()
+    )
+    return {
+        str(d)[:10]: float(c)
+        for d, c in zip(df["date"].to_list(), df["close"].to_list())
+        if c is not None
+    }
+
+
 def _rebalance_dates(dates: list[str], rebalance: str) -> list[str]:
     """调仓日：每周 / 双周 / 每月的最后一个交易日。"""
     dts = [date.fromisoformat(d) for d in dates]
@@ -131,6 +155,7 @@ def run(
     price_max: float = 130.0,
     min_scale: float = 2.0,
     buffer: float = 1.0,
+    initial_capital: float = 1_000_000.0,
     persist: bool = True,
 ) -> dict[str, Any]:
     """双低周频轮动回测。
@@ -158,6 +183,8 @@ def run(
     stock = _load_stock_daily(start, set(sym2code))
     if stock.is_empty():
         return {"error": "本地正股日线为空，无法计算转股价值"}
+
+    sh_map = _load_index_daily(start, end)
 
     stock = stock.with_columns(
         pl.col("symbol").replace_strict(sym2code, default=None, return_dtype=pl.Utf8).alias("code")
@@ -311,6 +338,20 @@ def run(
     if not equity:
         return {"error": "回测区间内无有效调仓日"}
 
+    # 上证基准：以组合首个净值日的前一交易日收盘为基点；equity 行附指数点位与账户权益
+    sh_dates = sorted(sh_map)
+
+    def _sh_on_or_before(d: str) -> float | None:
+        i = bisect_right(sh_dates, d) - 1
+        return sh_map[sh_dates[i]] if i >= 0 else None
+
+    first_prev = [d for d in sh_dates if d < equity[0]["date"]]
+    sh_base = sh_map[first_prev[-1]] if first_prev else _sh_on_or_before(equity[0]["date"])
+    for e in equity:
+        px = _sh_on_or_before(e["date"])
+        e["sh"] = round(px, 2) if px else None
+        e["value"] = round(initial_capital * e["nav"], 2)
+
     navs = [1.0] + [e["nav"] for e in equity]
     d0 = date.fromisoformat(equity[0]["date"])
     d1 = date.fromisoformat(equity[-1]["date"])
@@ -325,6 +366,9 @@ def run(
     calmar = float(annual / abs(mdd)) if mdd < 0 else None
     bench_total = float(bench_series[-1] / bench_series[0] - 1) if bench_series else None
     excess = float(total - bench_total) if bench_total is not None else None
+    sh_last = _sh_on_or_before(equity[-1]["date"])
+    sh_total = float(sh_last / sh_base - 1) if (sh_last and sh_base) else None
+    excess_sh = float(total - sh_total) if sh_total is not None else None
     win_rate = float(sum(1 for x in period_rets if x > 0) / len(period_rets)) if period_rets else None
     best_period = float(max(period_rets)) if period_rets else None
     worst_period = float(min(period_rets)) if period_rets else None
@@ -370,6 +414,7 @@ def run(
             "start": equity[0]["date"], "end": equity[-1]["date"],
             "min_rating": min_rating, "price_min": price_min, "price_max": price_max,
             "min_scale": min_scale, "buffer": buffer,
+            "initial_capital": initial_capital,
         },
         "metrics": {
             "total_return": float(round(total, 4)),
@@ -388,6 +433,10 @@ def run(
             "final_nav": float(round(nav, 4)),
             "bench_total_return": float(round(bench_total, 4)) if bench_total is not None else None,
             "excess_return": float(round(excess, 4)) if excess is not None else None,
+            "initial_capital": float(initial_capital),
+            "final_value": float(round(initial_capital * nav, 2)),
+            "sh_total_return": float(round(sh_total, 4)) if sh_total is not None else None,
+            "excess_vs_sh": float(round(excess_sh, 4)) if excess_sh is not None else None,
             "mdd_start": mdd_start,
             "mdd_trough": mdd_trough,
             "mdd_recover_days": mdd_recover_days,
