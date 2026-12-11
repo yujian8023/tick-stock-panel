@@ -243,7 +243,7 @@ function StrategyGuide({ n }: { n: number }) {
 function TempCard({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'up' | 'down' }) {  return (
     <div className={`${cardCls} px-3 py-2.5`}>
       <div className="text-[11px] text-muted">{label}</div>
-      <div className={`mt-0.5 text-[20px] font-semibold tabular-nums ${tone === 'down' ? 'text-danger' : 'text-foreground'}`}>
+      <div className={`mt-0.5 text-[20px] font-semibold tabular-nums ${tone === 'down' ? 'text-bear' : tone === 'up' ? 'text-bull' : 'text-foreground'}`}>
         {value}
       </div>
       {hint && <div className="mt-0.5 text-[10px] text-muted">{hint}</div>}
@@ -298,12 +298,12 @@ function MonthlyHeatmap({ monthly }: { monthly: Record<string, Record<string, nu
   const years = Object.keys(monthly).sort()
   const cellCls = (v: number | undefined) => {
     if (v == null) return 'text-muted'
-    if (v >= 0.03) return 'bg-accent/25 text-accent'
-    if (v >= 0.01) return 'bg-accent/15 text-accent'
-    if (v > 0) return 'text-accent'
-    if (v <= -0.03) return 'bg-danger/25 text-danger'
-    if (v <= -0.01) return 'bg-danger/15 text-danger'
-    return 'text-danger'
+    if (v >= 0.03) return 'bg-bull/25 text-bull'
+    if (v >= 0.01) return 'bg-bull/15 text-bull'
+    if (v > 0) return 'text-bull'
+    if (v <= -0.03) return 'bg-bear/25 text-bear'
+    if (v <= -0.01) return 'bg-bear/15 text-bear'
+    return 'text-bear'
   }
   return (
     <div className="overflow-x-auto">
@@ -327,7 +327,7 @@ function MonthlyHeatmap({ monthly }: { monthly: Record<string, Record<string, nu
                     {vals[m] == null ? '—' : (vals[m] * 100).toFixed(1)}
                   </td>
                 ))}
-                <td className={`px-1 py-0.5 text-right font-medium tabular-nums ${total >= 0 ? 'text-accent' : 'text-danger'}`}>
+                <td className={`px-1 py-0.5 text-right font-medium tabular-nums ${total >= 0 ? 'text-bull' : 'text-bear'}`}>
                   {(total * 100).toFixed(2)}%
                 </td>
               </tr>
@@ -375,8 +375,8 @@ function DrawdownChart({ equity }: { equity: { date: string; nav: number }[] }) 
         type: 'line',
         data: rows.map(r => r[1]),
         showSymbol: false,
-        lineStyle: { width: 1, color: '#ef4444' },
-        areaStyle: { color: 'rgba(239,68,68,0.18)' },
+        lineStyle: { width: 1, color: '#12b76a' },
+        areaStyle: { color: 'rgba(18,183,106,0.18)' },
         name: '回撤',
       }],
     }
@@ -626,18 +626,20 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
             <TempCard
               label="累计收益"
               value={fmtPct(m.total_return * 100)}
+              tone={m.total_return >= 0 ? 'up' : 'down'}
               hint={`基准 ${fmtPct((m.bench_total_return ?? 0) * 100)}`}
             />
-            <TempCard label="年化" value={fmtPct(m.annual_return * 100)} />
+            <TempCard label="年化" value={fmtPct(m.annual_return * 100)} tone={m.annual_return >= 0 ? 'up' : 'down'} />
             <TempCard
               label="超额收益"
               value={m.excess_return == null ? '—' : fmtPct(m.excess_return * 100)}
+              tone={(m.excess_return ?? 0) >= 0 ? 'up' : 'down'}
               hint="vs 全市场等权"
             />
             <TempCard
               label="最大回撤"
               value={fmtPct(m.max_drawdown * 100)}
-              tone="down"
+              tone={m.max_drawdown >= 0 ? 'up' : 'down'}
               hint={m.mdd_trough ? `${m.mdd_start} 峰值 → ${m.mdd_trough} 谷底${m.mdd_recover_days == null ? '（未修复）' : `，${m.mdd_recover_days} 天修复`}` : undefined}
             />
             <TempCard label="夏普" value={m.sharpe == null ? '—' : m.sharpe.toFixed(2)} />
@@ -685,7 +687,7 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
               {Object.entries(m.yearly).map(([y, v]) => (
                 <div key={y} className="rounded-btn border border-border px-2.5 py-1 text-[11px]">
                   <span className="text-muted">{y}</span>
-                  <span className={`ml-2 tabular-nums ${v >= 0 ? 'text-accent' : 'text-danger'}`}>
+                  <span className={`ml-2 tabular-nums ${v >= 0 ? 'text-bull' : 'text-bear'}`}>
                     {fmtPct(v * 100)}
                   </span>
                 </div>
@@ -695,7 +697,7 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
               <div className="mt-3 border-t border-border/40 pt-2">
                 <div className="mb-1 flex items-center justify-between">
                   <span className="text-[11px] font-medium text-foreground">月度收益（%）</span>
-                  <span className="text-[10px] text-muted">绿=正 · 红=负 · 空=未交易</span>
+                  <span className="text-[10px] text-muted">红=正 · 绿=负 · 空=未交易</span>
                 </div>
                 <MonthlyHeatmap monthly={m.monthly} />
               </div>
@@ -714,8 +716,8 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
                     : `严格按双低前 ${form.n} 名换仓`}
                 </span>
               </div>
-              <div className="max-h-[420px] overflow-y-auto">
-                <table className="w-full text-[11px]">
+              <div className="max-h-[420px] overflow-y-auto overflow-x-auto">
+                <table className="w-full min-w-[560px] text-[11px]">
                   <thead className="sticky top-0 z-10 bg-surface">
                     <tr className="border-b border-border text-muted">
                       <th className="py-1 text-left font-normal">调仓日</th>
@@ -739,14 +741,14 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
                           >
                             <td className="py-1 text-muted">{h.date}</td>
                             <td className="py-1 text-right">{fmtPct(h.turnover * 100, 0)}</td>
-                            <td className={`py-1 text-right ${(h.period_ret ?? 0) >= 0 ? 'text-accent' : 'text-danger'}`}>
+                            <td className={`py-1 text-right ${isLast ? 'text-muted' : (h.period_ret ?? 0) >= 0 ? 'text-bull' : 'text-bear'}`}>
                               {isLast ? '持有中' : fmtPct((h.period_ret ?? 0) * 100, 1)}
                             </td>
                             <td className="py-1 text-right text-muted">{h.kept}</td>
-                            <td className="py-1 text-right text-accent" title={h.buys.map(b => `${b.name} ${b.code}`).join('、') || '无'}>
+                            <td className="py-1 text-right text-bull" title={h.buys.map(b => `${b.name} ${b.code}`).join('、') || '无'}>
                               {h.buys.length}
                             </td>
-                            <td className="py-1 text-right text-danger" title={h.sells.map(s => `${s.name} ${s.code}`).join('、') || '无'}>
+                            <td className="py-1 text-right text-bear" title={h.sells.map(s => `${s.name} ${s.code}`).join('、') || '无'}>
                               {h.sells.length}
                             </td>
                             <td className="py-1 text-right text-muted">{open ? '收起' : '展开'}</td>
@@ -761,7 +763,7 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
                                         {it.name}
                                         <span className="ml-1 font-mono">{it.code}</span>
                                       </span>
-                                      <span className={`shrink-0 tabular-nums ${isLast ? 'text-muted' : (it.ret ?? 0) >= 0 ? 'text-accent' : 'text-danger'}`}>
+                                      <span className={`shrink-0 tabular-nums ${isLast ? 'text-muted' : (it.ret ?? 0) >= 0 ? 'text-bull' : 'text-bear'}`}>
                                         {isLast ? '持有中' : it.ret == null ? '—' : fmtPct(it.ret * 100, 1)}
                                       </span>
                                     </div>
@@ -805,7 +807,7 @@ function BacktestPanel({ n: defaultN }: { n: number }) {
                 <tr key={k} className="border-b border-border/40 tabular-nums">
                   <td className="py-1">×{k}</td>
                   <td className="py-1 text-right">{fmtPct((v.annual_return ?? 0) * 100)}</td>
-                  <td className="py-1 text-right text-danger">{fmtPct((v.max_drawdown ?? 0) * 100)}</td>
+                  <td className="py-1 text-right text-bear">{fmtPct((v.max_drawdown ?? 0) * 100)}</td>
                   <td className="py-1 text-right">{v.sharpe == null ? '—' : v.sharpe.toFixed(2)}</td>
                   <td className="py-1 text-right">{fmtPct((v.total_return ?? 0) * 100)}</td>
                 </tr>
