@@ -21,6 +21,7 @@ import {
   type MarketMetricItem,
   type MarketMetricCategory,
   type MetricSignalLevel,
+  type MetricCorrelation,
 } from '@/lib/api'
 import { CoverageNotice } from '@/components/CoverageNotice'
 import { cnToday } from '@/lib/format'
@@ -515,6 +516,8 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
           )}
         </div>
 
+        {series.data?.correlation && <CorrelationPanel data={series.data.correlation} />}
+
         <div className="px-4 pb-6 pt-2 text-[11px] leading-relaxed text-muted">
           <p>
             样本 {metric.samples.toLocaleString()} 个交易日，自 {metric.since} 起。
@@ -601,6 +604,133 @@ function StatBox({ label, value }: { label: string; value: string }) {
     <div className="rounded-btn border border-border bg-surface/70 px-2.5 py-2">
       <div className="text-[10px] text-muted">{label}</div>
       <div className="mt-0.5 truncate text-xs font-semibold tabular-nums text-foreground">{value}</div>
+    </div>
+  )
+}
+
+// ── 相关性面板：占比 20 日变化 × 五条指数 20 日涨幅（同期，不含前视） ──
+const CORR_POS = 'rgba(225,29,72,'   // 红=正相关，与框架「涨红跌蓝」一致
+const CORR_NEG = 'rgba(2,132,199,'
+
+function CorrCell({ v, diag }: { v: number; diag?: boolean }) {
+  if (diag) {
+    return (
+      <div className="border border-border/50 bg-base/60 px-1 py-1 text-center tabular-nums text-muted">
+        {v.toFixed(2)}
+      </div>
+    )
+  }
+  const alpha = Math.min(Math.abs(v) * 0.5, 0.26)
+  return (
+    <div
+      className="border border-border/50 px-1 py-1 text-center tabular-nums text-foreground"
+      style={{ background: `${v > 0 ? CORR_POS : CORR_NEG}${alpha.toFixed(2)})` }}
+    >
+      {v.toFixed(2)}
+    </div>
+  )
+}
+
+function CorrelationPanel({ data }: { data: MetricCorrelation }) {
+  const [open, setOpen] = useState(false)
+  const pick = (short: string) => data.items.find((i) => i.short === short)
+  const fmtR = (v: number | null | undefined) =>
+    v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)}`
+  const n1000 = pick('中证1000')
+  const n300 = pick('沪深300')
+  const cyb = pick('创业板')
+
+  return (
+    <div className="mx-2 mt-3 rounded-btn border border-border bg-surface/70 px-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] font-medium text-foreground">
+          <Info className="h-3.5 w-3.5 shrink-0 text-accent" />
+          相关性 · 五条指数
+          <span className="font-normal tabular-nums text-muted">
+            20 日变化 · {data.window.start} ~ {data.window.end}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="shrink-0 text-[10px] text-accent hover:underline"
+        >
+          {open ? '收起' : '展开细节'}
+        </button>
+      </div>
+
+      <p className="mt-1.5 text-[11px] leading-relaxed text-secondary">
+        近 {data.recent.n} 日：沪深300{' '}
+        <span className="font-semibold tabular-nums text-foreground">{fmtR(n300?.recent500)}</span>
+        、创业板{' '}
+        <span className="font-semibold tabular-nums text-foreground">{fmtR(cyb?.recent500)}</span>
+        、中证1000{' '}
+        <span className="font-semibold tabular-nums text-foreground">{fmtR(n1000?.recent500)}</span>
+        。
+        {(n300?.recent500 ?? 0) > 0.1 && (cyb?.recent500 ?? 0) > 0.1
+          ? '当前正相关集中在大盘成长端，小盘放量对占比的稀释效应已减弱。'
+          : '系数随时段切换，点开可对照 2019 年前与 2020 年以来的差异。'}
+      </p>
+
+      {open && (
+        <div className="mt-2 space-y-2 border-t border-border pt-2">
+          <div>
+            <div className="mb-1 text-[10px] text-muted">
+              20 日变化同期相关 · 六序列共同窗口（{data.window.start} 起，{data.window.n} 个交易日）
+            </div>
+            <table className="w-full table-fixed border-collapse text-[10px]">
+              <thead>
+                <tr>
+                  <th className="w-16 px-1 py-1 text-left font-normal text-muted"> </th>
+                  {data.vars.map((v) => (
+                    <th key={v.key} className="px-1 py-1 text-center font-medium text-foreground/70">
+                      {v.short}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.matrix.map((row, i) => (
+                  <tr key={data.vars[i].key}>
+                    <td className="px-1 py-0.5 text-left text-foreground/80">{data.vars[i].short}</td>
+                    {row.map((v, j) => (
+                      <td key={data.vars[j].key} className="p-0.5">
+                        <CorrCell v={v} diag={i === j} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="mt-1 text-[10px] text-muted">
+              红=正相关，蓝=负相关，色深=|r| 越大；指数彼此 0.70~0.94，说明五条线基本是同一条 beta。
+            </div>
+          </div>
+
+          <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-secondary">
+            <li>
+              <span className="text-foreground/80">反向腿（长期最稳）：</span>
+              中证1000 的 20 日涨幅与占比变化长期负相关（2019 年前{' '}
+              {fmtR(n1000?.pre2020)}，2020 以来 {fmtR(n1000?.window2020)}，近 {data.recent.n} 日{' '}
+              {fmtR(n1000?.recent500)}）——小盘放量会稀释头部占比，但这条关系在最近一段已明显减弱。
+            </li>
+            <li>
+              <span className="text-foreground/80">同向腿（随行情切换）：</span>
+              沪深300 {fmtR(n300?.pre2020)} → {fmtR(n300?.window2020)} →{' '}
+              {fmtR(n300?.recent500)}，创业板 {fmtR(cyb?.pre2020)} → {fmtR(cyb?.window2020)} →{' '}
+              {fmtR(cyb?.recent500)}；头部由大盘成长主导时，它们走强反而抬升占比。
+            </li>
+            <li>
+              <span className="text-foreground/80">不能当信号：</span>
+              占比变化对指数未来 20 日收益的相关不到 0.15，没有领先性；水平值的高相关（0.3~0.6）是共同趋势造成的伪相关。
+            </li>
+            <li>
+              <span className="text-foreground/80">样本差异：</span>
+              科创综指 2020 年才有数据，其系数只作参考；创业板 2010 年起、其余三条 2005 年起。
+            </li>
+          </ul>
+        </div>
+      )}
     </div>
   )
 }

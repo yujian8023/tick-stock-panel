@@ -961,7 +961,29 @@ export interface MarketMetricSeries {
   } | null
   /** 该指标自身最新有效值的日期 */
   as_of?: string | null
+  /** 与对照指数的同期相关性（20 日变化），仅部分指标返回 */
+  correlation?: MetricCorrelation | null
   stats: MarketMetricSeriesStats | null
+}
+
+export interface MetricCorrelation {
+  /** 六序列共同窗口（科创综指有数据后） */
+  window: { start: string; end: string; n: number }
+  /** 近 500 个交易日窗口 */
+  recent: { days: number; start: string; end: string; n: number }
+  vars: { key: string; name: string; short: string }[]
+  /** 行/列顺序与 vars 一致，20 日变化的 pearson r */
+  matrix: number[][]
+  items: {
+    name: string
+    short: string
+    /** 2019 年底前（各指数自有历史，科创为 null） */
+    pre2020: number | null
+    /** 2020 年起共同窗口 */
+    window2020: number | null
+    /** 近 500 日 */
+    recent500: number | null
+  }[]
 }
 
 // ── 市场阶段(情绪周期) 与 主线 ──

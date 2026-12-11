@@ -10,11 +10,18 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 
 ROLL_WINDOW = 1250
 MIN_SAMPLES = 120
 SPARK_POINTS = 60
+
+# 相关性面板：只看 20 日变化，避免两条趋势线制造伪相关
+CORR_LAG = 20
+CORR_START = "2020-01-01"      # 科创综指起点，六序列共同窗口从这里开始
+CORR_PRE_END = "2019-12-31"     # 「2019 年前」参照期
+CORR_RECENT = 500               # 近期滚动窗口（约两年）
 
 CATEGORIES: list[dict] = [
     {"key": "trap", "name": "逃顶抄底", "desc": "情绪宽度、估值性价比的共振读数"},
@@ -84,7 +91,8 @@ METRICS: list[dict] = [
          {"key": "tc_top5_n", "label": "家数", "digits": 0, "unit": "只"},
          {"key": "tc_tail50_share", "label": "后50%", "digits": 1, "unit": "%"},
          {"key": "tc_head_mult", "label": "头部/中位", "digits": 1, "unit": "x"},
-     ]},
+     ],
+     "correlation": True},
     {"key": "etf_ratio20", "cat": "flow", "name": "ETF量能倍数", "unit": "x", "heat": 1, "digits": 2,
      "desc": "篮子成交额 ÷ 前 20 个交易日中位数，衡量放量程度", "since": "2021",
      "overlay": "sh_close", "overlay_name": "上证综指",
@@ -227,6 +235,97 @@ def _extra_text(rows: list[dict], spec: dict) -> dict | None:
     return None
 
 
+# 相关性面板的参与序列：主序列变化 + 五条指数（与 chart overlays 同口径）
+CORR_INDICES: list[tuple[str, str, str]] = [
+    ("sh_close", "上证综指", "上证"),
+    ("hs300_close", "沪深300", "沪深300"),
+    ("csi1000_close", "中证1000", "中证1000"),
+    ("cyb_close", "创业板指", "创业板"),
+    ("kc_close", "科创综指", "科创综指"),
+]
+
+
+def _pair_corr(a: list[float], b: list[float]) -> float | None:
+    if len(a) < 60:
+        return None
+    x, y = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    if x.std() == 0 or y.std() == 0:
+        return None
+    v = round(float(np.corrcoef(x, y)[0, 1]), 2)
+    return 0.0 if abs(v) < 0.005 else v  # 避免前端出现 "-0.00"
+
+
+def _tc_correlation(df: pl.DataFrame) -> dict | None:
+    """前5%成交占比 与 五条指数的 20 日变化相关矩阵（同期，不含前视）。
+
+    分三段：2019 年前（各指数自有历史）、2020 起共同窗口（科创综指加入，主图）、
+    近 500 日（约两年）。占比与指数同时取 20 日变化，避免水平值共同趋势造成的伪相关。
+    """
+    if "tc_top5_share" not in df.columns:
+        return None
+    if any(c not in df.columns for c, _, _ in CORR_INDICES):
+        return None
+    d = df.select(
+        [pl.col("date"), pl.col("tc_top5_share").cast(pl.Float64, strict=False).alias("tc")]
+        + [pl.col(c).cast(pl.Float64, strict=False).alias("x_" + c) for c, _, _ in CORR_INDICES]
+    ).with_columns(
+        [(pl.col("tc") - pl.col("tc").shift(CORR_LAG)).alias("d20")]
+        + [
+            ((pl.col("x_" + c) / pl.col("x_" + c).shift(CORR_LAG) - 1) * 100).alias("r_" + c)
+            for c, _, _ in CORR_INDICES
+        ]
+    )
+    base = d.select(["date", "d20"] + ["r_" + c for c, _, _ in CORR_INDICES]).drop_nulls(subset=["d20"])
+    if base.height < 250:
+        return None
+
+    def matrix_of(frame: pl.DataFrame) -> list[list[float]]:
+        arr = frame.select(["d20"] + ["r_" + c for c, _, _ in CORR_INDICES]).to_numpy()
+        c = np.corrcoef(arr, rowvar=False)
+        return [[(0.0 if abs(v) < 0.005 else round(float(v), 2)) for v in row] for row in c]
+
+    win = base.filter(pl.col("date") >= pl.lit(CORR_START).str.to_date()).drop_nulls()
+    if win.height < 250:
+        return None
+    rec = win.tail(CORR_RECENT)
+    pre = base.filter(pl.col("date") <= pl.lit(CORR_PRE_END).str.to_date())
+
+    def corr_col(frame: pl.DataFrame, col: str) -> float | None:
+        sub = frame.select(["d20", col]).drop_nulls()
+        return _pair_corr(sub["d20"].to_list(), sub[col].to_list())
+
+    items = [
+        {
+            "name": name,
+            "short": short,
+            "pre2020": corr_col(pre, "r_" + c),
+            "window2020": corr_col(win, "r_" + c),
+            "recent500": corr_col(rec, "r_" + c),
+        }
+        for c, name, short in CORR_INDICES
+    ]
+
+    return {
+        "window": {
+            "start": str(win["date"][0]),
+            "end": str(win["date"][-1]),
+            "n": win.height,
+        },
+        "recent": {
+            "days": CORR_RECENT,
+            "start": str(rec["date"][0]),
+            "end": str(rec["date"][-1]),
+            "n": rec.height,
+        },
+        "vars": [
+            {"key": "d20", "name": "占比Δ20", "short": "占比Δ20"},
+            *[{"key": c, "name": name, "short": short} for c, name, short in CORR_INDICES],
+        ],
+        "matrix": matrix_of(win),
+        "items": items,
+    }
+
+
 def build_overview(data_dir: str | Path) -> dict:
     df = load_metrics(data_dir)
     updated_at = _updated_at(data_dir)
@@ -355,6 +454,8 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
                 for r in sel_rows if r.get(ccol) is not None
             ],
         }
+    # 相关性面板（仅部分指标）：基于全样本 + 指数列，与前后端展示区间无关
+    correlation = _tc_correlation(df) if meta.get("correlation") else None
     return {
         "metric": key,
         "found": True,
@@ -366,6 +467,7 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
         "overlay": overlay,
         "overlays": overlays,
         "compare": compare,
+        "correlation": correlation,
         "as_of": payload.get("as_of"),
         "stats": {k: payload.get(k) for k in ("value", "pct_roll", "pct_all", "p10", "p50", "p90", "signal", "signal_level", "heat")},
     }
