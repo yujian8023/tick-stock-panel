@@ -224,4 +224,16 @@ export const SIGNAL_BANDS: Record<string, SignalBand[]> = {
     { label: '10–20', n: 534, top: 6.2, bot: 6.4, fwd: 21.0, topCnt: 3, botCnt: 1 },
     { label: '5–10', n: 105, top: 3.8, bot: 25.7, fwd: 35.2, topCnt: 1, botCnt: 1 },
   ],
+  // 成交额前 5% 个股占比：2005-01 ~ 2026-12-11，5 顶 5 底
+  tc_top5_share: [
+    { label: '95–100', n: 338, top: 17.2, bot: 8.6, fwd: 3.4, topCnt: 3, botCnt: 1 },
+    { label: '90–95', n: 295, top: 8.1, bot: 2.0, fwd: 0.4, topCnt: 3, botCnt: 1 },
+    { label: '80–90', n: 571, top: 3.5, bot: 2.1, fwd: 3.8, topCnt: 5, botCnt: 3 },
+    { label: '60–80', n: 1089, top: 3.5, bot: 5.8, fwd: 7.2, topCnt: 5, botCnt: 3 },
+    { label: '40–60', n: 835, top: 6.3, bot: 5.6, fwd: 9.7, topCnt: 4, botCnt: 3 },
+    { label: '20–40', n: 887, top: 7.0, bot: 2.7, fwd: 18.9, topCnt: 4, botCnt: 4 },
+    { label: '10–20', n: 482, top: 7.1, bot: 7.5, fwd: 19.2, topCnt: 4, botCnt: 3 },
+    { label: '5–10', n: 262, top: 3.4, bot: 14.1, fwd: 22.2, topCnt: 3, botCnt: 3 },
+    { label: '0–5', n: 321, top: 2.2, bot: 15.9, fwd: 10.2, topCnt: 2, botCnt: 2 },
+  ],
 }

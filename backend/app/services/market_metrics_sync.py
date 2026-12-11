@@ -227,6 +227,18 @@ def build(data_dir: Path) -> pl.DataFrame:
     except Exception as exc:  # noqa: BLE001
         logger.warning("market_metrics: ETF 净申购序列构建失败 %s", exc)
 
+    # 成交额头部集中度（flow 分类 tc_* 5 列）。逐日扫个股成交额，带缓存增量更新。
+    try:
+        from app.services import turnover_conc
+
+        tc_series = turnover_conc.build_series(data_dir)
+        if not tc_series.is_empty():
+            base = base.join(tc_series, on="date", how="left")
+        else:
+            logger.warning("market_metrics: 集中度序列为空，tc_* 指标置空")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("market_metrics: 集中度序列构建失败 %s", exc)
+
     return base.with_columns(pl.col("date").cast(pl.Date)).sort("date")
 
 

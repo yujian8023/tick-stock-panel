@@ -20,4 +20,8 @@ export const SIGNAL_TRIGGERS: Record<string, SignalSides> = {
   avg_turnover: { top: { bands: [[95, 100]], best: 14.9, mult: 2.47, cnt: 4 } },
   ind_conc5: { bot: { bands: [[95, 100]], best: 11.2, mult: 1.86, cnt: 2 } },
   ind_dispersion: { top: { bands: [[95, 100], [90, 95]], best: 13.8, mult: 2.29, cnt: 4 } },
+  tc_top5_share: {
+    top: { bands: [[95, 100]], best: 17.2, mult: 2.86, cnt: 3 },
+    bot: { bands: [[5, 10], [0, 5]], best: 15.9, mult: 2.65, cnt: 2 },
+  },
 }
