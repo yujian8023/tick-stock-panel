@@ -74,7 +74,9 @@ METRICS: list[dict] = [
     {"key": "tc_top5_share", "cat": "flow", "name": "前5%成交占比", "unit": "%", "heat": 1, "digits": 1,
      "desc": "成交额排名前 5% 的个股（每日约 250~280 只）成交额合计占全 A 的比重，越高代表资金越向头部集中、越不扩散",
      "since": "2005",
-     "overlay": "sh_close", "overlay_name": "上证综指",
+     "overlays": [{"col": "sh_close", "name": "上证综指"},
+                  {"col": "hs300_close", "name": "沪深300"},
+                  {"col": "csi1000_close", "name": "中证1000"}],
      "extras": [
          {"key": "tc_top1_share", "label": "前1%", "digits": 1, "unit": "%"},
          {"key": "tc_top5_n", "label": "家数", "digits": 0, "unit": "只"},
