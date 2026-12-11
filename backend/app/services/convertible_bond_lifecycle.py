@@ -816,6 +816,18 @@ def attach(rows: list[dict[str, Any]]) -> None:
         if rec.get("status") in ("applied", "listed") and rec.get("score") is not None:
             # 冻结分是权威值，避免日线更新后分数漂移
             row["score"] = rec["score"]
+        elif rec.get("status") == "tracking":
+            # 「同意注册 · 跟踪中」的券库里已有实时分，之前只在 applied/listed 回填，
+            # 导致阶段已经是「同意注册」但列表仍显示「待同意注册」。这里一并贴回，
+            # 抢权分与走势分必须成套贴，避免总分与拆分对不上。
+            if rec.get("score") is not None:
+                row["score"] = rec["score"]
+            if rec.get("score_base") is not None:
+                row["score_base"] = rec["score_base"]
+            if rec.get("trend_score") is not None:
+                row["trend_score"] = rec["trend_score"]
+                row["trend_flag"] = rec.get("trend_flag") or "unknown"
+                row["trend_asof"] = rec.get("trend_asof")
 
 
 def summary() -> dict[str, Any]:

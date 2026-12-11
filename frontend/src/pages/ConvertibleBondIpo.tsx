@@ -474,7 +474,7 @@ export function ConvertibleBondIpo() {
                       {r.score == null ? (
                         <div className="text-right text-[11px] leading-4 text-muted">
                           —
-                          <div className="text-[10px]">待同意注册</div>
+                          <div className="text-[10px]">{r.stage === '90' || r.stage === 'N' ? '走势分待补' : '待同意注册'}</div>
                         </div>
                       ) : (
                         <div className="flex items-center justify-end gap-2">
@@ -597,7 +597,7 @@ function DetailDrawer({ row, onClose }: { row: CbIpoRow; onClose: () => void }) 
               {row.stock_id}
               {row.bond_id ? ` · ${row.bond_nm}（${row.bond_id}）` : ' · 转债代码待定'}
               {row.score == null
-                ? ' · 评分待同意注册'
+                ? (row.stage === '90' || row.stage === 'N' ? ' · 走势分待补（正股日线不足 21 根）' : ' · 评分待同意注册')
                 : ` · 评分 ${row.score.toFixed(1)}（抢权 ${row.score_base.toFixed(1)} + 走势 ${row.trend_score?.toFixed(1) ?? '—'}）`}
             </p>
           </div>
