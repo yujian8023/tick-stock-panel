@@ -76,7 +76,9 @@ METRICS: list[dict] = [
      "since": "2005",
      "overlays": [{"col": "sh_close", "name": "上证综指"},
                   {"col": "hs300_close", "name": "沪深300"},
-                  {"col": "csi1000_close", "name": "中证1000"}],
+                  {"col": "csi1000_close", "name": "中证1000"},
+                  {"col": "cyb_close", "name": "创业板指"},
+                  {"col": "kc_close", "name": "科创综指"}],
      "extras": [
          {"key": "tc_top1_share", "label": "前1%", "digits": 1, "unit": "%"},
          {"key": "tc_top5_n", "label": "家数", "digits": 0, "unit": "只"},

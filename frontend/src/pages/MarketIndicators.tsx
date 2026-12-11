@@ -38,8 +38,8 @@ const LEVEL_COLOR: Record<MetricSignalLevel, string> = {
 }
 
 // 对照基准（右轴）配色：第一条橙色沿用原上证综指样式，第二条青色区分分子/分母
-const OVERLAY_COLORS = ['#f59e0b', '#22d3ee', '#a78bfa']
-const OVERLAY_COLOR_NAMES = ['橙色', '青色', '紫色']
+const OVERLAY_COLORS = ['#f59e0b', '#22d3ee', '#a78bfa', '#f472b6', '#84cc16']
+const OVERLAY_COLOR_NAMES = ['橙色', '青色', '紫色', '粉色', '黄绿']
 // 同轴对照线（与主值同单位、共用左轴）：固定绿色，与橙色右轴、蓝色主值都能区分
 const COMPARE_COLOR = '#10b981'
 

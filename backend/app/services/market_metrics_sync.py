@@ -47,6 +47,7 @@ EXT_SERIES: list[tuple[str, dict[str, str]]] = [
     ("allshare_growth", {"date": "date", "close": "growth_close"}),
     ("sh", {"date": "date", "close": "sh_close"}),
     ("cyb", {"date": "date", "close": "cyb_close"}),
+    ("kc", {"date": "date", "close": "kc_close"}),
     ("cn10y", {"date": "date", "cn10y": "cn10y"}),
     ("hs300_pe", {"date": "date", "pe_ttm": "hs300_pe"}),
 ]
@@ -58,6 +59,7 @@ LOCAL_INDEX = {
     "hs300": "000300.SH",
     "csi1000": "000852.SH",
     "cyb": "399006.SZ",
+    "kc": "000680.SH",
     "csi_div": "000922.SH",
     "allshare_value": "000058.SH",
     "allshare_growth": "000057.SH",
