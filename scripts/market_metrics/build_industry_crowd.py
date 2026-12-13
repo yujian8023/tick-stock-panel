@@ -1,7 +1,7 @@
 """行业拥挤度：逐日按同花顺行业聚合成交额与涨跌幅，算集中度/离散度/领涨行业切换。
 
 产物：/app/data/market_metrics/industry_crowd.parquet
-列：date, ind_conc5, ind_dispersion, ind_top1, ind_top1_switch
+列：date, ind_conc5, ind_dispersion, ind_top1, ind_top1_switch, ind_top5_names
 """
 import glob
 from pathlib import Path
@@ -59,14 +59,15 @@ for i, f in enumerate(files):
         switch = 0 if prev_top1 is None else int(top1 != prev_top1)
         prev_top1 = top1
         rows.append({"date": date, "ind_conc5": conc5, "ind_dispersion": disp,
-                     "ind_top1": top1, "ind_top1_switch": switch})
+                     "ind_top1": top1, "ind_top1_switch": switch,
+                     "ind_top5_names": "、".join(agg.head(5)["industry"].to_list())})
     prev.update(dict(zip(d["symbol"].to_list(), d["close"].to_list())))
     if (i + 1) % 500 == 0:
         print(f"[progress] {i + 1}/{len(files)} last={date}", flush=True)
 
 df = pl.DataFrame(rows, schema={
     "date": pl.Date, "ind_conc5": pl.Float64, "ind_dispersion": pl.Float64,
-    "ind_top1": pl.String, "ind_top1_switch": pl.Int8,
+    "ind_top1": pl.String, "ind_top1_switch": pl.Int8, "ind_top5_names": pl.String,
 }).sort("date")
 df.write_parquet(OUT / "industry_crowd.parquet")
 print(f"INDUSTRY DONE rows={df.height} {df['date'].min()} -> {df['date'].max()}")

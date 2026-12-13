@@ -106,7 +106,9 @@ METRICS: list[dict] = [
      "extras": [{"key": "etf_net_sub_5d", "label": "5日", "digits": 0, "unit": "亿", "signed": True}]},
     {"key": "ind_conc5", "cat": "crowd", "name": "前5行业成交占比", "unit": "%", "heat": 1, "digits": 1,
      "scale": 100, "desc": "成交额前 5 行业占全市场比重，越高越集中", "since": "2005",
-     "overlay": "sh_close", "overlay_name": "上证综指"},
+     "overlay": "sh_close", "overlay_name": "上证综指",
+     # 每日前 5 行业名单，随序列返回供图表 tooltip 展示
+     "annotations": "ind_top5_names"},
     {"key": "ind_dispersion", "cat": "crowd", "name": "行业涨跌离散度", "unit": "", "heat": 0, "digits": 2,
      "desc": "各行业平均涨跌幅的截面标准差", "since": "2005"},
 ]
@@ -454,6 +456,14 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
                 for r in sel_rows if r.get(ccol) is not None
             ],
         }
+    # 日期→文字注解（如「前5行业成交占比」当日是哪 5 个行业），供图表 tooltip 追加一行
+    annotations = None
+    ann_col = meta.get("annotations")
+    if ann_col and ann_col in sel.columns:
+        annotations = [
+            {"date": str(r["date"]), "text": str(r[ann_col])}
+            for r in sel_rows if r.get(ann_col)
+        ]
     # 相关性面板（仅部分指标）：基于全样本 + 指数列，与前后端展示区间无关
     correlation = _tc_correlation(df) if meta.get("correlation") else None
     return {
@@ -467,6 +477,7 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
         "overlay": overlay,
         "overlays": overlays,
         "compare": compare,
+        "annotations": annotations,
         "correlation": correlation,
         "as_of": payload.get("as_of"),
         "stats": {k: payload.get(k) for k in ("value", "pct_roll", "pct_all", "p10", "p50", "p90", "signal", "signal_level", "heat")},

@@ -394,6 +394,8 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
   const [rangeSum, setRangeSum] = useState<
     { start: string; end: string; sum: number; days: number } | null
   >(null)
+  const annos = series.data?.annotations ?? []
+  const lastAnno = annos.length > 0 ? annos[annos.length - 1] : null
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -505,6 +507,8 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
               overlay={series.data.overlay ?? null}
               overlays={series.data.overlays ?? null}
               compare={series.data.compare ?? null}
+              annotations={series.data.annotations ?? null}
+              annotationLabel={metric.key === 'ind_conc5' ? '前5行业' : undefined}
               unit={metric.unit}
               onRangeSum={isNetSub ? setRangeSum : undefined}
               defaultRecentDays={isNetSub ? 63 : 1250}
@@ -523,6 +527,12 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
             样本 {metric.samples.toLocaleString()} 个交易日，自 {metric.since} 起。
             灰色虚线为近 5 年的 10% / 90% 分位值；默认展示最近 {isNetSub ? '3 个月' : '5 年'}，可拖动下方滑块查看全历史。
           </p>
+          {lastAnno && (
+            <p className="mt-1">
+              最新 {lastAnno.date} 前5行业：{lastAnno.text}
+              （按成交额降序，同花顺行业口径）；悬停曲线可查看历史上任一日当时的名单。
+            </p>
+          )}
           {series.data?.compare && series.data.compare.rows.length > 0 && (
             <p className="mt-1">
               绿色线为{series.data.compare.name}（与本指标同为左轴、同单位{' '}
@@ -744,6 +754,8 @@ function SeriesChart({
   overlay,
   overlays,
   compare,
+  annotations,
+  annotationLabel = '备注',
   unit,
   onRangeSum,
   defaultRecentDays = 1250,
@@ -758,6 +770,9 @@ function SeriesChart({
   overlays?: { name: string; rows: { date: string; value: number }[] }[] | null
   // 同量纲同轴对照序列（共用左轴），如 MA60 偏离 vs MA250 偏离
   compare?: { name: string; unit?: string; rows: { date: string; value: number }[] } | null
+  // 日期注解（如当日前5行业名单），tooltip 底部追加一行
+  annotations?: { date: string; text: string }[] | null
+  annotationLabel?: string
   unit?: string
   // 启用后，时间轴区间变化时回传区间合计(供净申购这类可累加指标使用)
   onRangeSum?: (info: { start: string; end: string; sum: number; days: number } | null) => void
@@ -778,6 +793,8 @@ function SeriesChart({
     )
     const hasOverlay = ovList.length > 0
     const ovAxisColor = ovList.length === 1 ? OVERLAY_COLORS[0] : '#94a3b8'
+    // 日期注解：tooltip 里显示当日行业名单等补充信息
+    const annoMap = new Map((annotations ?? []).map((a) => [a.date, a.text]))
     // 同轴对照线：与主值共用左轴(单位相同)，不占用右轴
     const cmpSeries =
       compare && compare.rows.length > 0
@@ -854,7 +871,14 @@ function SeriesChart({
                   : ''
             return `${p.marker ?? ''} ${p.seriesName ?? ''}: ${v}${suffix}`
           })
-          return [head, ...lines].join('<br/>')
+          const note = annoMap.get(head)
+          return [
+            head,
+            ...lines,
+            ...(note
+              ? [`<span style="color:#94a3b8">${annotationLabel}：${note}</span>`]
+              : []),
+          ].join('<br/>')
         },
       },
       xAxis: {
@@ -915,7 +939,7 @@ function SeriesChart({
         ...(hasOverlay ? ovSeries : []),
       ],
     }
-  }, [rows, mainName, p10, p90, color, overlay, overlays, compare, unit, defaultRecentDays])
+  }, [rows, mainName, p10, p90, color, overlay, overlays, compare, annotations, annotationLabel, unit, defaultRecentDays])
 
   useEffect(() => {
     const onResize = () => instRef.current?.resize()

@@ -952,6 +952,8 @@ export interface MarketMetricSeries {
   rows: { date: string; value: number }[]
   overlay?: { name: string; rows: { date: string; value: number }[] } | null
   overlays?: { name: string; rows: { date: string; value: number }[] }[] | null
+  /** 日期→文字注解，如图表悬停时展示当日前5行业名单 */
+  annotations?: { date: string; text: string }[] | null
   /** 同量纲同轴对照序列（共用左轴，如 MA60 偏离 vs MA250 偏离） */
   compare?: {
     name: string

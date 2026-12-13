@@ -1,7 +1,10 @@
 """行业拥挤度: 逐日按同花顺行业聚合, 计算成交额集中度/离散度/领涨行业切换。
 
 产物: {data_dir}/market_metrics/industry_crowd.parquet
-列: date, ind_conc5, ind_dispersion, ind_top1, ind_top1_switch
+列: date, ind_conc5, ind_dispersion, ind_top1, ind_top1_switch, ind_top5_names
+
+ind_top5_names 是当日成交额前 5 行业的名称，按成交额降序以「、」连接，
+供前端在「前5行业成交占比」曲线悬停时显示当时是哪 5 个行业撑起集中度。
 
 原为 scripts/market_metrics/build_industry_crowd.py 手工脚本, 收编为服务层供
 market_metrics_sync 每交易日调用。全量重算 5,306 天约 60s。
@@ -32,7 +35,7 @@ def _load_industry_map(data_dir: Path) -> pl.DataFrame:
 
 
 def build(data_dir: Path) -> pl.DataFrame:
-    """纯计算, 不落盘。返回 date/ind_conc5/ind_dispersion/ind_top1/ind_top1_switch。"""
+    """纯计算, 不落盘。返回 date/ind_conc5/ind_dispersion/ind_top1/ind_top1_switch/ind_top5_names。"""
     data_dir = Path(data_dir)
     hy = _load_industry_map(data_dir)
     files = sorted(
@@ -81,6 +84,7 @@ def build(data_dir: Path) -> pl.DataFrame:
             top1 = agg["industry"][0]
             switch = 0 if prev_top1 is None else int(top1 != prev_top1)
             prev_top1 = top1
+            top5_names = "、".join(agg.head(5)["industry"].to_list())
             rows.append(
                 {
                     "date": date,
@@ -88,6 +92,7 @@ def build(data_dir: Path) -> pl.DataFrame:
                     "ind_dispersion": disp,
                     "ind_top1": top1,
                     "ind_top1_switch": switch,
+                    "ind_top5_names": top5_names,
                 }
             )
         prev = {s: float(c) for s, c in zip(d["symbol"].to_list(), d["close"].to_list()) if c}
