@@ -405,7 +405,9 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
       ? activeVariant.key === 'amount_pct5y'
         ? '近5年分位把不同时代的成交规模折算到同一把尺子：20% 以下偏冷、80% 以上偏热。上方的分位统计与顶底识别仍按绝对成交额口径。'
         : '年量能倍数 = 成交额 ÷ 250 日均额：>1 高于过去一年均值、<1 低于，1.0 为均值线。上方的分位统计与顶底识别仍按绝对成交额口径。'
-      : null
+      : activeVariant && isNetSub
+        ? '净申购率 / 正申购占比用于跨期可比；上方分位统计与顶底识别仍按绝对净申购额口径，区间合计仅在绝对值视图显示。'
+        : null
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -472,7 +474,7 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
           />
         </div>
 
-        {isNetSub && (
+        {isNetSub && !activeVariant && (
           <div className="mx-2 mt-3 rounded-btn border border-border bg-surface/70 px-3 py-2">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <div className="text-[11px] text-muted">
@@ -544,7 +546,7 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
               annotations={series.data.annotations ?? null}
               annotationLabel={metric.key === 'ind_conc5' ? '前5行业' : undefined}
               unit={activeVariant ? activeVariant.unit : metric.unit}
-              onRangeSum={isNetSub ? setRangeSum : undefined}
+              onRangeSum={isNetSub && !activeVariant ? setRangeSum : undefined}
               defaultRecentDays={isNetSub ? 63 : 1250}
             />
           ) : (

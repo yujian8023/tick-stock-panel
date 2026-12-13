@@ -335,7 +335,8 @@ def load_nav(data_dir: str | Path) -> pl.DataFrame:
 def build_series(data_dir: str | Path) -> pl.DataFrame:
     """把份额 + 净值压成每日一行，供 market_metrics 宽表 join。
 
-    返回列：date, etf_net_sub_yi, etf_net_sub_5d, etf_net_sub_pos_pct
+    返回列：date, etf_net_sub_yi, etf_net_sub_5d, etf_net_sub_pos_pct,
+            etf_aum_yi, etf_net_sub_pct_aum
     数据不足时给 null（不是 0），避免污染分位。
     """
     sh = load_shares(data_dir)
@@ -366,6 +367,8 @@ def build_series(data_dir: str | Path) -> pl.DataFrame:
         pl.when(pl.col("prev_sh").is_not_null() & pl.col("nav").is_not_null() & ~pl.col("suspect"))
         .then(pl.col("d_sh") * pl.col("nav"))
         .otherwise(None).alias("net_sub_yi"),
+        # 份额 × 净值 = 单只 ETF 规模；按日汇总得到篮子规模
+        (pl.col("shares_yi") * pl.col("nav")).alias("aum_yi"),
     ])
 
     basket = (
@@ -375,6 +378,7 @@ def build_series(data_dir: str | Path) -> pl.DataFrame:
             pl.col("net_sub_yi").is_not_null().sum().alias("n_scored"),
             (pl.col("net_sub_yi") > 0).sum().alias("n_pos"),
             pl.col("symbol").n_unique().alias("n_funds"),
+            pl.col("aum_yi").sum().alias("etf_aum_yi"),
         ])
         .sort("date")
     )
@@ -388,9 +392,16 @@ def build_series(data_dir: str | Path) -> pl.DataFrame:
         .then(
             pl.col("etf_net_sub_yi").rolling_sum(window_size=_NAV_WIN, min_samples=_NAV_WIN)
         ).otherwise(None).alias("etf_net_sub_5d"),
+        # 净申购率：当日净申购 ÷ 前一交易日篮子规模，消除 ETF 规模扩张带来的绝对值失真
+        pl.when(pl.col("etf_aum_yi").shift(1) > 0)
+        .then(pl.col("etf_net_sub_yi") / pl.col("etf_aum_yi").shift(1) * 100.0)
+        .otherwise(None).alias("etf_net_sub_pct_aum"),
     ])
 
-    return basket.select(["date", "etf_net_sub_yi", "etf_net_sub_5d", "etf_net_sub_pos_pct"])
+    return basket.select([
+        "date", "etf_net_sub_yi", "etf_net_sub_5d", "etf_net_sub_pos_pct",
+        "etf_aum_yi", "etf_net_sub_pct_aum",
+    ])
 
 
 if __name__ == "__main__":  # 手工回补: python -m app.services.etf_share [20150101]

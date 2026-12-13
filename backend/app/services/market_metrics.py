@@ -88,9 +88,19 @@ METRICS: list[dict] = [
      ],
      "correlation": True},
     {"key": "etf_net_sub_yi", "cat": "flow", "name": "沪市核心ETF净申购", "unit": "亿", "heat": 0, "digits": 0,
-     "desc": "16 只沪市核心 ETF 当日一级市场净申购（份额变化×单位净值），正为净申购、负为净赎回；仅沪市口径，不含深市", "since": "2015",
+     "desc": "16 只沪市核心 ETF 当日一级市场净申购（份额变化×单位净值），正为净申购、负为净赎回；仅沪市口径。绝对额随 ETF 规模扩张而失真，跨期看净申购率（净申购 ÷ 前一日篮子规模）", "since": "2015",
      "overlay": "sh_close", "overlay_name": "上证综指",
-     "extras": [{"key": "etf_net_sub_5d", "label": "5日", "digits": 0, "unit": "亿", "signed": True}]},
+     "extras": [
+         {"key": "etf_net_sub_5d", "label": "5日", "digits": 0, "unit": "亿", "signed": True},
+         {"key": "etf_net_sub_pct_aum", "label": "占规模", "digits": 2, "unit": "%", "signed": True},
+         {"key": "etf_net_sub_pos_pct", "label": "正申购", "digits": 0, "unit": "%"},
+         {"key": "etf_aum_yi", "label": "规模", "digits": 0, "unit": "亿"},
+     ],
+     # 绝对额不可跨期比：抽屉里提供规模归一后的净申购率与正申购广度
+     "variants": [
+         {"key": "etf_net_sub_pct_aum", "name": "净申购率", "unit": "%", "digits": 2, "bands": [-1.0, 1.0]},
+         {"key": "etf_net_sub_pos_pct", "name": "正申购占比", "unit": "%", "digits": 0, "bands": [20, 80]},
+     ]},
     {"key": "ind_conc5", "cat": "crowd", "name": "前5行业成交占比", "unit": "%", "heat": 1, "digits": 1,
      "scale": 100, "desc": "成交额前 5 行业占全市场比重，越高越集中", "since": "2005",
      "overlay": "sh_close", "overlay_name": "上证综指",
