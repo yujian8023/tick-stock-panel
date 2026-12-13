@@ -903,6 +903,8 @@ export interface MarketMetricItem {
   as_of?: string | null
   /** 合并到本卡的副指标（不再单独占卡），如 60日波动、ETF成交额/广度 */
   extras?: { label: string; text: string }[]
+  /** 归一化分项的最新值，key 对应 variants（如 amount_ratio250） */
+  variant_values?: Record<string, number>
 }
 
 export interface MarketMetricCategory {

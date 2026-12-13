@@ -30,6 +30,8 @@ export const SIGNAL_BANDS: Record<string, SignalBand[]> = {
 TRIGGER_HEAD = """// 自动生成：scripts/market_metrics/gen_signal_bands.py
 // 每侧收录所有达到判定门槛（≥1.8× 基线）的档位；读数落在任一带内即可算击中。
 export type SignalTrigger = {
+  /** 缺省=5年分位；填写则用该 variants 的最新原始值判档（如 amount_ratio250） */
+  source?: string
   bands: [number, number][]
   best: number
   mult: number
@@ -39,6 +41,20 @@ export type SignalSides = { top?: SignalTrigger; bot?: SignalTrigger }
 
 export const SIGNAL_TRIGGERS: Record<string, SignalSides> = {
 """
+
+# 分位之外的分项触发（如全A成交额的年量能判底），export JSON 没有这些档，
+# 但重跑本脚本时不能丢，统一在这里合并。
+EXTRA_TRIGGERS: dict[str, dict[str, dict]] = {
+    "amount_yi": {
+        "bot": {
+            "source": "amount_ratio250",
+            "bands": [[0, 0.6]],
+            "best": 23.6,
+            "mult": 4.12,
+            "cnt": 4,
+        },
+    },
+}
 
 MULT = 1.8
 TH = 6 * MULT
@@ -78,6 +94,22 @@ def write_triggers(data, out: str) -> int:
                     max(b[side] for b in hit_bands),
                     best["mult"] if best else 0,
                     best["cnt"] if best else 0,
+                )
+            )
+        # 合并分项触发（分位表里没有，但判定需要保留；不受 export verdict 限制）
+        for side, cfg in EXTRA_TRIGGERS.get(m["key"], {}).items():
+            if any(s.startswith(f"{side}:") for s in sides):
+                continue
+            spans = ", ".join("[%s, %s]" % (b[0], b[1]) for b in cfg["bands"])
+            sides.append(
+                "%s: { source: '%s', bands: [%s], best: %s, mult: %s, cnt: %d }"
+                % (
+                    side,
+                    cfg["source"],
+                    spans,
+                    cfg["best"],
+                    cfg["mult"],
+                    cfg["cnt"],
                 )
             )
         if sides:

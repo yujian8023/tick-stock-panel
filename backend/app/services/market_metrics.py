@@ -359,6 +359,13 @@ def build_overview(data_dir: str | Path) -> dict:
             extras = [e for e in (_extra_text(rows, spec) for spec in meta.get("extras", [])) if e]
             if extras:
                 payload["extras"] = extras
+            # 归一化分项的最新值：供前端「顶底命中」按原始阈值判定（如年量能≤0.6x）
+            for spec in meta.get("variants", []):
+                k = spec["key"]
+                vs = [r.get(k) for r in rows if r.get(k) is not None]
+                if vs:
+                    payload.setdefault("variant_values", {})[k] = round(
+                        float(vs[-1]), int(spec.get("digits", 2)))
             by_cat[meta["cat"]].append(payload)
 
     for c in CATEGORIES:

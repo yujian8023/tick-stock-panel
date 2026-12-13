@@ -70,8 +70,13 @@ export function TopBotHitStrip({
     const hits = keys.filter((k) => {
       const m = byKey.get(k)
       const t = SIGNAL_TRIGGERS[k][side]
-      if (!m || m.pct_roll == null || !t) return false
-      return inBand(Math.round(m.pct_roll), t)
+      if (!m || !t) return false
+      // 分项口径（如年量能倍数）用原始值判档；缺省仍用取整后的 5 年分位
+      const v = t.source
+        ? m.variant_values?.[t.source]
+        : m.pct_roll == null ? null : Math.round(m.pct_roll)
+      if (v == null) return false
+      return inBand(v, t)
     })
     return { total: keys.length, hit: hits, names: hits.map((k) => byKey.get(k)?.name ?? k) }
   }
@@ -106,7 +111,7 @@ export function TopBotHitStrip({
           <Info className="h-3 w-3 shrink-0" />
           <span>
             分母只算判定达标的指标（底 {bot.total} 个 / 顶 {top.total} 个）；
-            当前分位落在任一达标档内算一次击中
+            当前读数落在任一达标档内算一次击中
           </span>
         </div>
 
