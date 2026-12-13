@@ -11,9 +11,7 @@ export type SignalTrigger = {
 export type SignalSides = { top?: SignalTrigger; bot?: SignalTrigger }
 
 export const SIGNAL_TRIGGERS: Record<string, SignalSides> = {
-  limit_up: { top: { bands: [[95, 100]], best: 11.5, mult: 1.91, cnt: 3 } },
   above_ma20_pct: { bot: { bands: [[0, 5]], best: 11.0, mult: 1.83, cnt: 3 } },
-  max_consecutive: { top: { bands: [[95, 100]], best: 11.0, mult: 1.83, cnt: 4 } },
   erp: { top: { bands: [[5, 10], [0, 5]], best: 32.2, mult: 5.27, cnt: 3 }, bot: { bands: [[60, 80]], best: 17.2, mult: 2.81, cnt: 4 } },
   ma60_dev: { top: { bands: [[95, 100], [80, 90]], best: 12.3, mult: 2.02, cnt: 5 }, bot: { bands: [[10, 20], [5, 10], [0, 5]], best: 18.0, mult: 2.95, cnt: 2 } },
   ma250_dev: { top: { bands: [[95, 100], [80, 90]], best: 11.7, mult: 1.85, cnt: 3 }, bot: { bands: [[10, 20], [5, 10], [0, 5]], best: 31.1, mult: 4.91, cnt: 2 } },

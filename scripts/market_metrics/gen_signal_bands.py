@@ -59,6 +59,17 @@ EXTRA_TRIGGERS: dict[str, dict[str, dict]] = {
 MULT = 1.8
 TH = 6 * MULT
 
+# 2026-12-13 起从市场指标页移除的指标：不导出分档与触发，避免重跑生成器又把它们带回来。
+HIDDEN_KEYS = {
+    "score",
+    "limit_up",
+    "limit_down",
+    "max_consecutive",
+    "vol20",
+    "amount_ma20_ratio",
+    "etf_ratio20",
+}
+
 # 与 marketSignalNotes.ts 的判定一致：只有判出的方向才纳入统计，
 # 否则「判不出」的指标会因为某一档偶然超过门槛而被误算成能判顶/底。
 VERDICT_SIDES = {
@@ -71,6 +82,8 @@ VERDICT_SIDES = {
 def write_triggers(data, out: str) -> int:
     rows = []
     for m in data["metrics"]:
+        if m["key"] in HIDDEN_KEYS:
+            continue
         allowed = VERDICT_SIDES.get(m.get("verdict"), ())
         sides = []
         for side, field, bands in (
@@ -129,6 +142,8 @@ def main() -> None:
     data = json.load(open(args.src))
     out = [HEADER]
     for m in data["metrics"]:
+        if m["key"] in HIDDEN_KEYS:
+            continue
         bands = m.get("bands")
         if not bands:
             continue
@@ -144,7 +159,7 @@ def main() -> None:
 
     with open(args.out, "w") as f:
         f.write("".join(out))
-    print("written", sum(1 for m in data["metrics"] if m.get("bands")), "series ->", args.out)
+    print("written", sum(1 for m in data["metrics"] if m.get("bands") and m["key"] not in HIDDEN_KEYS), "series ->", args.out)
     print("triggers:", write_triggers(data, args.triggers), "indicators ->", args.triggers)
 
 

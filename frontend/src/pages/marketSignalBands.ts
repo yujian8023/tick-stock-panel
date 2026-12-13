@@ -13,36 +13,6 @@ export type SignalBand = {
 }
 
 export const SIGNAL_BANDS: Record<string, SignalBand[]> = {
-  score: [
-    { label: '95–100', n: 351, top: 8.5, bot: 6.0, fwd: 10.4, topCnt: 4, botCnt: 5 },
-    { label: '90–95', n: 282, top: 5.0, bot: 7.1, fwd: 16.9, topCnt: 5, botCnt: 5 },
-    { label: '80–90', n: 505, top: 6.5, bot: 5.0, fwd: 9.4, topCnt: 5, botCnt: 5 },
-    { label: '60–80', n: 966, top: 5.2, bot: 5.7, fwd: 12.4, topCnt: 5, botCnt: 5 },
-    { label: '40–60', n: 991, top: 5.3, bot: 5.0, fwd: 12.2, topCnt: 5, botCnt: 5 },
-    { label: '20–40', n: 1025, top: 5.9, bot: 6.0, fwd: 11.2, topCnt: 5, botCnt: 5 },
-    { label: '10–20', n: 496, top: 7.1, bot: 7.1, fwd: 6.9, topCnt: 5, botCnt: 5 },
-    { label: '5–10', n: 255, top: 5.9, bot: 7.1, fwd: 7.7, topCnt: 5, botCnt: 4 },
-    { label: '0–5', n: 194, top: 7.7, bot: 10.3, fwd: 10.8, topCnt: 5, botCnt: 4 },
-  ],
-  limit_up: [
-    { label: '95–100', n: 435, top: 11.5, bot: 5.7, fwd: 13.4, topCnt: 3, botCnt: 4 },
-    { label: '90–95', n: 386, top: 3.6, bot: 8.0, fwd: 14.0, topCnt: 4, botCnt: 4 },
-    { label: '80–90', n: 693, top: 5.2, bot: 6.9, fwd: 10.4, topCnt: 5, botCnt: 5 },
-    { label: '60–80', n: 1177, top: 5.9, bot: 6.0, fwd: 10.4, topCnt: 5, botCnt: 5 },
-    { label: '40–60', n: 1068, top: 5.1, bot: 4.7, fwd: 15.1, topCnt: 5, botCnt: 5 },
-    { label: '20–40', n: 835, top: 6.0, bot: 5.7, fwd: 8.8, topCnt: 4, botCnt: 5 },
-    { label: '10–20', n: 281, top: 7.1, bot: 5.7, fwd: 7.6, topCnt: 4, botCnt: 4 },
-    { label: '5–10', n: 121, top: 6.6, bot: 9.9, fwd: -0.4, topCnt: 3, botCnt: 4 },
-  ],
-  limit_down: [
-    { label: '95–100', n: 316, top: 12.7, bot: 8.2, fwd: 4.9, topCnt: 5, botCnt: 5 },
-    { label: '90–95', n: 330, top: 5.5, bot: 5.8, fwd: 8.7, topCnt: 5, botCnt: 5 },
-    { label: '80–90', n: 679, top: 5.2, bot: 5.7, fwd: 13.6, topCnt: 5, botCnt: 5 },
-    { label: '60–80', n: 1409, top: 5.0, bot: 7.5, fwd: 12.4, topCnt: 5, botCnt: 5 },
-    { label: '40–60', n: 1385, top: 5.8, bot: 6.6, fwd: 8.9, topCnt: 4, botCnt: 5 },
-    { label: '20–40', n: 733, top: 8.3, bot: 3.4, fwd: 15.6, topCnt: 3, botCnt: 2 },
-    { label: '10–20', n: 130, top: 0.0, bot: 0.0, fwd: 5.1, topCnt: 0, botCnt: 0 },
-  ],
   up_ratio: [
     { label: '95–100', n: 249, top: 6.4, bot: 14.5, fwd: 10.4, topCnt: 5, botCnt: 5 },
     { label: '90–95', n: 222, top: 5.0, bot: 6.3, fwd: 15.2, topCnt: 3, botCnt: 5 },
@@ -76,15 +46,6 @@ export const SIGNAL_BANDS: Record<string, SignalBand[]> = {
     { label: '5–10', n: 247, top: 6.9, bot: 5.7, fwd: 10.6, topCnt: 3, botCnt: 4 },
     { label: '0–5', n: 161, top: 5.6, bot: 6.8, fwd: 10.0, topCnt: 3, botCnt: 4 },
   ],
-  max_consecutive: [
-    { label: '95–100', n: 529, top: 11.0, bot: 4.3, fwd: 26.9, topCnt: 4, botCnt: 3 },
-    { label: '90–95', n: 354, top: 6.5, bot: 6.5, fwd: 21.4, topCnt: 4, botCnt: 4 },
-    { label: '80–90', n: 632, top: 7.6, bot: 5.9, fwd: 5.8, topCnt: 5, botCnt: 4 },
-    { label: '60–80', n: 1176, top: 6.3, bot: 7.7, fwd: 11.9, topCnt: 5, botCnt: 5 },
-    { label: '40–60', n: 965, top: 5.6, bot: 3.5, fwd: 14.6, topCnt: 4, botCnt: 3 },
-    { label: '20–40', n: 1025, top: 4.7, bot: 7.2, fwd: 0.1, topCnt: 4, botCnt: 5 },
-    { label: '10–20', n: 266, top: 0.0, bot: 8.3, fwd: 5.3, topCnt: 0, botCnt: 1 },
-  ],
   erp: [
     { label: '95–100', n: 657, top: 0.0, bot: 7.8, fwd: 22.5, topCnt: 0, botCnt: 2 },
     { label: '90–95', n: 404, top: 0.0, bot: 3.2, fwd: 8.5, topCnt: 0, botCnt: 2 },
@@ -106,17 +67,6 @@ export const SIGNAL_BANDS: Record<string, SignalBand[]> = {
     { label: '10–20', n: 565, top: 9.6, bot: 5.8, fwd: 8.7, topCnt: 3, botCnt: 3 },
     { label: '5–10', n: 525, top: 6.9, bot: 6.7, fwd: 20.9, topCnt: 3, botCnt: 3 },
     { label: '0–5', n: 1064, top: 8.2, bot: 10.0, fwd: 13.7, topCnt: 2, botCnt: 3 },
-  ],
-  vol20: [
-    { label: '95–100', n: 349, top: 16.9, bot: 11.5, fwd: -0.2, topCnt: 1, botCnt: 2 },
-    { label: '90–95', n: 191, top: 5.2, bot: 17.3, fwd: 23.9, topCnt: 2, botCnt: 2 },
-    { label: '80–90', n: 434, top: 7.8, bot: 9.2, fwd: 8.5, topCnt: 3, botCnt: 2 },
-    { label: '60–80', n: 719, top: 9.6, bot: 8.2, fwd: 6.6, topCnt: 4, botCnt: 5 },
-    { label: '40–60', n: 933, top: 2.9, bot: 7.4, fwd: 9.4, topCnt: 4, botCnt: 5 },
-    { label: '20–40', n: 1088, top: 5.5, bot: 4.7, fwd: 8.5, topCnt: 3, botCnt: 3 },
-    { label: '10–20', n: 508, top: 6.9, bot: 0.4, fwd: 14.2, topCnt: 3, botCnt: 1 },
-    { label: '5–10', n: 366, top: 2.5, bot: 0.5, fwd: 24.5, topCnt: 2, botCnt: 1 },
-    { label: '0–5', n: 457, top: 0.4, bot: 2.0, fwd: 14.4, topCnt: 1, botCnt: 1 },
   ],
   vol60: [
     { label: '95–100', n: 460, top: 9.1, bot: 9.3, fwd: 5.7, topCnt: 1, botCnt: 1 },
@@ -170,17 +120,6 @@ export const SIGNAL_BANDS: Record<string, SignalBand[]> = {
     { label: '40–60', n: 780, top: 3.5, bot: 12.6, fwd: 8.2, topCnt: 2, botCnt: 5 },
     { label: '20–40', n: 483, top: 1.7, bot: 6.0, fwd: 13.4, topCnt: 1, botCnt: 4 },
     { label: '10–20', n: 192, top: 0.0, bot: 15.6, fwd: 15.9, topCnt: 0, botCnt: 1 },
-  ],
-  amount_ma20_ratio: [
-    { label: '95–100', n: 202, top: 3.5, bot: 11.4, fwd: 12.0, topCnt: 3, botCnt: 4 },
-    { label: '90–95', n: 225, top: 5.3, bot: 6.7, fwd: 15.8, topCnt: 3, botCnt: 5 },
-    { label: '80–90', n: 503, top: 3.6, bot: 5.6, fwd: 12.7, topCnt: 5, botCnt: 5 },
-    { label: '60–80', n: 1062, top: 6.1, bot: 5.2, fwd: 14.3, topCnt: 5, botCnt: 5 },
-    { label: '40–60', n: 1111, top: 6.4, bot: 5.5, fwd: 9.1, topCnt: 5, botCnt: 5 },
-    { label: '20–40', n: 1066, top: 5.5, bot: 6.0, fwd: 8.0, topCnt: 5, botCnt: 5 },
-    { label: '10–20', n: 485, top: 7.4, bot: 7.4, fwd: 7.0, topCnt: 5, botCnt: 5 },
-    { label: '5–10', n: 224, top: 9.4, bot: 6.2, fwd: 10.6, topCnt: 5, botCnt: 4 },
-    { label: '0–5', n: 168, top: 9.5, bot: 5.4, fwd: 11.5, topCnt: 5, botCnt: 3 },
   ],
   avg_turnover: [
     { label: '95–100', n: 670, top: 14.9, bot: 0.0, fwd: 18.4, topCnt: 4, botCnt: 0 },
