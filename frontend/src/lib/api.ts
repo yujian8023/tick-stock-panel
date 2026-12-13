@@ -961,6 +961,15 @@ export interface MarketMetricSeries {
     axis?: 'left'
     rows: { date: string; value: number }[]
   } | null
+  /** 归一化视图（如全A成交额的近5年分位 / 年量能倍数），抽屉内可切换 */
+  variants?: {
+    key: string
+    name: string
+    unit: string
+    /** 固定在图上标注的参考水平线（如分位 20/80、倍数 1.0） */
+    bands?: number[]
+    rows: { date: string; value: number }[]
+  }[]
   /** 该指标自身最新有效值的日期 */
   as_of?: string | null
   /** 与对照指数的同期相关性（20 日变化），仅部分指标返回 */

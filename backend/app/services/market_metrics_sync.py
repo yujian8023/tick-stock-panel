@@ -198,6 +198,16 @@ def build(data_dir: Path) -> pl.DataFrame:
         (pl.col("sh_close") / pl.col("sh_close").rolling_mean(250) - 1).alias("ma250_dev"),
         (pl.col("sh_close") / pl.col("sh_close").rolling_max(250) - 1).alias("dd250"),
         (pl.col("amount_yi") / pl.col("amount_yi").rolling_mean(20)).alias("amount_ma20_ratio"),
+        # 去规模效应：成交额在近 5 年（1250 日）窗口内的百分位，以及相对 250 日均额的倍数。
+        # 绝对成交额随市场扩容长期增长（2005 年 66 亿 ≈ 2026 年 1.7 万亿），跨期只能看相对读数。
+        (pl.col("amount_yi") / pl.col("amount_yi").rolling_mean(250, min_samples=120)).alias(
+            "amount_ratio250"
+        ),
+        (
+            pl.col("amount_yi").rolling_rank(1250, method="max", min_samples=250)
+            / pl.col("amount_yi").is_not_null().cast(pl.Int32).rolling_sum(1250, min_samples=250)
+            * 100
+        ).alias("amount_pct5y"),
     ]).drop("sh_ret")
 
     if crowd_p.exists():

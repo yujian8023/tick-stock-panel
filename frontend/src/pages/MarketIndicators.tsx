@@ -396,6 +396,16 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
   >(null)
   const annos = series.data?.annotations ?? []
   const lastAnno = annos.length > 0 ? annos[annos.length - 1] : null
+  // 归一化视图（如全A成交额的近5年分位 / 年量能倍数）：默认看绝对值，可切换
+  const [variantKey, setVariantKey] = useState<string | null>(null)
+  const variants = (series.data?.variants ?? []).filter((v) => v.rows.length > 0)
+  const activeVariant = variants.find((v) => v.key === variantKey) ?? null
+  const variantNote =
+    activeVariant && metric.key === 'amount_yi'
+      ? activeVariant.key === 'amount_pct5y'
+        ? '近5年分位把不同时代的成交规模折算到同一把尺子：20% 以下偏冷、80% 以上偏热。上方的分位统计与顶底识别仍按绝对成交额口径。'
+        : '年量能倍数 = 成交额 ÷ 250 日均额：>1 高于过去一年均值、<1 低于，1.0 为均值线。上方的分位统计与顶底识别仍按绝对成交额口径。'
+      : null
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -489,6 +499,28 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
         <SignalNote metricKey={metric.key} />
 
         <div className="px-2 pt-3">
+          {variants.length > 0 && (
+            <div className="mb-1 flex flex-wrap items-center gap-1.5 px-2 text-[10px]">
+              <span className="text-muted">视图</span>
+              {[{ key: null as string | null, name: `绝对值（${metric.unit}）` }, ...variants].map((v) => {
+                const active = (v.key ?? null) === (activeVariant?.key ?? null)
+                return (
+                  <button
+                    key={v.key ?? 'abs'}
+                    type="button"
+                    onClick={() => setVariantKey(v.key ? (v.key === variantKey ? null : v.key) : null)}
+                    className={`rounded-btn border px-2 py-0.5 transition-colors ${
+                      active
+                        ? 'border-accent/60 bg-accent/10 text-accent'
+                        : 'border-border text-muted hover:border-accent/40 hover:text-accent'
+                    }`}
+                  >
+                    {v.name}
+                  </button>
+                )
+              })}
+            </div>
+          )}
           {series.data?.compare && series.data.compare.rows.length > 0 && (
             <MaCompareReadout main={series.data.rows} cmp={series.data.compare} />
           )}
@@ -499,17 +531,19 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
             </div>
           ) : series.data && series.data.rows.length > 0 ? (
             <SeriesChart
-              rows={series.data.rows}
-              mainName={metric.name}
-              p10={series.data.stats?.p10 ?? null}
-              p90={series.data.stats?.p90 ?? null}
-              color={metric.heat === 0 ? '#64748b' : LEVEL_COLOR[metric.signal_level]}
+              rows={activeVariant ? activeVariant.rows : series.data.rows}
+              mainName={activeVariant ? activeVariant.name : metric.name}
+              p10={activeVariant ? null : (series.data.stats?.p10 ?? null)}
+              p90={activeVariant ? null : (series.data.stats?.p90 ?? null)}
+              bands={activeVariant?.bands ?? null}
+              bandColor="#0284c7"
+              color={activeVariant ? '#0284c7' : metric.heat === 0 ? '#64748b' : LEVEL_COLOR[metric.signal_level]}
               overlay={series.data.overlay ?? null}
               overlays={series.data.overlays ?? null}
               compare={series.data.compare ?? null}
               annotations={series.data.annotations ?? null}
               annotationLabel={metric.key === 'ind_conc5' ? '前5行业' : undefined}
-              unit={metric.unit}
+              unit={activeVariant ? activeVariant.unit : metric.unit}
               onRangeSum={isNetSub ? setRangeSum : undefined}
               defaultRecentDays={isNetSub ? 63 : 1250}
             />
@@ -519,6 +553,10 @@ function MetricDrawer({ metric, onClose }: { metric: MarketMetricItem; onClose: 
             </div>
           )}
         </div>
+
+        {variantNote && (
+          <p className="px-4 pt-1 text-[10px] leading-relaxed text-muted">{variantNote}</p>
+        )}
 
         {series.data?.correlation && <CorrelationPanel data={series.data.correlation} />}
 
@@ -756,6 +794,8 @@ function SeriesChart({
   compare,
   annotations,
   annotationLabel = '备注',
+  bands,
+  bandColor = '#0284c7',
   unit,
   onRangeSum,
   defaultRecentDays = 1250,
@@ -773,6 +813,9 @@ function SeriesChart({
   // 日期注解（如当日前5行业名单），tooltip 底部追加一行
   annotations?: { date: string; text: string }[] | null
   annotationLabel?: string
+  // 固定在左轴上的参考水平线（归一化视图用，如分位 20/80、倍数 1.0）
+  bands?: number[] | null
+  bandColor?: string
   unit?: string
   // 启用后，时间轴区间变化时回传区间合计(供净申购这类可累加指标使用)
   onRangeSum?: (info: { start: string; end: string; sum: number; days: number } | null) => void
@@ -931,6 +974,12 @@ function SeriesChart({
             data: [
               ...(p90 !== null ? [{ yAxis: p90, name: 'P90' }] : []),
               ...(p10 !== null ? [{ yAxis: p10, name: 'P10' }] : []),
+              ...((bands ?? []).map((b) => ({
+                yAxis: b,
+                name: `${b}${unit ?? ''}`,
+                lineStyle: { color: bandColor, type: 'dashed' as const, width: 1, opacity: 0.65 },
+                label: { fontSize: 9, color: bandColor, position: 'insideEndTop' as const },
+              }))),
               { yAxis: 0, lineStyle: { color: '#cbd5e1', type: 'dotted' }, label: { show: false } },
             ],
           },
@@ -939,7 +988,7 @@ function SeriesChart({
         ...(hasOverlay ? ovSeries : []),
       ],
     }
-  }, [rows, mainName, p10, p90, color, overlay, overlays, compare, annotations, annotationLabel, unit, defaultRecentDays])
+  }, [rows, mainName, p10, p90, color, overlay, overlays, compare, annotations, annotationLabel, bands, bandColor, unit, defaultRecentDays])
 
   useEffect(() => {
     const onResize = () => instRef.current?.resize()

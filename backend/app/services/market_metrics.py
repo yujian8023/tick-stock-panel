@@ -73,8 +73,18 @@ METRICS: list[dict] = [
      "scale": 100, "desc": "相对近 250 日最高收盘的回撤，负值越深越冷", "since": "2006",
      "overlay": "sh_close", "overlay_name": "上证综指"},
     {"key": "amount_yi", "cat": "flow", "name": "全A成交额", "unit": "亿", "heat": 1, "digits": 0,
-     "desc": "当日全市场成交金额", "since": "2005",
-     "overlay": "sh_close", "overlay_name": "上证综指"},
+     "desc": "当日全市场成交金额；绝对规模随市场扩容长期增长，跨期冷热看近5年分位",
+     "since": "2005",
+     "overlay": "sh_close", "overlay_name": "上证综指",
+     # 5年分位已由卡片「冷热分位」条展示，这里不再重复，只补卡片缺的年量能
+     "extras": [
+         {"key": "amount_ratio250", "label": "年量能", "digits": 2, "unit": "x"},
+     ],
+     # 抽屉内可切换的归一化视图：同一张卡不动绝对口径，另给跨期可比的尺子
+     "variants": [
+         {"key": "amount_pct5y", "name": "近5年分位", "unit": "%", "digits": 0, "bands": [20, 80]},
+         {"key": "amount_ratio250", "name": "年量能倍数", "unit": "x", "digits": 2, "bands": [1.0]},
+     ]},
     {"key": "amount_ma20_ratio", "cat": "flow", "name": "量能放大倍数", "unit": "x", "heat": 1, "digits": 2,
      "desc": "成交额 ÷ 20日均额", "since": "2005",
      "overlay": "sh_close", "overlay_name": "上证综指"},
@@ -466,6 +476,23 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
         ]
     # 相关性面板（仅部分指标）：基于全样本 + 指数列，与前后端展示区间无关
     correlation = _tc_correlation(df) if meta.get("correlation") else None
+    # 归一化视图（如全A成交额的近5年分位 / 年量能倍数）：与主序列同日期轴，供抽屉切换
+    variants: list[dict] = []
+    for spec in (meta.get("variants") or []):
+        col = spec.get("key")
+        if not col or col not in sel.columns:
+            continue
+        vdigits = int(spec.get("digits", digits))
+        variants.append({
+            "key": col,
+            "name": spec.get("name", col),
+            "unit": spec.get("unit", ""),
+            "bands": spec.get("bands") or [],
+            "rows": [
+                {"date": str(r["date"]), "value": round(float(r[col]), vdigits)}
+                for r in sel_rows if r.get(col) is not None
+            ],
+        })
     return {
         "metric": key,
         "found": True,
@@ -478,6 +505,7 @@ def build_series(data_dir: str | Path, key: str, start: str | None = None,
         "overlays": overlays,
         "compare": compare,
         "annotations": annotations,
+        "variants": variants,
         "correlation": correlation,
         "as_of": payload.get("as_of"),
         "stats": {k: payload.get(k) for k in ("value", "pct_roll", "pct_all", "p10", "p50", "p90", "signal", "signal_level", "heat")},
