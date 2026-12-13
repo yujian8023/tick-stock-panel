@@ -21,8 +21,18 @@ from fastapi.testclient import TestClient
 
 from app.custom.assistant import actions as assistant_actions
 from app.custom.assistant import chat_service
+from app.custom.assistant import store as assistant_store
 from app.custom.assistant import tools as assistant_tools
 from app.extensions.loader import configure_backend_extensions
+
+
+@pytest.fixture(autouse=True)
+def _isolated_assistant_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """chat_stream 的审计写临时库，避免测试污染 data/user_data/assistant.db。"""
+    monkeypatch.setattr(assistant_store, "_db_path", lambda: tmp_path / "assistant.db")
+    monkeypatch.setattr(assistant_store, "_SCHEMA_READY", False)
+    yield
+    monkeypatch.setattr(assistant_store, "_SCHEMA_READY", False)
 
 # ── PendingRegistry 单元: 批准 / 拒绝 / 超时 / 未知 id ─────────────
 

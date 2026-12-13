@@ -20,6 +20,7 @@ from typing import Any
 
 from app.custom.assistant import actions as assistant_actions
 from app.custom.assistant import roles as assistant_roles
+from app.custom.assistant import store as assistant_store
 from app.custom.assistant import tools as assistant_tools
 from app.custom.assistant.prompt import build_system_prompt
 from app.custom.assistant.streaming import stream_openai_round
@@ -152,6 +153,7 @@ async def chat_stream(
     capabilities: Any = None,
     financial_scheduler: Any = None,
     user: dict | None = None,
+    session_id: str = "",
 ) -> AsyncIterator[str]:
     """执行一轮对话, 逐行 yield NDJSON 事件(见模块 __init__ 的协议注释)。
 
@@ -200,6 +202,7 @@ async def chat_stream(
         data_dir=data_dir,
         capabilities=capabilities,
         financial_scheduler=financial_scheduler,
+        user=user,
     )
 
     queue: asyncio.Queue = asyncio.Queue()
@@ -209,11 +212,17 @@ async def chat_stream(
         # 角色二次校验: 普通用户不可执行系统设置/数据变动类工具(防模型幻觉/前端绕过)
         allowed, deny_reason = assistant_roles.check_tool_allowed(name, user)
         if not allowed:
+            assistant_store.log_tool(
+                user, tool=name, args=args, status="denied", session_id=session_id,
+            )
             result = {"ok": False, "error": deny_reason}
             return result
         # 配额消耗: 回测等重资源工具按角色限次(admin 不限)
         quota_ok, quota_reason = assistant_roles.consume_tool_quota(name, user)
         if not quota_ok:
+            assistant_store.log_tool(
+                user, tool=name, args=args, status="quota", session_id=session_id,
+            )
             return {"ok": False, "error": quota_reason}
 
         call_id = assistant_actions.new_call_id()
@@ -245,6 +254,11 @@ async def chat_stream(
                     if decision == "denied"
                     else f"确认超时({int(assistant_actions.registry.timeout_s)} 秒未确认), 未执行。"
                 )
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                assistant_store.log_tool(
+                    user, tool=name, args=args, status=decision or "denied",
+                    elapsed_ms=elapsed_ms, session_id=session_id,
+                )
                 result = {"ok": False, "error": denied}
                 await queue.put({
                     "type": "tool_result",
@@ -257,6 +271,11 @@ async def chat_stream(
                 return result
         result = await assistant_tools.execute_assistant_tool(name, args, tool_ctx)
         elapsed_ms = int((time.monotonic() - started) * 1000)
+        assistant_store.log_tool(
+            user, tool=name, args=args,
+            status="ok" if result.get("ok") else "error",
+            elapsed_ms=elapsed_ms, session_id=session_id,
+        )
         event = {
             "type": "tool_result",
             "call_id": call_id,

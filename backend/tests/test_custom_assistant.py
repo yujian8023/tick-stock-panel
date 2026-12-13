@@ -7,6 +7,7 @@ SSE 流式工具循环的事件顺序与逐字 delta、历史截断、本地工�
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import polars as pl
@@ -16,8 +17,18 @@ from fastapi.testclient import TestClient
 
 from app.custom.assistant import actions as assistant_actions
 from app.custom.assistant import chat_service
+from app.custom.assistant import store as assistant_store
 from app.custom.assistant import tools as assistant_tools
 from app.extensions.loader import configure_backend_extensions
+
+
+@pytest.fixture(autouse=True)
+def _isolated_assistant_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """工具审计写临时库，避免测试污染 data/user_data/assistant.db。"""
+    monkeypatch.setattr(assistant_store, "_db_path", lambda: tmp_path / "assistant.db")
+    monkeypatch.setattr(assistant_store, "_SCHEMA_READY", False)
+    yield
+    monkeypatch.setattr(assistant_store, "_SCHEMA_READY", False)
 
 
 async def _collect(lines: list[str]) -> list[dict[str, Any]]:

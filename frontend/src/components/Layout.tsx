@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 import { useQuoteStream, useQuoteStreamStatus } from '@/lib/useQuoteStream'
 import { ToastContainer, toast } from '@/components/Toast'
 import { AlertToastContainer } from '@/components/AlertToast'
+import { clearAssistantCache } from '../custom/assistant/store'
 import { AiAnalysisHost } from '@/components/financials/AiAnalysisHost'
 import { AiReportBubble } from '@/components/financials/AiReportBubble'
 import { StockAnalysisHost } from '@/components/stock-analysis/StockAnalysisHost'
@@ -176,6 +177,8 @@ function UserBlock({ railMode }: { railMode: boolean }) {
     // 必须同时注销邮箱账号会话与面板密码会话, 否则旧会话残留导致"登出后仍保持登录态"。
     try { await api.accountLogout() } catch { /* 后端可能已无会话 */ }
     try { await api.authLogout() } catch { /* 旧面板会话可能不存在 */ }
+    // 助手会话缓存按账号分区；登出必须清空，避免同一浏览器换号后看到上一账号对话。
+    clearAssistantCache()
     qc.clear()
     navigate('/', { replace: true })
   }

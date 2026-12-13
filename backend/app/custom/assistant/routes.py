@@ -8,13 +8,15 @@ POST /api/custom/assistant/actions/{call_id}/decision
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.custom.assistant import actions as assistant_actions
+from app.custom.assistant import roles as assistant_roles
+from app.custom.assistant import store as assistant_store
 from app.custom.assistant import tools as assistant_tools
 from app.custom.assistant.chat_service import chat_stream
 from app.services.ai_provider import (
@@ -39,10 +41,29 @@ class AssistantContext(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[HistoryMessage] = Field(min_length=1, max_length=200)
     context: AssistantContext | None = None
+    session_id: str = Field(default="", max_length=64)
 
 
 class ActionDecisionRequest(BaseModel):
     approve: bool
+
+
+class SessionPayload(BaseModel):
+    """前端会话完整结构；服务端按 user_id upsert。"""
+    id: str = Field(min_length=1, max_length=64)
+    title: str = Field(default="新对话", max_length=80)
+    createdAt: float | None = None
+    updatedAt: float | None = None
+    messages: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+
+
+class MemoryPayload(BaseModel):
+    key: str = Field(min_length=1, max_length=80)
+    value: str = Field(min_length=1, max_length=2000)
+    kind: str = Field(default="explicit", max_length=16)
+    confidence: float = Field(default=0.8, ge=0.0, le=1.0)
+    source: str = Field(default="", max_length=200)
+    expires_at: float | None = None
 
 
 def build_router() -> APIRouter:
@@ -72,6 +93,7 @@ def build_router() -> APIRouter:
                 capabilities=getattr(request.app.state, "capabilities", None),
                 financial_scheduler=getattr(request.app.state, "financial_scheduler", None),
                 user=current_user,
+                session_id=req.session_id,
             )):
                 yield line + "\n"
 
@@ -80,6 +102,69 @@ def build_router() -> APIRouter:
             media_type="application/x-ndjson",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+
+    # ── 用户级会话（P0）────────────────────────────────────────────
+
+    @router.get("/sessions")
+    def list_sessions(request: Request, limit: int = 20) -> dict:
+        user = getattr(request.state, "user", None)
+        return {"sessions": assistant_store.list_sessions(user, limit=limit)}
+
+    @router.put("/sessions/{session_id}")
+    def put_session(session_id: str, req: SessionPayload, request: Request) -> dict:
+        if req.id != session_id:
+            raise HTTPException(status_code=400, detail="session_id 与 body.id 不一致")
+        user = getattr(request.state, "user", None)
+        try:
+            saved = assistant_store.save_session(user, req.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"ok": True, "session": saved}
+
+    @router.get("/sessions/{session_id}")
+    def get_session(session_id: str, request: Request) -> dict:
+        user = getattr(request.state, "user", None)
+        session = assistant_store.get_session(user, session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="会话不存在")
+        return {"session": session}
+
+    @router.delete("/sessions/{session_id}")
+    def delete_session(session_id: str, request: Request) -> dict:
+        user = getattr(request.state, "user", None)
+        deleted = assistant_store.delete_session(user, session_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="会话不存在")
+        return {"ok": True}
+
+    # ── 用户级记忆（P0 先落 API，后续 P1 接 UI）──────────────────
+
+    @router.get("/memory")
+    def list_memory(request: Request) -> dict:
+        user = getattr(request.state, "user", None)
+        return {"memory": assistant_store.list_memory(user)}
+
+    @router.put("/memory")
+    def put_memory(req: MemoryPayload, request: Request) -> dict:
+        user = getattr(request.state, "user", None)
+        saved = assistant_store.set_memory(
+            user, key=req.key, value=req.value, kind=req.kind,
+            confidence=req.confidence, source=req.source, expires_at=req.expires_at,
+        )
+        return {"ok": True, "memory": saved}
+
+    @router.delete("/memory/{key}")
+    def delete_memory(key: str, request: Request) -> dict:
+        user = getattr(request.state, "user", None)
+        if not assistant_store.delete_memory(user, key):
+            raise HTTPException(status_code=404, detail="记忆不存在")
+        return {"ok": True}
+
+    @router.get("/capabilities")
+    def capabilities(request: Request) -> dict:
+        user = getattr(request.state, "user", None)
+        return assistant_roles.capability_snapshot(user)
 
     @router.get("/status")
     def status() -> dict:

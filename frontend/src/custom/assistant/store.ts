@@ -1,14 +1,19 @@
 /**
  * AI 助手前端状态 — 会话/消息/发送编排, useSyncExternalStore 单例 store。
  *
- * 后端无状态, 会话历史仅存 localStorage(最近 20 个会话); 每轮请求把可见的
- * user/assistant 消息回传, 由后端负责截断。工具往返(footprint)只用于本地
- * 展示, 不进入请求历史。
+ * 服务端会话为权威源(按 user_id 隔离), localStorage 仅做当前账号的离线兜底;
+ * 每轮请求把可见的 user/assistant 消息回传, 由后端负责截断。工具往返
+ * (footprint)只用于本地展示, 不进入请求历史。
  */
 import { useSyncExternalStore } from 'react'
 import {
   assistantChatStream,
   decideAssistantAction,
+  deleteAssistantSession,
+  fetchAssistantAccount,
+  fetchAssistantSessions,
+  saveAssistantSession,
+  type AssistantSessionPayload,
   type AssistantChart,
   type AssistantContext,
   type AssistantEvent,
@@ -48,6 +53,7 @@ export interface AssistantSession {
   id: string
   title: string
   createdAt: number
+  updatedAt?: number
   messages: ChatMessage[]
 }
 
@@ -73,6 +79,11 @@ let state: AssistantState = {
 const listeners = new Set<() => void>()
 let abortController: AbortController | null = null
 let pageContext: AssistantContext = {}
+let storageKey: string | null = null
+let accountUid: number | null = null
+let initialized = false
+let remoteReady = false
+let syncTimer: ReturnType<typeof setTimeout> | null = null
 
 function emit() {
   for (const listener of listeners) listener()
@@ -85,17 +96,34 @@ function setState(partial: Partial<AssistantState>, persist = true) {
 }
 
 function persistSessions() {
-  try {
-    const trimmed = state.sessions
-      .slice(0, MAX_SESSIONS)
-      .map(session => ({ ...session, messages: session.messages.slice(-MAX_SESSION_MESSAGES) }))
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ sessions: trimmed, activeId: state.activeId }))
-  } catch { /* 存储满/隐私模式时静默降级为内存态 */ }
+  if (storageKey) {
+    try {
+      const trimmed = state.sessions
+        .slice(0, MAX_SESSIONS)
+        .map(session => ({ ...session, messages: session.messages.slice(-MAX_SESSION_MESSAGES) }))
+      localStorage.setItem(storageKey, JSON.stringify({ sessions: trimmed, activeId: state.activeId }))
+    } catch { /* 存储满/隐私模式时静默降级为内存态 */ }
+  }
+  scheduleServerSync()
+}
+
+function scheduleServerSync() {
+  if (!remoteReady || !accountUid || state.sending) return
+  if (syncTimer) clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => {
+    syncTimer = null
+    const session = activeSession()
+    if (!session) return
+    void saveAssistantSession(session as AssistantSessionPayload).catch(() => {
+      // 单次同步失败不阻断本地使用; 下一次持久化会重试
+    })
+  }, 700)
 }
 
 function loadSessions() {
+  if (!storageKey) return
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(storageKey)
     if (!raw) return
     const parsed = JSON.parse(raw) as { sessions?: AssistantSession[]; activeId?: string }
     if (!Array.isArray(parsed.sessions)) return
@@ -106,6 +134,69 @@ function loadSessions() {
       : sessions[0]?.id ?? ''
     state = { ...state, sessions, activeId }
   } catch { /* 损坏数据视为无历史 */ }
+}
+
+/**
+ * 启动初始化：解析当前账号 → 选本地分区 key → 拉服务端会话。
+ * 服务端非空时以服务端为准；服务端为空但本地有当前账号缓存时，保留并回传。
+ * 旧版未分区的 `assistant.sessions.v1` 不自动继承（避免跨账号泄露）。
+ */
+export async function initAssistantStore(): Promise<void> {
+  if (initialized) return
+  initialized = true
+  let account: { id: number; role: string; email?: string } | null
+  try {
+    account = await fetchAssistantAccount()
+  } catch {
+    // 账号接口异常无法判定 uid: 不读任何旧缓存, 保持内存态并在下次打开助手时重试。
+    initialized = false
+    return
+  }
+  accountUid = account?.id ?? null
+  // 只有已确认账号才使用分区 key; 未登录/旧密码会话不回退到未分区的历史,
+  // 防止账号接口短暂失败时把上一账号的浏览器缓存当成当前账号数据。
+  storageKey = accountUid ? `${STORAGE_KEY}.${accountUid}` : null
+  state = { ...state, sessions: [], activeId: '' }
+  loadSessions()
+  emit()
+  try {
+    const remote = await fetchAssistantSessions()
+    remoteReady = true
+    if (remote.length) {
+      state = {
+        ...state,
+        sessions: remote.slice(0, MAX_SESSIONS) as AssistantSession[],
+        activeId: (remote[0] as AssistantSession).id,
+      }
+    } else if (state.sessions.length) {
+      // 本账号本地缓存先保留，并异步回传（只回传当前账号分区里的数据）
+      for (const session of state.sessions) {
+        void saveAssistantSession(session as AssistantSessionPayload).catch(() => {})
+      }
+    }
+    persistSessions()
+    emit()
+  } catch {
+    // 离线/接口不可用：继续使用当前账号的本地缓存
+    remoteReady = false
+  }
+}
+
+/** 登出/切号：清空当前账号本地缓存并重置内存态，避免下一账号看到上一账号会话。 */
+export function clearAssistantCache() {
+  abortController?.abort()
+  abortController = null
+  if (syncTimer) { clearTimeout(syncTimer); syncTimer = null }
+  try {
+    if (storageKey) localStorage.removeItem(storageKey)
+    localStorage.removeItem(STORAGE_KEY)
+  } catch { /* 忽略存储异常 */ }
+  accountUid = null
+  initialized = false
+  remoteReady = false
+  storageKey = null
+  state = { sessions: [], activeId: '', open: false, sending: false }
+  emit()
 }
 
 function uid(): string {
@@ -165,7 +256,7 @@ async function runGeneration() {
   abortController = new AbortController()
   try {
     for await (const event of assistantChatStream(
-      { messages: history, context: pageContext },
+      { messages: history, context: pageContext, session_id: activeSession()?.id ?? '' },
       abortController.signal,
     )) {
       applyEvent(event, footprintId, assistantId)
@@ -348,6 +439,9 @@ export function deleteSession(id: string) {
   const sessions = state.sessions.filter(s => s.id !== id)
   const activeId = id === state.activeId ? sessions[0]?.id ?? '' : state.activeId
   setState({ sessions, activeId })
+  void deleteAssistantSession(id).catch(() => {
+    // 删除接口失败暂不阻断本地删除；下一次登录会以服务端为准
+  })
 }
 
 /** 确认卡按钮: POST 决策并立刻反馈; 后端随后以 tool_result 终态覆盖该记录。 */
@@ -393,4 +487,4 @@ export function useAssistantStore(): AssistantState {
   return useSyncExternalStore(subscribe, () => state, () => state)
 }
 
-loadSessions()
+// 会话在账号解析后才加载(见 initAssistantStore), 避免未分区旧缓存跨账号泄露。

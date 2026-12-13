@@ -163,6 +163,8 @@ class ToolContext:
     data_dir: Path | None = None
     capabilities: Any = None
     financial_scheduler: Any = None
+    user: dict[str, Any] | None = None
+    user_id: int = 0
 
     @classmethod
     def build(
@@ -175,6 +177,7 @@ class ToolContext:
         data_dir: str | Path | None = None,
         capabilities: Any = None,
         financial_scheduler: Any = None,
+        user: dict[str, Any] | None = None,
     ) -> ToolContext:
         return cls(
             repo=repo,
@@ -184,6 +187,8 @@ class ToolContext:
             data_dir=Path(data_dir) if data_dir else None,
             capabilities=capabilities,
             financial_scheduler=financial_scheduler,
+            user=user,
+            user_id=int((user or {}).get("id") or 0),
         )
 
 

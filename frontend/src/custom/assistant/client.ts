@@ -62,10 +62,53 @@ export interface AssistantContext {
   symbol?: string
 }
 
-async function requestJson<T>(path: string): Promise<T> {
-  const res = await fetch(path)
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init)
   if (!res.ok) throw new Error(`AI 助手接口请求失败: ${res.status}`)
   return res.json() as Promise<T>
+}
+
+export interface AssistantAccount {
+  user?: { id: number; role: string; email?: string }
+}
+
+export interface AssistantSessionPayload {
+  id: string
+  title: string
+  createdAt?: number
+  updatedAt?: number
+  messages: unknown[]
+}
+
+/** 当前账号 — 用于本地缓存按 uid 分区；仅 401 视为未登录，其他失败向上抛出。 */
+export async function fetchAssistantAccount(): Promise<{ id: number; role: string; email?: string } | null> {
+  const res = await fetch('/api/accounts/me')
+  if (res.status === 401) return null
+  if (!res.ok) throw new Error(`账号接口请求失败: ${res.status}`)
+  const body = await res.json() as AssistantAccount
+  return body.user ?? null
+}
+
+export async function fetchAssistantSessions(): Promise<AssistantSessionPayload[]> {
+  const body = await requestJson<{ sessions: AssistantSessionPayload[] }>('/api/custom/assistant/sessions')
+  return body.sessions ?? []
+}
+
+export async function saveAssistantSession(session: AssistantSessionPayload): Promise<void> {
+  await requestJson(`/api/custom/assistant/sessions/${encodeURIComponent(session.id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(session),
+  })
+}
+
+export async function deleteAssistantSession(sessionId: string): Promise<void> {
+  const res = await fetch(`/api/custom/assistant/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  })
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`删除会话失败: ${res.status}`)
+  }
 }
 
 export function fetchAssistantStatus(): Promise<AssistantStatus> {
@@ -89,7 +132,7 @@ export async function decideAssistantAction(callId: string, approve: boolean): P
 
 /** 对话主入口: POST NDJSON, 逐行 yield 事件; signal 支持中断。 */
 export async function* assistantChatStream(
-  body: { messages: ChatHistoryMessage[]; context?: AssistantContext },
+  body: { messages: ChatHistoryMessage[]; context?: AssistantContext; session_id?: string },
   signal?: AbortSignal,
 ): AsyncGenerator<AssistantEvent> {
   const res = await fetch('/api/custom/assistant/chat', {

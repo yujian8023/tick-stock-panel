@@ -7,7 +7,7 @@
  */
 import { useEffect } from 'react'
 import type { FrontendSlotContextMap } from '@/extensions/types'
-import { closeAssistant, setPageContext, toggleAssistant, useAssistantStore } from './store'
+import { closeAssistant, initAssistantStore, setPageContext, toggleAssistant, useAssistantStore } from './store'
 import { AssistantFloatingButton } from './ui/AssistantFloatingButton'
 import { AssistantDrawer } from './ui/AssistantDrawer'
 
@@ -42,6 +42,11 @@ const PAGE_LABELS: Record<string, string> = {
 export function AssistantLauncher(props: AnySlotContext) {
   const { pathname } = props as NavigationContext
   const { open } = useAssistantStore()
+
+  useEffect(() => {
+    // 账号解析 + 服务端会话加载只在启动时做一次；登出时 store 会重置 initialized
+    void initAssistantStore()
+  }, [])
 
   useEffect(() => {
     setPageContext({ page: PAGE_LABELS[pathname] ?? '' })
