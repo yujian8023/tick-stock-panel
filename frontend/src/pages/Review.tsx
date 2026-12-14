@@ -27,6 +27,7 @@ import { MarkdownRenderer } from '@/components/financials/MarkdownRenderer'
 import { toast } from '@/components/Toast'
 import { usePreferences } from '@/lib/useSharedQueries'
 import { useReviewState } from '@/lib/useReviewStore'
+import { setPageContext } from '@/custom/assistant/store'
 import {
   startReviewGeneration, resetReview, isReviewGenerating, cancelReviewGeneration,
   type ReviewPhase,
@@ -97,6 +98,23 @@ export function Review() {
     },
     onError: () => { /* request() 已 toast */ },
   })
+
+  useEffect(() => {
+    const activeReport = viewing ?? null
+    setPageContext({
+      page: '复盘',
+      route: '/review',
+      page_data: {
+        phase,
+        as_of: activeReport?.as_of ?? meta?.as_of ?? marketQuery.data?.as_of ?? '',
+        has_report: !!activeReport || content.length > 0,
+        report_chars: (activeReport?.content ?? content).length,
+        history_count: historyQuery.data?.reports?.length ?? 0,
+        emotion_label: activeReport?.emotion_label ?? meta?.emotion_label ?? marketQuery.data?.emotion?.label ?? '',
+        focus: focus || '',
+      },
+    }, '/review')
+  }, [phase, viewing, meta?.as_of, meta?.emotion_label, content, historyQuery.data?.reports?.length, marketQuery.data?.as_of, marketQuery.data?.emotion?.label, focus])
 
   // ===== 定时复盘 =====
   const [showSchedule, setShowSchedule] = useState(false)

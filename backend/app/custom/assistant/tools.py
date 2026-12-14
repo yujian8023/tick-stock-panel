@@ -68,6 +68,18 @@ QUICK_SUGGESTS: list[dict[str, str]] = [
         "prompt": "最近一个月市场环境(regime)状态如何演变？今天是强势还是弱势, 情绪周期处于什么阶段？",  # noqa: RUF001
     },
     {
+        "id": "review-check",
+        "group": "行情与大盘",
+        "label": "今天复盘怎么说",
+        "prompt": "读一下最近一份已归档的大盘复盘，提炼核心结论、情绪温度和明天要盯的风险点；如果没有归档就直说。",
+    },
+    {
+        "id": "metrics-check",
+        "group": "行情与大盘",
+        "label": "市场指标什么位置",
+        "prompt": "看市场指标：成交额、前5%集中度、ETF 净申购、行业拥挤度和风格比值现在分别处于什么分位，哪些最极端。",
+    },
+    {
         "id": "indices-check",
         "group": "行情与大盘",
         "label": "主要指数表现",
@@ -604,6 +616,121 @@ def _get_regime(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
         if state:
             row["state_label"] = STATE_LABELS.get(str(state), str(state))
     return {"count": len(rows), "rows": rows}
+
+
+def _get_daily_review(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    """读取用户已归档的 AI 大盘复盘，不触发生成。"""
+    from app.services import market_recap_reports
+
+    as_of = str(args.get("as_of") or "").strip()
+    max_chars = _clamp(args.get("max_chars"), 300, 4000, 1200)
+    reports = market_recap_reports.list_reports()
+    if not reports:
+        return {
+            "found": False,
+            "as_of": as_of or None,
+            "available_dates": [],
+            "note": "本地还没有归档的 AI 复盘报告；可以先用 get_market_overview 看当日事实，再决定是否生成复盘。",
+        }
+    if as_of:
+        matched = [r for r in reports if str(r.get("as_of") or "") == as_of]
+        if not matched:
+            return {
+                "found": False,
+                "as_of": as_of,
+                "available_dates": [str(r.get("as_of") or "") for r in reports[:12] if r.get("as_of")],
+                "note": "指定日期没有归档复盘，未回退到其他日期。",
+            }
+        report = matched[0]
+    else:
+        report = reports[0]
+
+    content = str(report.get("content") or "")
+    return {
+        "found": True,
+        "id": report.get("id"),
+        "as_of": report.get("as_of"),
+        "summary": report.get("summary") or "",
+        "emotion_score": report.get("emotion_score"),
+        "emotion_label": report.get("emotion_label") or "",
+        "focus": report.get("focus") or "",
+        "created_at": report.get("created_at"),
+        "content_chars": len(content),
+        "content_excerpt": content[:max_chars],
+        "truncated": len(content) > max_chars,
+        "available_dates": [str(r.get("as_of") or "") for r in reports[:12] if r.get("as_of")],
+        "note": "这是已归档的 AI 复盘原文摘录；摘要和结论以原文为准，不要补写原文没有的事件。",
+    }
+
+
+def _get_market_indicators(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    """市场指标页口径：冷热分位、读数与各分类指标。"""
+    from app.services import market_metrics
+
+    if ctx.data_dir is None:
+        raise ValueError("数据目录未就绪。")
+    data = market_metrics.build_overview(ctx.data_dir)
+    categories = data.get("categories") or []
+    if not categories:
+        return {
+            "as_of": None,
+            "count": 0,
+            "rows": [],
+            "readout": None,
+            "note": "本地暂无市场指标数据(market_metrics.parquet)。",
+        }
+
+    category = str(args.get("category") or "all")
+    if category not in {"all", *[c["key"] for c in market_metrics.CATEGORIES]}:
+        raise ValueError("category 必须是 all/trap/style/trend/flow/crowd。")
+    metric = str(args.get("metric") or "").strip().lower()
+    limit = _clamp(args.get("limit"), 1, 60, 30)
+
+    rows: list[dict[str, Any]] = []
+    for cat in categories:
+        if category != "all" and cat.get("key") != category:
+            continue
+        for m in cat.get("metrics") or []:
+            key = str(m.get("key") or "")
+            name = str(m.get("name") or "")
+            if metric and metric not in {key.lower(), name.lower()} and metric not in name.lower():
+                continue
+            rows.append({
+                "key": key,
+                "name": name,
+                "category": cat.get("key"),
+                "category_name": cat.get("name"),
+                "value": m.get("value"),
+                "unit": m.get("unit") or "",
+                "digits": m.get("digits"),
+                "heat": m.get("heat"),
+                "pct_roll": m.get("pct_roll"),
+                "pct_all": m.get("pct_all"),
+                "heat_pct": m.get("heat_pct"),
+                "signal": m.get("signal") or "",
+                "signal_level": m.get("signal_level"),
+                "as_of": m.get("as_of"),
+                "extras": m.get("extras") or [],
+                "variant_values": m.get("variant_values") or {},
+            })
+
+    # 默认先给最极端的分位，方便模型直接回答「现在热还是冷」；
+    # 指定 metric 时保持匹配结果，不再重排。
+    if not metric:
+        rows.sort(key=lambda r: abs(float(r.get("heat_pct") or 50) - 50), reverse=True)
+    rows = rows[:limit]
+    return {
+        "as_of": data.get("as_of"),
+        "updated_at": data.get("updated_at"),
+        "coverage": data.get("coverage"),
+        "readout": data.get("readout"),
+        "count": len(rows),
+        "rows": rows,
+        "note": (
+            "分位为近 5 年滚动口径(无前视)，heat=1 越高越热、heat=-1 越高越冷、heat=0 只看分位；"
+            "signal 是分档标签，不是买卖指令。"
+        ),
+    }
 
 
 def _get_abnormal(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
@@ -1953,6 +2080,8 @@ _LOCAL_TOOLS: dict[str, Callable[[dict[str, Any], ToolContext], Any]] = {
     "get_indices": _get_indices,
     "get_sector_rotation": _get_sector_rotation,
     "get_regime": _get_regime,
+    "get_daily_review": _get_daily_review,
+    "get_market_indicators": _get_market_indicators,
     "get_abnormal": _get_abnormal,
     "get_lots": _get_lots,
     "get_paper_portfolio": _get_paper_portfolio,
@@ -2111,6 +2240,31 @@ def _local_tool_schemas() -> list[dict[str, Any]]:
             "get_regime",
             "市场环境(regime)时序: 最近 N 日的强弱状态、情绪分、连板高度、晋级率/封板率与情绪周期阶段。",
             {"days": {"type": "integer", "description": "最近 N 个交易日 (1-120, 默认 30)"}},
+            [],
+        ),
+        _schema(
+            "get_daily_review",
+            "读取已归档的 AI 大盘复盘报告(复盘页口径): 日期、摘要、情绪分/标签、内容摘录与可复盘日期列表。"
+            "只读归档，不触发生成；无归档时明确返回 found=false。",
+            {
+                "as_of": {"type": "string", "description": "复盘日期 YYYY-MM-DD；为空取最新一条"},
+                "max_chars": {"type": "integer", "description": "正文摘录上限 (300-4000, 默认 1200)"},
+            },
+            [],
+        ),
+        _schema(
+            "get_market_indicators",
+            "市场指标库(市场指标页口径): 逃顶抄底、风格轮动、波动率趋势、资金流动性、行业拥挤度的"
+            "最新值、近5年滚动分位、冷热信号与分档；默认按极端分位排序。",
+            {
+                "category": {
+                    "type": "string",
+                    "enum": ["all", "trap", "style", "trend", "flow", "crowd"],
+                    "description": "分类, 默认 all",
+                },
+                "metric": {"type": "string", "description": "指标 key 或名称关键词，如 tc_top5_share / 前5%成交占比"},
+                "limit": {"type": "integer", "description": "返回指标数 (1-60, 默认 30)"},
+            },
             [],
         ),
         _schema(
@@ -2402,6 +2556,13 @@ def summarize_tool_result(name: str, payload: dict[str, Any]) -> str:
         rows = result.get("rows") or []
         latest = rows[0].get("state_label") if rows else "-"
         return f"返回 {_count()} 日 regime, 最新 {latest}"
+    if name == "get_daily_review":
+        if not result.get("found"):
+            return "没有归档复盘"
+        return f"复盘 {result.get('as_of', '-')} · {result.get('emotion_label') or '无情绪标签'}"
+    if name == "get_market_indicators":
+        readout = result.get("readout") or {}
+        return f"市场指标 {result.get('as_of', '-')} · {readout.get('signal', '无读数')} · {_count()} 项"
     if name == "get_abnormal":
         return f"返回异动 {_count()} 行"
     if name == "get_lots":

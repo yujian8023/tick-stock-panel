@@ -82,6 +82,8 @@ TOOL_CAPABILITIES: dict[str, str] = {
     "get_indices": CAP_MARKET_READ,
     "get_sector_rotation": CAP_MARKET_READ,
     "get_regime": CAP_MARKET_READ,
+    "get_daily_review": CAP_MARKET_READ,
+    "get_market_indicators": CAP_MARKET_READ,
     "get_abnormal": CAP_MARKET_READ,
     "get_factor_values": CAP_STOCK_RESEARCH,
     # 可转债（P1-A）：基础查询 free，条款研究 pro

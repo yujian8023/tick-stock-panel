@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, Loader2, Lock, RefreshCw, Search } from 'lucide-react'
 import { api, type IndexInstrument, type KlineRow, type MinuteKlineRow } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
+import { setPageContext } from '@/custom/assistant/store'
 import { useCapabilities } from '@/lib/useSharedQueries'
 import { EChartsCandlestick, type OHLC } from '@/components/EChartsCandlestick'
 import { EChartsIntraday } from '@/components/EChartsIntraday'
@@ -202,6 +203,22 @@ export function Indices() {
     : chartRows.length >= 2
       ? chartRows[chartRows.length - 2].close
       : undefined
+
+  useEffect(() => {
+    setPageContext({
+      page: '指数',
+      route: '/indices',
+      page_data: {
+        symbol: selectedSymbol,
+        name: selectedInfo?.name ?? selectedQuote?.name ?? '',
+        range_start: range.start,
+        range_end: range.end,
+        selected_date: selectedDate ?? '',
+        change_pct: selectedQuotePct ?? null,
+        daily_rows: chartRows.length,
+      },
+    }, '/indices')
+  }, [selectedSymbol, selectedInfo?.name, selectedQuote?.name, range.start, range.end, selectedDate, selectedQuotePct, chartRows.length])
 
   useEffect(() => {
     setSelectedDate(null)

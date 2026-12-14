@@ -26,6 +26,7 @@ import {
 import { CoverageNotice } from '@/components/CoverageNotice'
 import { cnToday } from '@/lib/format'
 import { QK } from '@/lib/queryKeys'
+import { setPageContext } from '@/custom/assistant/store'
 
 const cardCls =
   'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm transition-shadow hover:shadow-[0_2px_8px_hsl(var(--border)/0.5)]'
@@ -278,6 +279,25 @@ export function MarketIndicators() {
   const cats: MarketMetricCategory[] = overview.data?.categories ?? []
   const readout = overview.data?.readout
   const cov = overview.data?.coverage
+  const metricCount = cats.reduce((n, c) => n + c.metrics.length, 0)
+
+  useEffect(() => {
+    setPageContext({
+      page: '市场指标',
+      route: '/market-indicators',
+      page_data: {
+        as_of: overview.data?.as_of ?? '',
+        category_count: cats.length,
+        metric_count: metricCount,
+        readout_level: readout?.level ?? '',
+        readout_signal: readout?.signal ?? '',
+        readout_heat: readout?.heat ?? null,
+        readout_cold: readout?.cold ?? null,
+        coverage_rows: cov?.rows ?? null,
+        updated_at: overview.data?.updated_at ?? '',
+      },
+    }, '/market-indicators')
+  }, [overview.data?.as_of, overview.data?.updated_at, cats.length, metricCount, readout?.level, readout?.signal, readout?.heat, readout?.cold, cov?.rows])
 
   const activeMetric = useMemo(() => {
     if (!activeKey) return null

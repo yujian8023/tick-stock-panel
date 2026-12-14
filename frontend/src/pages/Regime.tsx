@@ -20,6 +20,7 @@ import {
   MARKET_PHASE_LABELS, MARKET_PHASE_COLORS, MARKET_PHASE_ORDER,
 } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
+import { setPageContext } from '@/custom/assistant/store'
 import { useChartTheme } from '@/lib/theme'
 import { toast } from '@/components/Toast'
 import { Modal } from '@/components/Modal'
@@ -198,6 +199,29 @@ export function Regime() {
   const rows: RegimeRow[] = history.data?.rows ?? []
   const latest = rows.length > 0 ? rows[rows.length - 1] : null
   const hasPhaseData = rows.length > 0 && rows.some(r => r.phase != null)
+
+  useEffect(() => {
+    setPageContext({
+      page: '市场环境',
+      route: '/regime',
+      page_data: (() => {
+        // prompt 只透传前 8 项, 这里按问答价值排序; streak 是当前状态连续天数, 与连板高度 max_consecutive 无关
+        let streak = 0
+        const lastState = rows.length > 0 ? rows[rows.length - 1].state : ''
+        for (let i = rows.length - 1; i >= 0 && rows[i].state === lastState; i--) streak++
+        return {
+          as_of: latest?.date ?? '',
+          state: latest?.state ?? '',
+          state_label: latest?.state ? (REGIME_STATE_LABELS[latest.state] ?? latest.state) : '',
+          score: latest?.score ?? null,
+          phase: latest?.phase ?? '',
+          streak,
+          days: rows.length,
+          range_type: typeof range === 'string' ? range : 'custom',
+        }
+      })(),
+    }, '/regime')
+  }, [range, rows, latest?.date, latest?.state, latest?.score, latest?.phase])
   const segments = phases.data?.segments ?? []
 
   // 当前阶段持续天数(末尾连续同阶段) + 当前主线(最新交易日 top3)
