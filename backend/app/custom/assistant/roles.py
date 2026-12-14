@@ -84,6 +84,9 @@ TOOL_CAPABILITIES: dict[str, str] = {
     "get_regime": CAP_MARKET_READ,
     "get_daily_review": CAP_MARKET_READ,
     "get_market_indicators": CAP_MARKET_READ,
+    # 跨菜单关系（P2-A）：实体关系与持仓重合都属于 Pro 跨域能力
+    "get_entity_relations": CAP_CROSS_DOMAIN,
+    "get_portfolio_overlap": CAP_CROSS_DOMAIN,
     "get_abnormal": CAP_MARKET_READ,
     "get_factor_values": CAP_STOCK_RESEARCH,
     # 可转债（P1-A）：基础查询 free，条款研究 pro

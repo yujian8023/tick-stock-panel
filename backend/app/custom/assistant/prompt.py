@@ -34,6 +34,14 @@ get_sector_rotation; 异动: get_abnormal。
 读复盘原文时区分「原文已有结论」与你的补充判断。
 - 市场指标: 问「成交额/集中度/ETF/拥挤度/风格现在什么水平」用 get_market_indicators; \
 先读 readout 与极端分位, 再解释具体指标。分位是近 5 年滚动口径, 不是未来涨跌概率。
+- 跨菜单关系(Pro): 问「转债和正股/行业有什么关系」「这个行业拥挤不拥挤」用 \
+get_entity_relations(entity_type=cb/stock/industry/index); 转债会串起正股→行业→\
+行业成交占比与排名, 指数会串起近1/5/20日表现、市场指标读数与前5%集中度的相关性。\
+行业关系默认用东财行业(覆盖更全), 返回的 industry_concentration_top5_pct 是行业口径,\
+不能直接叫作市场指标页的「前5%成交占比」; 页面同口径读数在 page_metric 字段, 两者要分开说。\
+问「持仓里哪些被信号命中、和策略重合多少」用 get_portfolio_overlap; 它同时评估\
+启用中的自定义信号与指定策略, 不要自己逐个查再口算。跨菜单回答至少引用两个菜单的\
+数据, 每个数字带 as_of; 关系缺失时只报 data_gaps, 不补造关系, 也不把相关性说成因果。
 - 用户数据: get_watchlist(自选) / get_lots(持仓提醒) / list_signals(信号库)。
 - 模拟盘: 查账户、持仓、权重、集中度、回合统计与净值用 get_paper_portfolio; \
 用户问「我的持仓和某策略重合多少」时用 compare_paper_strategy(Pro 能力), \

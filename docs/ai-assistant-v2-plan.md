@@ -327,6 +327,12 @@
 - 图谱查询工具与上下文包
 - 5 个跨域查询模板上线
 
+已完成（P2-A 最小闭环，先不建图数据库）：
+
+- `get_entity_relations(entity_type=cb/stock/industry/index)`：转债→正股→行业→行业成交拥挤度；指数→近 1/5/20 日表现、市场指标读数、前5%成交集中度相关性。
+- `get_portfolio_overlap(account?, strategy_id?)`：模拟盘持仓→启用中的自定义信号→指定策略，返回命中持仓、重合名单/比例/仓位；缺账户、缺信号、缺策略都写 `data_gaps`。
+- 两工具均挂 `CAP_CROSS_DOMAIN`，免费版不可见；工具总数 40。见 `docs/ai-assistant-p2a-cross-menu.md`。
+
 验收：
 
 - 每个实体有稳定 ID 和来源

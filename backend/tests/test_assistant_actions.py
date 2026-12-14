@@ -188,7 +188,12 @@ def test_decision_endpoint_rejects_unknown_call() -> None:
 
 # ── 写工具往返 ────────────────────────────────────────────────────
 
-def test_create_signal_strategy_roundtrip(tmp_path: Path) -> None:
+def test_create_signal_strategy_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 自定义信号按租户私有目录落盘（tenant.priv_base()），测试把私有根指向临时目录，
+    # 否则文件会写到全局 user_data，tmp_path 下永远为空。
+    from app.strategy import custom_signals
+
+    monkeypatch.setattr(custom_signals.tenant, "priv_base", lambda: tmp_path / "user_data")
     ctx = assistant_tools.ToolContext.build(data_dir=tmp_path)
     args = {
         "name": "放量站上20日线",

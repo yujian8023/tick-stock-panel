@@ -989,6 +989,805 @@ def _compare_paper_strategy(args: dict[str, Any], ctx: ToolContext) -> dict[str,
     }
 
 
+_INDEX_ALIASES: dict[str, str] = {
+    "上证": "000001.SH",
+    "上证指数": "000001.SH",
+    "上证综指": "000001.SH",
+    "沪深300": "000300.SH",
+    "中证1000": "000852.SH",
+    "创业板": "399006.SZ",
+    "创业板指": "399006.SZ",
+    "科创50": "000688.SH",
+    "科创板指": "000688.SH",
+    "科创综指": "000680.SH",
+}
+_INDEX_NAMES: dict[str, str] = {
+    "000001.SH": "上证综指",
+    "000300.SH": "沪深300",
+    "000852.SH": "中证1000",
+    "399006.SZ": "创业板指",
+    "000688.SH": "科创50",
+    "000680.SH": "科创综指",
+}
+_INDEX_CORR_SHORT: dict[str, str] = {
+    "000001.SH": "上证",
+    "000300.SH": "沪深300",
+    "000852.SH": "中证1000",
+    "399006.SZ": "创业板",
+    "000680.SH": "科创综指",
+}
+_RELATION_METRIC_KEYS = (
+    "tc_top5_share",
+    "amount_yi",
+    "ind_conc5",
+    "ind_dispersion",
+    "etf_net_sub_yi",
+    "large_small",
+)
+
+
+def _stock_symbol_from_code(code: str) -> str:
+    code = str(code).strip().zfill(6)
+    if code.startswith(("60", "68", "90")):
+        return f"{code}.SH"
+    if code.startswith(("00", "30", "20")):
+        return f"{code}.SZ"
+    return f"{code}.BJ"
+
+
+def _index_symbol(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        raise ValueError("index 需要指数代码或名称，如 000300.SH / 沪深300。")
+    if text in _INDEX_ALIASES:
+        return _INDEX_ALIASES[text]
+    upper = text.upper()
+    if re.fullmatch(r"\d{6}\.(SH|SZ|BJ)", upper):
+        return upper
+    if re.fullmatch(r"\d{6}", upper):
+        return f"{upper}.SZ" if upper.startswith("399") else f"{upper}.SH"
+    raise ValueError(f"无法识别指数 {text!r}；可用名称: {', '.join(sorted(_INDEX_ALIASES))}，或 6 位代码+后缀。")
+
+
+def _stock_panel_files(ctx: ToolContext, days: int) -> list[Path]:
+    if ctx.data_dir is None:
+        raise ValueError("数据目录未就绪。")
+    files = sorted(
+        (ctx.data_dir / "kline_daily_enriched").glob("date=*/part.parquet"),
+        key=lambda p: p.parent.name,
+    )
+    return files[-max(1, days):]
+
+
+def _load_stock_panel(ctx: ToolContext, days: int = 30) -> tuple[pl.DataFrame, str]:
+    """读取最近 N 个交易日的个股 enriched 快照，供跨菜单关系计算。"""
+    files = _stock_panel_files(ctx, days)
+    if not files:
+        raise ValueError("本地暂无 kline_daily_enriched 数据。")
+    frames = [pl.read_parquet(path) for path in files]
+    df = pl.concat(frames, how="diagonal_relaxed")
+    if "date" not in df.columns:
+        df = df.with_columns(
+            pl.lit(str(files[-1].parent.name.split("=", 1)[-1]).str.to_date()).alias("date")
+        )
+    as_of = str(files[-1].parent.name.split("=", 1)[-1])
+    return df.sort(["symbol", "date"]), as_of
+
+
+def _industry_map(ctx: ToolContext) -> tuple[dict[str, str], dict[str, Any]]:
+    """symbol → 行业；优先东财行业（覆盖更全），缺失时回退同花顺行业。"""
+    if ctx.data_dir is None:
+        return {}, {"found": False, "reason": "数据目录未就绪。"}
+    em = ctx.data_dir / "ext_data" / "ext_hy_em" / "part.parquet"
+    ths = ctx.data_dir / "ext_data" / "ext_hy_ths" / "part.parquet"
+    path = em if em.exists() else ths
+    source = "东财行业 ext_hy_em" if path == em else "同花顺行业 ext_hy_ths"
+    if not path.exists():
+        return {}, {"found": False, "reason": "缺少行业分类表 ext_hy_em / ext_hy_ths。"}
+    col = "所属行业" if path == em else "所属同花顺行业"
+    schema = pl.read_parquet_schema(path)
+    if "symbol" not in schema or col not in schema:
+        return {}, {"found": False, "reason": f"{source} 缺少 symbol/{col} 列。"}
+    df = pl.read_parquet(path, columns=["symbol", col])
+    df = df.filter(
+        pl.col(col).is_not_null()
+        & (pl.col(col).cast(pl.Utf8).str.strip_chars() != "")
+        & (pl.col(col).cast(pl.Utf8) != "-")
+    )
+    mapping = dict(zip(df["symbol"].cast(pl.Utf8).to_list(), df[col].cast(pl.Utf8).to_list()))
+    return mapping, {
+        "found": bool(mapping),
+        "source": source,
+        "path": str(path.relative_to(ctx.data_dir)),
+        "coverage_symbols": len(mapping),
+    }
+
+
+def _stock_change_map(ctx: ToolContext, df: pl.DataFrame) -> dict[str, dict[str, Any]]:
+    """最新交易日 symbol → close / change_pct（用前一交易日收盘计算）。"""
+    files = _stock_panel_files(ctx, 2)
+    if not files:
+        return {}
+    latest = pl.read_parquet(files[-1], columns=["symbol", "close"])
+    if len(files) < 2:
+        return {s: {"close": c} for s, c in zip(latest["symbol"].to_list(), latest["close"].to_list())}
+    prev = pl.read_parquet(files[-2], columns=["symbol", "close"]).rename({"close": "prev_close"})
+    merged = latest.join(prev, on="symbol", how="left")
+    out: dict[str, dict[str, Any]] = {}
+    for row in merged.to_dicts():
+        close = _finite_float(row.get("close"))
+        prev_close = _finite_float(row.get("prev_close"))
+        pct = round((close / prev_close - 1) * 100, 2) if close and prev_close else None
+        out[str(row.get("symbol") or "")] = {"close": close, "change_pct": pct}
+    return out
+
+
+def _industry_crowding(ctx: ToolContext, industry: str, *, include_members: bool = False) -> dict[str, Any]:
+    """行业成交额占比/排名/前5集中度；与 market_metrics 的行业拥挤度同源。"""
+    industry = str(industry or "").strip()
+    mapping, meta = _industry_map(ctx)
+    if not mapping:
+        return {"found": False, "data_gap": meta.get("reason") or "缺少行业分类表。", "source": meta}
+    df, as_of = _load_stock_panel(ctx, 2)
+    latest_date = df["date"].max()
+    current = df.filter(pl.col("date") == latest_date).select(
+        [c for c in ("symbol", "amount", "close") if c in df.columns]
+    )
+    if current.is_empty() or "amount" not in current.columns:
+        return {"found": False, "data_gap": "最新交易日缺少 amount 列。", "source": meta}
+    changes = _stock_change_map(ctx, df)
+    hy = pl.DataFrame(
+        {"symbol": list(mapping.keys()), "industry": list(mapping.values())},
+        schema={"symbol": pl.Utf8, "industry": pl.Utf8},
+    )
+    current = current.join(hy, on="symbol", how="left")
+    current = current.filter(pl.col("industry").is_not_null())
+    total_stocks = len(df.filter(pl.col("date") == latest_date))
+    agg = (
+        current.group_by("industry")
+        .agg([
+            pl.col("amount").cast(pl.Float64, strict=False).sum().alias("amount"),
+            pl.len().alias("stock_count"),
+        ])
+        .sort("amount", descending=True)
+    )
+    total_amount = float(agg["amount"].sum() or 0.0)
+    if total_amount <= 0:
+        return {"found": False, "data_gap": "行业成交额合计为 0。", "source": meta}
+    agg = agg.with_columns((pl.col("amount") / total_amount * 100).alias("share_pct"))
+    top5 = agg.head(5)
+    rows = agg.to_dicts()
+    target = next((row for row in rows if row.get("industry") == industry), None)
+    members: list[dict[str, Any]] = []
+    if include_members:
+        member_rows = (
+            current.filter(pl.col("industry") == industry)
+            .sort("amount", descending=True)
+            .head(8)
+            .to_dicts()
+        )
+        for row in member_rows:
+            symbol = str(row.get("symbol") or "")
+            quote = changes.get(symbol, {})
+            members.append({
+                "symbol": symbol,
+                "close": quote.get("close"),
+                "change_pct": quote.get("change_pct"),
+                "amount_yi": round(float(row.get("amount") or 0) / 1e8, 2),
+            })
+    result: dict[str, Any] = {
+        "found": target is not None,
+        "as_of": as_of,
+        "source": meta,
+        "industry_count": len(rows),
+        "matched_stock_count": len(current),
+        "total_stock_count": total_stocks,
+        "coverage_pct": round(len(current) / total_stocks * 100, 2) if total_stocks else 0.0,
+        "total_amount_yi": round(total_amount / 1e8, 2),
+        "concentration_top5_pct": round(float(top5["share_pct"].sum() or 0.0), 2),
+        "top5": [
+            {"industry": r.get("industry"), "share_pct": round(float(r.get("share_pct") or 0), 2)}
+            for r in top5.to_dicts()
+        ],
+        "target": None,
+        "members": members,
+        "note": (
+            "关系里的行业分类优先用东财行业（覆盖更全、粒度更细）；"
+            "市场指标页「前5行业成交占比」用同花顺行业。两者不是同一张分类表，"
+            "page_metric 单独给出页面口径，不能把两边的占比直接相等。"
+        ),
+    }
+    # 页面指标口径另列，避免把东财行业占比和同花顺行业曲线混为一谈。
+    try:
+        from app.services import market_metrics
+
+        series = market_metrics.build_series(ctx.data_dir, "ind_conc5")
+        srows = series.get("rows") or []
+        anns = series.get("annotations") or []
+        if srows:
+            result["page_metric"] = {
+                "key": "ind_conc5",
+                "name": "前5行业成交占比",
+                "value": srows[-1].get("value"),
+                "as_of": srows[-1].get("date"),
+                "top5_names": anns[-1].get("text") if anns else None,
+            }
+    except Exception:
+        pass
+    if target is not None:
+        rank = next(i for i, row in enumerate(rows, start=1) if row.get("industry") == industry)
+        result["target"] = {
+            "industry": industry,
+            "amount_yi": round(float(target.get("amount") or 0) / 1e8, 2),
+            "share_pct": round(float(target.get("share_pct") or 0), 2),
+            "rank": rank,
+            "stock_count": int(target.get("stock_count") or 0),
+        }
+    else:
+        result["data_gap"] = f"行业 {industry!r} 不在本地行业分类中，无法计算成交占比。"
+    return result
+
+
+def _index_performance(ctx: ToolContext, symbol: str) -> dict[str, Any]:
+    """指数近 1/5/20 日涨跌，以及当日成交额。"""
+    if ctx.data_dir is None:
+        return {"found": False, "data_gap": "数据目录未就绪。"}
+    files = sorted(
+        (ctx.data_dir / "kline_index_daily").glob("date=*/part.parquet"),
+        key=lambda p: p.parent.name,
+    )[-25:]
+    if not files:
+        return {"found": False, "data_gap": "本地暂无 kline_index_daily 数据。"}
+    frames = []
+    for path in files:
+        cols = [c for c in ("symbol", "date", "close", "amount") if c in pl.read_parquet_schema(path)]
+        frames.append(pl.read_parquet(path, columns=cols))
+    df = pl.concat(frames, how="diagonal_relaxed").filter(pl.col("symbol") == symbol).sort("date")
+    if df.is_empty():
+        return {"found": False, "data_gap": f"指数 {symbol} 没有本地日线。"}
+
+    def _ret(n: int) -> float | None:
+        if df.height <= n:
+            return None
+        base = _finite_float(df["close"][-n - 1])
+        last = _finite_float(df["close"][-1])
+        return round((last / base - 1) * 100, 2) if base and last else None
+
+    last_close = _finite_float(df["close"][-1])
+    prev_close = _finite_float(df["close"][-2]) if df.height > 1 else None
+    return {
+        "found": True,
+        "symbol": symbol,
+        "name": _INDEX_NAMES.get(symbol, symbol),
+        "as_of": str(df["date"][-1]),
+        "close": last_close,
+        "change_pct": round((last_close / prev_close - 1) * 100, 2) if last_close and prev_close else None,
+        "return_5d_pct": _ret(5),
+        "return_20d_pct": _ret(20),
+        "amount_yi": round(float(df["amount"][-1] or 0) / 1e8, 2) if "amount" in df.columns else None,
+        "source": "kline_index_daily",
+    }
+
+
+def _metric_rows(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for cat in data.get("categories") or []:
+        for row in cat.get("metrics") or []:
+            key = str(row.get("key") or "")
+            if key:
+                out[key] = row
+    return out
+
+
+def _index_market_links(ctx: ToolContext, symbol: str) -> dict[str, Any]:
+    """指数对应的市场指标读数，以及前5%集中度与指数的近期相关性。"""
+    from app.services import market_metrics
+
+    if ctx.data_dir is None:
+        return {"found": False, "data_gap": "数据目录未就绪。"}
+    overview = market_metrics.build_overview(ctx.data_dir)
+    rows = _metric_rows(overview)
+    metrics = []
+    for key in _RELATION_METRIC_KEYS:
+        row = rows.get(key)
+        if not row:
+            continue
+        metrics.append({
+            "key": key,
+            "name": row.get("name"),
+            "value": row.get("value"),
+            "unit": row.get("unit") or "",
+            "heat_pct": row.get("heat_pct"),
+            "pct_roll": row.get("pct_roll"),
+            "signal": row.get("signal") or "",
+            "as_of": row.get("as_of"),
+        })
+    corr = None
+    short = _INDEX_CORR_SHORT.get(symbol)
+    if short:
+        try:
+            series = market_metrics.build_series(ctx.data_dir, "tc_top5_share")
+            panel = series.get("correlation") or {}
+            item = next((i for i in panel.get("items") or [] if i.get("short") == short), None)
+            if item:
+                corr = {
+                    "metric": "tc_top5_share",
+                    "metric_name": "前5%成交占比",
+                    "index": short,
+                    **item,
+                    "window": panel.get("window"),
+                    "recent": panel.get("recent"),
+                }
+        except Exception as exc:  # 相关性只是补充，失败不阻断主关系
+            corr = {"error": f"{type(exc).__name__}: {exc}"[:100]}
+    return {
+        "found": bool(metrics),
+        "as_of": overview.get("as_of"),
+        "readout": overview.get("readout"),
+        "metrics": metrics,
+        "tc_top5_correlation": corr,
+        "data_gap": None if metrics else "本地暂无市场指标数据。",
+    }
+
+
+def _evaluate_custom_signals(
+    ctx: ToolContext,
+    holdings: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """在最新交易日评估启用的自定义信号，返回命中的持仓。"""
+    from app.strategy import custom_signals
+
+    if ctx.data_dir is None:
+        return {"signals": [], "data_gaps": ["数据目录未就绪。"]}
+    signals = [s for s in custom_signals.load_all(ctx.data_dir) if s.get("enabled") is not False]
+    if not signals:
+        return {"signals": [], "data_gaps": ["信号库为空或没有启用中的自定义信号。"]}
+    max_shift = 0
+    for sig in signals:
+        for cond in sig.get("conditions") or []:
+            max_shift = max(max_shift, int(cond.get("leftDays", 0) or 0), int(cond.get("rightDays", 0) or 0))
+    days = min(90, max(30, max_shift + 3))
+    try:
+        # 信号依赖 ma20 / vol_ratio 等预计算列；原始分区只有行情列，优先走仓库 enriched 历史。
+        panel, as_of = _load_stock_panel(ctx, 1)
+        history = None
+        if ctx.repo is not None and as_of:
+            try:
+                history = ctx.repo.get_enriched_history(date.fromisoformat(as_of), days)
+            except Exception:
+                history = None
+        if history is None or history.is_empty():
+            panel, as_of = _load_stock_panel(ctx, days)
+        else:
+            panel = history
+            as_of = str(panel["date"].max())
+        from app.factors.ext_factors import attach_ext_columns
+
+        panel = attach_ext_columns(panel, include_snapshot=True, data_dir=ctx.data_dir)
+        exprs = custom_signals.build_expressions(signals)
+        injected = custom_signals.inject(panel, exprs)
+        latest = injected.filter(pl.col("date") == injected["date"].max())
+    except Exception as exc:
+        return {"signals": [], "as_of": None, "data_gaps": [f"信号评估失败: {type(exc).__name__}: {exc}"[:140]]}
+
+    holding_codes = {str(h.get("symbol") or ""): h for h in holdings if h.get("symbol")}
+    out: list[dict[str, Any]] = []
+    gaps: list[str] = []
+    for sig in signals:
+        col = custom_signals.column_name(str(sig.get("id") or ""))
+        if col not in latest.columns:
+            gaps.append(f"信号「{sig.get('name') or sig.get('id')}」缺少依赖字段，未评估。")
+            out.append({
+                "id": sig.get("id"),
+                "name": sig.get("name"),
+                "kind": sig.get("kind"),
+                "evaluated": False,
+                "market_hit_count": None,
+                "holdings_hit": [],
+            })
+            continue
+        hit = latest.filter(pl.col(col).fill_null(False)).select("symbol")
+        hit_codes = set(hit["symbol"].to_list())
+        matched = []
+        for symbol, holding in holding_codes.items():
+            if symbol not in hit_codes:
+                continue
+            matched.append({
+                "symbol": symbol,
+                "name": holding.get("name") or "",
+                "weight_pct": holding.get("holding_weight_pct"),
+                "market_value": holding.get("market_value"),
+            })
+        out.append({
+            "id": sig.get("id"),
+            "name": sig.get("name"),
+            "kind": sig.get("kind"),
+            "evaluated": True,
+            "market_hit_count": len(hit_codes),
+            "holdings_hit": matched,
+        })
+    return {"signals": out, "as_of": as_of, "data_gaps": gaps}
+
+
+def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    """按白名单实体类型查询跨菜单关系：转债→正股→行业、股票→行业/转债、行业拥挤度、指数→市场指标。"""
+    from app.services import convertible_bond_data as cb_data
+
+    entity_type = str(args.get("entity_type") or "").strip().lower()
+    if entity_type in {"bond", "convertible", "可转债", "转债"}:
+        entity_type = "cb"
+    if entity_type in {"股指", "指数"}:
+        entity_type = "index"
+    if entity_type not in {"cb", "stock", "industry", "index"}:
+        raise ValueError("entity_type 必须是 cb/stock/industry/index。")
+    limit = _clamp(args.get("limit"), 1, 20, 8)
+    data_gaps: list[str] = []
+    relations: list[dict[str, Any]] = []
+
+    if entity_type == "cb":
+        code = _cb_code(args.get("code"))
+        detail = cb_data.bond_detail(code)
+        if not detail:
+            return {
+                "entity": {"type": "cb", "id": f"cb:{code}", "code": code, "name": None, "as_of": None},
+                "relations": [],
+                "data_gaps": [f"本地快照没有转债 {code}；可能代码有误或尚未入库。"],
+                "note": "没有关系可返回，未使用外部数据补齐。",
+            }
+        stock_code = str(detail.get("stock_code") or "").strip()
+        stock_symbol = _stock_symbol_from_code(stock_code) if stock_code else ""
+        industry = ""
+        mapping, industry_meta = _industry_map(ctx)
+        if stock_symbol:
+            industry = mapping.get(stock_symbol, "")
+        if not stock_symbol:
+            data_gaps.append("转债快照缺少正股代码，无法建立正股关系。")
+        if stock_symbol and not industry:
+            data_gaps.append("正股不在本地行业分类中，行业拥挤度无法计算。")
+        if stock_symbol:
+            changes = {}
+            try:
+                panel, _ = _load_stock_panel(ctx, 2)
+                changes = _stock_change_map(ctx, panel)
+            except Exception as exc:
+                data_gaps.append(f"正股行情读取失败: {type(exc).__name__}: {exc}"[:120])
+            quote = changes.get(stock_symbol, {})
+            relations.append({
+                "relation": "has_underlying_stock",
+                "target": {
+                    "type": "stock",
+                    "id": f"stock:{stock_symbol}",
+                    "symbol": stock_symbol,
+                    "name": detail.get("stock_name"),
+                    "close": quote.get("close"),
+                    "change_pct": quote.get("change_pct"),
+                },
+                "as_of": detail.get("trade_date"),
+                "source": "convertible_bond/cb.db",
+            })
+        if industry:
+            relations.append({
+                "relation": "belongs_to_industry",
+                "target": {"type": "industry", "id": f"industry:{industry}", "name": industry},
+                "as_of": detail.get("trade_date"),
+                "source": industry_meta.get("source"),
+            })
+            crowding = _industry_crowding(ctx, industry)
+            if crowding.get("found"):
+                relations.append({
+                    "relation": "industry_crowding",
+                    "target": {
+                        "type": "industry",
+                        "id": f"industry:{industry}",
+                        "name": industry,
+                        "share_pct": (crowding.get("target") or {}).get("share_pct"),
+                        "rank": (crowding.get("target") or {}).get("rank"),
+                        "industry_concentration_top5_pct": crowding.get("concentration_top5_pct"),
+                        "top5": crowding.get("top5"),
+                        "page_metric": crowding.get("page_metric"),
+                    },
+                    "as_of": crowding.get("as_of"),
+                    "source": f"kline_daily_enriched + {(crowding.get('source') or {}).get('source') or '东财行业'}",
+                })
+                data_gaps.extend([g for g in [crowding.get("data_gap")] if g])
+            else:
+                data_gaps.append(crowding.get("data_gap") or "行业拥挤度不可用。")
+        entity = {
+            "type": "cb",
+            "id": f"cb:{code}",
+            "code": code,
+            "name": detail.get("name"),
+            "as_of": detail.get("trade_date"),
+            "source": "convertible_bond/cb.db",
+            "facts": {
+                "price": detail.get("price"),
+                "stock_price": detail.get("stock_price"),
+                "convert_value": detail.get("convert_value"),
+                "premium_rt": detail.get("premium_rt"),
+                "dblow": detail.get("dblow"),
+                "dblow_rank": detail.get("dblow_rank"),
+                "dblow_total": detail.get("dblow_total"),
+                "rating": detail.get("rating"),
+                "curr_iss_amt": detail.get("curr_iss_amt"),
+                "redeem_dt": detail.get("redeem_dt"),
+                "flags": detail.get("flags"),
+            },
+        }
+    elif entity_type == "stock":
+        symbol = _stock_symbol_from_code(str(args.get("code") or "").strip())
+        panel, as_of = _load_stock_panel(ctx, 2)
+        changes = _stock_change_map(ctx, panel)
+        quote = changes.get(symbol, {})
+        if not quote:
+            data_gaps.append(f"最新快照没有股票 {symbol}。")
+        name = ""
+        if ctx.repo is not None:
+            try:
+                name = ctx.repo.get_name_map([symbol]).get(symbol, "")
+            except Exception:
+                name = ""
+        mapping, industry_meta = _industry_map(ctx)
+        industry = mapping.get(symbol, "")
+        if industry:
+            relations.append({
+                "relation": "belongs_to_industry",
+                "target": {"type": "industry", "id": f"industry:{industry}", "name": industry},
+                "as_of": as_of,
+                "source": industry_meta.get("source"),
+            })
+            crowding = _industry_crowding(ctx, industry)
+            if crowding.get("found"):
+                relations.append({
+                    "relation": "industry_crowding",
+                    "target": {
+                        "type": "industry",
+                        "id": f"industry:{industry}",
+                        "name": industry,
+                        "share_pct": (crowding.get("target") or {}).get("share_pct"),
+                        "rank": (crowding.get("target") or {}).get("rank"),
+                        "industry_concentration_top5_pct": crowding.get("concentration_top5_pct"),
+                        "page_metric": crowding.get("page_metric"),
+                    },
+                    "as_of": crowding.get("as_of"),
+                    "source": f"kline_daily_enriched + {(crowding.get('source') or {}).get('source') or '东财行业'}",
+                })
+            else:
+                data_gaps.append(crowding.get("data_gap") or "行业拥挤度不可用。")
+        else:
+            data_gaps.append("股票不在本地行业分类中。")
+        # 同一正股的可转债
+        try:
+            code = symbol.split(".")[0]
+            with cb_data._conn() as conn:
+                bonds = conn.execute(
+                    "SELECT code, name FROM cb_instruments WHERE stock_code=? ORDER BY code LIMIT ?",
+                    (code, limit),
+                ).fetchall()
+            for bond in bonds:
+                relations.append({
+                    "relation": "has_convertible_bond",
+                    "target": {
+                        "type": "cb",
+                        "id": f"cb:{bond['code']}",
+                        "code": bond["code"],
+                        "name": bond["name"],
+                    },
+                    "as_of": as_of,
+                    "source": "convertible_bond/cb.db",
+                })
+        except Exception as exc:
+            data_gaps.append(f"可转债关系读取失败: {type(exc).__name__}: {exc}"[:120])
+        entity = {
+            "type": "stock",
+            "id": f"stock:{symbol}",
+            "symbol": symbol,
+            "name": name or symbol,
+            "as_of": as_of,
+            "source": "kline_daily_enriched",
+            "facts": {"close": quote.get("close"), "change_pct": quote.get("change_pct")},
+        }
+    elif entity_type == "industry":
+        industry = str(args.get("code") or "").strip()
+        if not industry:
+            raise ValueError("industry 需要行业名称，如 银行 / 半导体。")
+        crowding = _industry_crowding(ctx, industry, include_members=True)
+        if crowding.get("found"):
+            relations.append({
+                "relation": "industry_crowding",
+                "target": {
+                    "type": "industry",
+                    "id": f"industry:{industry}",
+                    "name": industry,
+                    "share_pct": (crowding.get("target") or {}).get("share_pct"),
+                    "rank": (crowding.get("target") or {}).get("rank"),
+                    "industry_concentration_top5_pct": crowding.get("concentration_top5_pct"),
+                    "top5": crowding.get("top5"),
+                    "page_metric": crowding.get("page_metric"),
+                },
+                "as_of": crowding.get("as_of"),
+                "source": f"kline_daily_enriched + {(crowding.get('source') or {}).get('source') or '东财行业'}",
+            })
+            if crowding.get("members"):
+                relations.append({
+                    "relation": "top_members",
+                    "target": {"type": "stock_group", "id": f"industry:{industry}:top_members"},
+                    "items": crowding.get("members")[:limit],
+                    "as_of": crowding.get("as_of"),
+                    "source": "kline_daily_enriched",
+                })
+        else:
+            data_gaps.append(crowding.get("data_gap") or "行业拥挤度不可用。")
+        entity = {
+            "type": "industry",
+            "id": f"industry:{industry}",
+            "name": industry,
+            "as_of": crowding.get("as_of"),
+            "source": f"{(crowding.get('source') or {}).get('source') or '东财行业'} + kline_daily_enriched",
+        }
+    else:
+        symbol = _index_symbol(args.get("code"))
+        perf = _index_performance(ctx, symbol)
+        links = _index_market_links(ctx, symbol)
+        if not perf.get("found"):
+            data_gaps.append(perf.get("data_gap") or "指数行情不可用。")
+        if links.get("found"):
+            relations.append({
+                "relation": "index_market_context",
+                "target": {
+                    "type": "market_metrics",
+                    "id": "market:metrics",
+                    "metrics": links.get("metrics"),
+                    "readout": links.get("readout"),
+                },
+                "as_of": links.get("as_of"),
+                "source": "market_metrics.parquet",
+            })
+        else:
+            data_gaps.append(links.get("data_gap") or "市场指标不可用。")
+        if links.get("tc_top5_correlation"):
+            corr = links["tc_top5_correlation"]
+            if corr.get("error"):
+                data_gaps.append(f"前5%集中度相关性不可用: {corr['error']}")
+            else:
+                relations.append({
+                    "relation": "index_top5_concentration_correlation",
+                    "target": {
+                        "type": "market_metric",
+                        "id": "metric:tc_top5_share",
+                        "name": corr.get("metric_name"),
+                        "index": corr.get("index"),
+                        "pre2020": corr.get("pre2020"),
+                        "window2020": corr.get("window2020"),
+                        "recent500": corr.get("recent500"),
+                    },
+                    "as_of": links.get("as_of"),
+                    "source": "market_metrics.parquet correlation",
+                })
+        entity = {
+            "type": "index",
+            "id": f"index:{symbol}",
+            "symbol": symbol,
+            "name": perf.get("name") or _INDEX_NAMES.get(symbol, symbol),
+            "as_of": perf.get("as_of") or links.get("as_of"),
+            "source": "kline_index_daily + market_metrics.parquet",
+            "facts": {
+                "close": perf.get("close"),
+                "change_pct": perf.get("change_pct"),
+                "return_5d_pct": perf.get("return_5d_pct"),
+                "return_20d_pct": perf.get("return_20d_pct"),
+                "amount_yi": perf.get("amount_yi"),
+            },
+        }
+
+    if not relations:
+        data_gaps.append("没有建立任何跨菜单关系。")
+    return {
+        "entity": entity,
+        "as_of": entity.get("as_of"),
+        "relations": relations[:limit],
+        "data_gaps": list(dict.fromkeys(data_gaps)),
+        "note": (
+            "关系来自本地快照和行业分类表；不同关系的 as_of 可能不同，引用数字时逐个标注。"
+            "只给事实关联，不直接推断套利收益。"
+        ),
+    }
+
+
+def _get_portfolio_overlap(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    """持仓→信号→策略重合：组合视角的跨菜单关系。"""
+    snapshot = _paper_snapshot(ctx, args.get("account"))
+    data_gaps: list[str] = []
+    if not snapshot.get("initialized"):
+        return {
+            "initialized": False,
+            "account": snapshot.get("account"),
+            "holdings_count": 0,
+            "signals": [],
+            "strategy": None,
+            "links": [],
+            "data_gaps": [snapshot.get("note") or "尚未创建模拟盘账户。"],
+            "note": "没有持仓就无法计算重合；信号与策略仍可单查。",
+        }
+    holdings = snapshot.get("holdings") or []
+    as_of = snapshot.get("as_of")
+    signals = _evaluate_custom_signals(ctx, holdings)
+    data_gaps.extend(signals.get("data_gaps") or [])
+    strategy: dict[str, Any] | None = None
+    strategy_id = str(args.get("strategy_id") or "").strip()
+    if strategy_id:
+        try:
+            raw = _compare_paper_strategy(
+                {"strategy_id": strategy_id, "account": args.get("account"), "limit": 20},
+                ctx,
+            )
+            strategy = {
+                "id": strategy_id,
+                "as_of": raw.get("as_of"),
+                "selected_count": raw.get("selected_count"),
+                "overlap_count": raw.get("overlap_count"),
+                "overlap_ratio_of_holdings_pct": raw.get("overlap_ratio_of_holdings_pct"),
+                "overlap_ratio_of_selected_pct": raw.get("overlap_ratio_of_selected_pct"),
+                "overlap_weight_pct": raw.get("overlap_weight_pct"),
+                "overlap": raw.get("overlap") or [],
+                "held_not_selected": raw.get("held_not_selected") or [],
+                "selected_not_held": raw.get("selected_not_held") or [],
+            }
+        except Exception as exc:
+            data_gaps.append(f"策略 {strategy_id} 执行失败: {type(exc).__name__}: {exc}"[:140])
+    else:
+        data_gaps.append("未指定 strategy_id，本次只做持仓→信号关系；策略重合需要传入策略 id。")
+
+    links = []
+    hit_signals = [s for s in signals.get("signals") or [] if s.get("holdings_hit")]
+    if hit_signals:
+        links.append({
+            "relation": "holdings_hit_by_signals",
+            "target": {"type": "signal_group", "id": "signals:enabled"},
+            "items": [
+                {"id": s.get("id"), "name": s.get("name"), "holdings_hit": s.get("holdings_hit")}
+                for s in hit_signals
+            ],
+            "as_of": signals.get("as_of") or as_of,
+            "source": "custom_signals + paper_positions",
+        })
+    if strategy:
+        links.append({
+            "relation": "holdings_overlap_strategy",
+            "target": {
+                "type": "strategy",
+                "id": f"strategy:{strategy_id}",
+                "overlap_count": strategy.get("overlap_count"),
+                "overlap_weight_pct": strategy.get("overlap_weight_pct"),
+            },
+            "as_of": strategy.get("as_of") or as_of,
+            "source": "paper_positions + strategy engine",
+        })
+    return {
+        "initialized": True,
+        "as_of": as_of,
+        "account": snapshot.get("account"),
+        "holdings_count": len(holdings),
+        "holdings": [
+            {
+                "symbol": h.get("symbol"),
+                "name": h.get("name"),
+                "weight_pct": h.get("holding_weight_pct"),
+                "market_value": h.get("market_value"),
+            }
+            for h in holdings[:20]
+        ],
+        "signal_eval_as_of": signals.get("as_of"),
+        "signals": signals.get("signals") or [],
+        "strategy": strategy,
+        "links": links,
+        "data_gaps": list(dict.fromkeys(data_gaps)),
+        "note": (
+            "重合按证券代码精确匹配；权重按持仓市值口径。信号只代表条件在最新交易日成立，"
+            "策略只是当日选股，不是买卖指令。"
+        ),
+    }
+
+
 def _news_symbol(raw: Any) -> str:
     """消息接口只认 6 位代码；从 600519.SH / 600519 中统一抽代码。"""
     match = re.search(r"(\d{6})", str(raw or ""))
@@ -2082,6 +2881,8 @@ _LOCAL_TOOLS: dict[str, Callable[[dict[str, Any], ToolContext], Any]] = {
     "get_regime": _get_regime,
     "get_daily_review": _get_daily_review,
     "get_market_indicators": _get_market_indicators,
+    "get_entity_relations": _get_entity_relations,
+    "get_portfolio_overlap": _get_portfolio_overlap,
     "get_abnormal": _get_abnormal,
     "get_lots": _get_lots,
     "get_paper_portfolio": _get_paper_portfolio,
@@ -2264,6 +3065,38 @@ def _local_tool_schemas() -> list[dict[str, Any]]:
                 },
                 "metric": {"type": "string", "description": "指标 key 或名称关键词，如 tc_top5_share / 前5%成交占比"},
                 "limit": {"type": "integer", "description": "返回指标数 (1-60, 默认 30)"},
+            },
+            [],
+        ),
+        _schema(
+            "get_entity_relations",
+            "跨菜单实体关系(Pro): 按白名单实体类型查询稳定 ID 与事实关系。"
+            "cb=转债→正股→行业→行业成交拥挤度；stock=股票→行业/同正股转债；"
+            "industry=行业成交占比/排名/前5集中度/龙头成员；"
+            "index=指数近1/5/20日表现、关联市场指标读数、前5%集中度与指数的近期相关性。"
+            "只返回本地快照已有关系，缺什么写进 data_gaps，不推断套利收益。",
+            {
+                "entity_type": {
+                    "type": "string",
+                    "enum": ["cb", "stock", "industry", "index"],
+                    "description": "实体类型：cb 转债 / stock 股票 / industry 行业 / index 指数",
+                },
+                "code": {
+                    "type": "string",
+                    "description": "实体标识：转债 6 位代码、股票代码、行业名称、指数代码或名称(如 000300.SH / 沪深300)",
+                },
+                "limit": {"type": "integer", "description": "关系条数上限 (1-20, 默认 8)"},
+            },
+            ["entity_type", "code"],
+        ),
+        _schema(
+            "get_portfolio_overlap",
+            "跨菜单持仓重合(Pro): 模拟盘持仓→启用中的自定义信号命中→指定策略选股重合。"
+            "返回命中持仓、重合名单、持仓/策略重合比例、重合仓位与各自漏掉的标的；"
+            "未指定 strategy_id 时只做持仓→信号，策略部分写入 data_gaps。",
+            {
+                "account": {"type": "string", "description": "模拟盘账户 id，可选；默认 default 或第一个账户"},
+                "strategy_id": {"type": "string", "description": "策略 id，可选；传入时执行策略并计算重合"},
             },
             [],
         ),
@@ -2563,6 +3396,13 @@ def summarize_tool_result(name: str, payload: dict[str, Any]) -> str:
     if name == "get_market_indicators":
         readout = result.get("readout") or {}
         return f"市场指标 {result.get('as_of', '-')} · {readout.get('signal', '无读数')} · {_count()} 项"
+    if name == "get_entity_relations":
+        entity = result.get("entity") or {}
+        return f"{entity.get('type', '-')} {entity.get('name') or entity.get('symbol') or entity.get('code', '-')} · {len(result.get('relations') or [])} 条关系"
+    if name == "get_portfolio_overlap":
+        if not result.get("initialized"):
+            return "模拟盘未初始化，无法计算重合"
+        return f"持仓 {result.get('holdings_count', 0)} 只 · 信号命中 {sum(1 for s in result.get('signals') or [] if s.get('holdings_hit'))} 个 · 策略重合 {(result.get('strategy') or {}).get('overlap_count', '-')}"
     if name == "get_abnormal":
         return f"返回异动 {_count()} 行"
     if name == "get_lots":
