@@ -25,6 +25,7 @@ import { useIsAdmin } from '@/lib/useSharedQueries'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import { toNavItems } from '@/lib/listNav'
 import { withExchange } from '@/lib/symbols'
+import { setPageContext } from '@/custom/assistant/store'
 
 const cardCls =
   'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm'
@@ -157,6 +158,25 @@ export function ConvertibleBondIpo() {
 
   const summary = data?.summary
   const stages = summary?.stages ?? []
+
+  // 给 AI 助手提供当前阶段、搜索词、排序与打开抽屉的券；不传全量行，避免上下文过大。
+  useEffect(() => {
+    setPageContext({
+      page: '可转债打新助手',
+      route: '/convertible-bond/ipo',
+      page_data: {
+        stage,
+        query: dq,
+        sort: `${sortField}:${asc ? 'asc' : 'desc'}`,
+        visible_count: rows.length,
+        selected_bond: selected
+          ? `${selected.display_name || selected.bond_nm}(${selected.bond_id || selected.stock_id})`
+          : null,
+        selected_stock: selected ? `${selected.stock_nm}(${selected.stock_id})` : null,
+        fetched_at: data?.fetched_at ?? null,
+      },
+    }, '/convertible-bond/ipo')
+  }, [stage, dq, sortField, asc, rows.length, selected, data?.fetched_at])
 
   // 申购提醒只在申购当天出现：不做提前预告、不做盘后补发。
   // 申购日以生命周期落库值为准（源接口当天失败也不影响），回落到行上的 apply_date。

@@ -465,8 +465,17 @@ function patchConfirmStatus(callId: string, status: ToolCallStatus) {
 }
 
 /** 页面上下文由插槽组件上报(仅影响后续轮次), 用户可见于足迹中由后端回显。 */
-export function setPageContext(context: AssistantContext) {
-  pageContext = context
+/**
+ * 上报页面上下文。route 相同才合并，避免跨页面残留上一页的筛选/选中；
+ * 新路由只保留本次传入的 page 基础信息，页面组件再补充 page_data。
+ */
+export function setPageContext(context: AssistantContext, route?: string) {
+  const nextRoute = route ?? context.route
+  if (nextRoute && pageContext.route !== nextRoute) {
+    pageContext = { ...context, route: nextRoute }
+    return
+  }
+  pageContext = { ...pageContext, ...context, ...(nextRoute ? { route: nextRoute } : {}) }
 }
 
 function findLastIndex<T>(items: T[], predicate: (item: T) => boolean): number {

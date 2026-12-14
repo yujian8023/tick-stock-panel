@@ -1176,10 +1176,277 @@ async def _sync_data(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
     }
 
 
+# ----------------------------------------------------------------
+# 可转债（双低 / 单券 / 打新 / K线）— P1-A 菜单能力
+# ----------------------------------------------------------------
+_CB_RATINGS = {"AA-", "AA", "AA+", "AAA"}
+
+
+def _cb_code(value: Any) -> str:
+    code = str(value or "").strip()
+    if not re.fullmatch(r"\d{5,6}", code):
+        raise ValueError(f"无效的转债代码: {code!r}（示例: 128142 / 113052）")
+    return code.zfill(6)
+
+
+def _cb_dual_row(row: dict[str, Any]) -> dict[str, Any]:
+    """双低行裁剪 + 单位归一；成交额估算值转亿元，避免模型把元当万元。"""
+    out = {
+        key: row.get(key)
+        for key in (
+            "rank", "code", "name", "stock_code", "stock_name", "price", "stock_price",
+            "convert_price", "convert_value", "premium_rt", "dblow", "rating",
+            "curr_iss_amt", "convert_dt", "maturity_dt", "redeem_dt",
+            "adjust_count_days", "stale",
+        )
+    }
+    amount = _finite_float(row.get("amount_est"))
+    out["amount_est_yi"] = round(amount / 1e8, 3) if amount is not None else None
+    return _clean_obj(out)
+
+
+def _get_cb_dual_low(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    from app.services import convertible_bond_data as cb_data
+
+    n = _clamp(args.get("n"), 1, 100, 20)
+    min_rating = str(args.get("min_rating") or "AA-").strip().upper()
+    if min_rating not in _CB_RATINGS:
+        raise ValueError(f"min_rating 必须是 {sorted(_CB_RATINGS)} 之一。")
+    price_min = _finite_float(args.get("price_min"))
+    price_max = _finite_float(args.get("price_max"))
+    price_min = 80.0 if price_min is None else price_min
+    price_max = 130.0 if price_max is None else price_max
+    if price_min < 0 or price_max > 1000 or price_min >= price_max:
+        raise ValueError("价格区间无效：需满足 0 ≤ price_min < price_max ≤ 1000。")
+    min_scale = _finite_float(args.get("min_scale"))
+    min_scale = 2.0 if min_scale is None else max(0.0, min_scale)
+    min_amount = _finite_float(args.get("min_amount"))
+    min_amount = 1000.0 if min_amount is None else max(0.0, min_amount)
+    exclude_redeem = args.get("exclude_redeem", True)
+    exclude_not_convertible = args.get("exclude_not_convertible", True)
+
+    payload = cb_data.dual_low_payload(
+        n=n, min_rating=min_rating, price_min=price_min, price_max=price_max,
+        min_scale=min_scale, min_amount=min_amount,
+        exclude_redeem=bool(exclude_redeem),
+        exclude_not_convertible=bool(exclude_not_convertible),
+    )
+    rows = payload.get("rows") or []
+    return {
+        "trade_date": payload.get("trade_date"),
+        "count": len(rows),
+        "pool_count": payload.get("pool_count", len(rows)),
+        "n": n,
+        "rows": [_cb_dual_row(r) for r in rows[:n]],
+        "market_temp": _clean_obj(payload.get("market_temp")),
+        "filters": _clean_obj(payload.get("filters")),
+        "excluded": _clean_obj(payload.get("excluded") or {}),
+        "note": payload.get("note"),
+        "error": payload.get("error"),
+        "note_units": "价格/转股价值为元；溢价率与双低值为百分点；剩余规模为亿元；amount_est_yi 为亿元（volume×close 估算，仅展示）。",
+    }
+
+
+def _get_cb_detail(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    from app.services import convertible_bond_data as cb_data
+
+    code = _cb_code(args.get("code"))
+    detail = cb_data.bond_detail(code)
+    if not detail:
+        return {"code": code, "note": "本地快照没有该转债；可能代码有误或尚未入库。", "rows": []}
+    amount = _finite_float(detail.get("amount_est"))
+    return {
+        "code": detail.get("code"),
+        "name": detail.get("name"),
+        "stock_code": detail.get("stock_code"),
+        "stock_name": detail.get("stock_name"),
+        "trade_date": detail.get("trade_date"),
+        "market_trade_date": detail.get("market_trade_date"),
+        "stale": detail.get("stale"),
+        "price": detail.get("price"),
+        "stock_price": detail.get("stock_price"),
+        "convert_price": detail.get("convert_price"),
+        "convert_value": detail.get("convert_value"),
+        "premium_rt": detail.get("premium_rt"),
+        "dblow": detail.get("dblow"),
+        "dblow_rank": detail.get("dblow_rank"),
+        "dblow_total": detail.get("dblow_total"),
+        "amount_est_yi": round(amount / 1e8, 3) if amount is not None else None,
+        "rating": detail.get("rating"),
+        "curr_iss_amt": detail.get("curr_iss_amt"),
+        "issue_scale": detail.get("issue_scale"),
+        "convert_dt": detail.get("convert_dt"),
+        "maturity_dt": detail.get("maturity_dt"),
+        "redeem_dt": detail.get("redeem_dt"),
+        "list_date": detail.get("list_date"),
+        "delist_date": detail.get("delist_date"),
+        "days_to_maturity": detail.get("days_to_maturity"),
+        "days_to_convert": detail.get("days_to_convert"),
+        "terms_available": bool(detail.get("redeem_tc") or detail.get("adjust_tc") or detail.get("put_tc")),
+        "flags": _clean_obj(detail.get("flags")),
+        "kline_last_date": detail.get("kline_last_date"),
+        "kline_rows": detail.get("kline_rows"),
+        "note_units": "价格/转股价值为元；溢价率与双低值为百分点；剩余规模为亿元；amount_est_yi 为亿元（估算，仅展示）。",
+    }
+
+
+def _get_cb_terms(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    from app.services import convertible_bond_data as cb_data
+
+    code = _cb_code(args.get("code"))
+    detail = cb_data.bond_detail(code)
+    if not detail:
+        return {"code": code, "note": "本地快照没有该转债，无法读取条款。", "terms": {}}
+    terms = {
+        "redeem_tc": detail.get("redeem_tc"),
+        "adjust_tc": detail.get("adjust_tc"),
+        "put_tc": detail.get("put_tc"),
+    }
+    return {
+        "code": detail.get("code"),
+        "name": detail.get("name"),
+        "stock_name": detail.get("stock_name"),
+        "trade_date": detail.get("trade_date"),
+        "stale": detail.get("stale"),
+        "terms": terms,
+        "redeem_dt": detail.get("redeem_dt"),
+        "maturity_dt": detail.get("maturity_dt"),
+        "convert_dt": detail.get("convert_dt"),
+        "days_to_maturity": detail.get("days_to_maturity"),
+        "flags": _clean_obj(detail.get("flags")),
+        "note": "条款原文来自东财可转债列表；只做条款摘录，不构成是否强赎/下修的判断。",
+    }
+
+
+def _get_cb_ipo_calendar(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    from app.services import convertible_bond as cb_service
+
+    stage = str(args.get("stage") or "all").strip().upper()
+    if stage not in {"ALL", "10", "20", "50", "80", "90", "N"}:
+        raise ValueError("stage 必须是 all/10/20/50/80/90/N 之一。")
+    query = str(args.get("q") or "").strip().upper()
+    limit = _clamp(args.get("limit"), 1, 50, 20)
+
+    payload = cb_service.get_ipo_payload(force=False)
+    rows = list(payload.get("rows") or [])
+    if stage != "ALL":
+        rows = [r for r in rows if str(r.get("stage") or "").upper() == stage]
+    if query:
+        rows = [
+            r for r in rows
+            if query in str(r.get("bond_id") or "").upper()
+            or query in str(r.get("bond_nm") or "").upper()
+            or query in str(r.get("stock_id") or "").upper()
+            or query in str(r.get("stock_nm") or "").upper()
+            or query in str(r.get("display_name") or "").upper()
+        ]
+
+    def _score(v: Any) -> float:
+        number = _finite_float(v)
+        return number if number is not None else -1.0
+
+    rows.sort(
+        key=lambda r: (
+            int(r.get("stage_rank") or 0),
+            _score(r.get("score") if r.get("score") is not None else r.get("score_base")),
+        ),
+        reverse=True,
+    )
+    matched = len(rows)
+    out: list[dict[str, Any]] = []
+    for r in rows[:limit]:
+        lifecycle = r.get("lifecycle") or {}
+        out.append(_clean_obj({
+            "bond_id": r.get("bond_id"),
+            "bond_nm": r.get("bond_nm"),
+            "display_name": r.get("display_name"),
+            "stock_id": r.get("stock_id"),
+            "stock_nm": r.get("stock_nm"),
+            "stage": r.get("stage"),
+            "stage_label": r.get("stage_label"),
+            "progress_text": r.get("progress_text"),
+            "progress_dt": r.get("progress_dt"),
+            "record_dt": r.get("record_dt"),
+            "apply_date": r.get("apply_date"),
+            "list_date": r.get("list_date"),
+            "rating": r.get("rating"),
+            "issue_scale_yi": r.get("amount"),
+            "score": r.get("score"),
+            "score_base": r.get("score_base"),
+            "trend_score": r.get("trend_score"),
+            "trend_flag": r.get("trend_flag"),
+            "cb_amount": r.get("cb_amount"),
+            "pma_rt": r.get("pma_rt"),
+            "apply10": r.get("apply10"),
+            "lucky_draw_rt": r.get("lucky_draw_rt"),
+            "good_flags": r.get("good_flags"),
+            "risk_flags": r.get("risk_flags"),
+            "progress_full": r.get("progress_full"),
+            "lifecycle": {
+                key: lifecycle.get(key)
+                for key in (
+                    "status", "agree_dt", "record_dt", "apply_date", "list_date",
+                    "agree_next_open", "record_open", "apply_open", "list_open_stock",
+                    "list_open_cb", "trend_flag", "trend_score",
+                )
+            },
+        }))
+    body: dict[str, Any] = {
+        "fetched_at": payload.get("fetched_at"),
+        "stale": payload.get("stale"),
+        "partial": payload.get("partial", False),
+        "source": payload.get("source"),
+        "stage": stage,
+        "matched": matched,
+        "count": len(out),
+        "limit": limit,
+        "summary": _clean_obj(payload.get("summary") or {}),
+        "rows": out,
+        "disclaimer": payload.get("disclaimer"),
+        "note_units": "issue_scale_yi 为发行规模（亿元）；cb_amount 为百元含权（元/100 元正股市值）；pma_rt 为现价比转股价（%）；score 为综合评分。",
+    }
+    if payload.get("coverage_note"):
+        body["coverage_note"] = payload.get("coverage_note")
+    if payload.get("error"):
+        body["error"] = payload.get("error")
+    if not out:
+        body["note"] = "当前筛选没有待发转债；可放宽 stage 或 q。"
+    return body
+
+
+def _get_cb_kline(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    from app.services import convertible_bond_data as cb_data
+
+    code = _cb_code(args.get("code"))
+    days = _clamp(args.get("days"), 30, 400, 120)
+    rows = cb_data.bond_kline(code, days=days)
+    detail = cb_data.bond_detail(code) or {}
+    name = str(detail.get("name") or "")
+    if not rows:
+        return {"code": code, "name": name, "count": 0, "rows": [], "note": "本地没有该转债日线，可能尚未回补或已退市。"}
+    result: dict[str, Any] = {
+        "code": code,
+        "name": name,
+        "count": len(rows),
+        "rows": _clean_obj(rows),
+        "kline_last_date": rows[-1].get("trade_date") or rows[-1].get("date"),
+        "note_units": "OHLC 为元，volume 为源接口口径；日K图由前端自动渲染。",
+    }
+    chart = _daily_kline_chart_payload(code, name, rows)
+    if chart is not None:
+        result["charts"] = [chart]
+    return result
+
+
 _LOCAL_TOOLS: dict[str, Callable[[dict[str, Any], ToolContext], Any]] = {
     "get_stock_quote": _get_stock_quote,
     "get_stock_daily": _get_stock_daily,
     "get_stock_analysis": _get_stock_analysis,
+    "get_cb_dual_low": _get_cb_dual_low,
+    "get_cb_detail": _get_cb_detail,
+    "get_cb_terms": _get_cb_terms,
+    "get_cb_ipo_calendar": _get_cb_ipo_calendar,
+    "get_cb_kline": _get_cb_kline,
     "get_financials": _get_financials,
     "get_watchlist": _get_watchlist,
     "get_market_overview": _get_market_overview,
@@ -1244,6 +1511,58 @@ def _local_tool_schemas() -> list[dict[str, Any]]:
             "个股分析: 基于 120 日日线计算 11 类关键价位(支撑/压力/枢轴/布林等)与文字摘要, 附最新行情快照。",
             {"symbol": {"type": "string", "description": "证券代码"}},
             ["symbol"],
+        ),
+        _schema(
+            "get_cb_dual_low",
+            "可转债双低榜单（双低页口径）: 按双低值升序返回前 N 只，附价格中位数/溢价率中位数/折价券数量。"
+            "双低值 = 价格(元)+溢价率(百分点)；默认只保留评级≥AA-、价格 80-130、剩余规模≥2亿、"
+            "成交额≥1000万、排除强赎与未进转股期的券。",
+            {
+                "n": {"type": "integer", "description": "返回前 N 只 (1-100, 默认 20)"},
+                "min_rating": {"type": "string", "enum": ["AA-", "AA", "AA+", "AAA"], "description": "最低评级, 默认 AA-"},
+                "price_min": {"type": "number", "description": "价格下限（元），默认 80"},
+                "price_max": {"type": "number", "description": "价格上限（元），默认 130"},
+                "min_scale": {"type": "number", "description": "剩余规模下限（亿元），默认 2"},
+                "min_amount": {"type": "number", "description": "成交额下限（万元，估算口径），默认 1000"},
+                "exclude_redeem": {"type": "boolean", "description": "排除已公告强赎，默认 true"},
+                "exclude_not_convertible": {"type": "boolean", "description": "排除未进转股期，默认 true"},
+            },
+            [],
+        ),
+        _schema(
+            "get_cb_detail",
+            "单只可转债基础快照: 价格、正股价、转股价、转股价值、溢价率、双低值及全市场排名、"
+            "评级、剩余规模、转股/到期/强赎日期、距到期天数与状态标记。code 为 5-6 位转债代码。",
+            {"code": {"type": "string", "description": "转债代码, 如 128142 / 113052"}},
+            ["code"],
+        ),
+        _schema(
+            "get_cb_terms",
+            "单只可转债条款（Pro）: 强赎/下修/回售条款原文、强赎登记日、到期与转股日期、"
+            "是否已公告强赎/是否在转股期/是否折价。只摘录条款，不替用户判断是否强赎或下修。",
+            {"code": {"type": "string", "description": "转债代码, 如 128142"}},
+            ["code"],
+        ),
+        _schema(
+            "get_cb_ipo_calendar",
+            "可转债打新助手（上市前）: 待发转债的阶段、评分、发行规模、百元含权、现价比转股价、"
+            "股权登记日/申购日/上市日、抢权与风险标记。stage: 10=董事会预案 20=股东大会批准 "
+            "50=交易所受理 80=上市委通过 90=同意注册 N=发行公告·申购。",
+            {
+                "stage": {"type": "string", "enum": ["all", "10", "20", "50", "80", "90", "N"], "description": "阶段筛选, 默认 all"},
+                "q": {"type": "string", "description": "按转债/正股代码或名称模糊搜索"},
+                "limit": {"type": "integer", "description": "返回行数 (1-50, 默认 20)"},
+            },
+            [],
+        ),
+        _schema(
+            "get_cb_kline",
+            "单只可转债日线（本地 cb_kline_daily）: OHLCV, 附前端蜡烛图。用于回答某只转债最近走势。",
+            {
+                "code": {"type": "string", "description": "转债代码, 如 128142"},
+                "days": {"type": "integer", "description": "最近 N 根日线 (30-400, 默认 120)"},
+            },
+            ["code"],
         ),
         _schema(
             "get_financials",
@@ -1486,6 +1805,16 @@ def summarize_tool_result(name: str, payload: dict[str, Any]) -> str:
         return f"返回 {_count()} 个交易日日线"
     if name == "get_stock_analysis":
         return "完成个股关键价位分析"
+    if name == "get_cb_dual_low":
+        return f"双低榜 {_count()} 只 · 快照 {result.get('trade_date') or '-'}"
+    if name == "get_cb_detail":
+        return f"返回 {result.get('name') or result.get('code', '-')} 转债快照"
+    if name == "get_cb_terms":
+        return f"返回 {result.get('name') or result.get('code', '-')} 条款"
+    if name == "get_cb_ipo_calendar":
+        return f"待发 {result.get('matched', 0)} 只 · 返回 {result.get('count', 0)} 只"
+    if name == "get_cb_kline":
+        return f"返回 {_count()} 根转债日线"
     if name == "get_financials":
         return f"返回 {result.get('table', '财务')} 近 {_count()} 期"
     if name == "get_watchlist":

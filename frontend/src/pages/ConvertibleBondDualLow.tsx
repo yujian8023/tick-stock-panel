@@ -9,7 +9,7 @@
  * 2. 成交额是 volume×close 估算，只做展示，不进任何信号；
  * 3. 回测的转股价用当前值近似，历史溢价率存在系统性高估，结论看四档敏感性方向。
  */
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, BookOpen, ChevronDown, Info, Loader2, RefreshCw } from 'lucide-react'
 import { api, type CbBacktestMetrics, type CbBacktestParams, type CbBacktestResult, type CbDualLowResponse, type CbDualLowRow } from '@/lib/api'
@@ -17,6 +17,7 @@ import { useECharts } from '@/pages/backtest/charts/useECharts'
 import { useChartTheme } from '@/lib/theme'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import { BondPreviewDialog } from '@/components/BondPreviewDialog'
+import { setPageContext } from '@/custom/assistant/store'
 import type { EChartsOption } from 'echarts'
 
 const cardCls =
@@ -914,6 +915,27 @@ export function ConvertibleBondDualLow() {
     })
   }, [data, sort])
   const top = useMemo(() => sortedRows.slice(0, n), [sortedRows, n])
+
+  // 给 AI 助手提供当前筛选与选中转债；弹窗选中时同时给出正股，便于直接追问。
+  useEffect(() => {
+    setPageContext({
+      page: '可转债双低榜单',
+      route: '/convertible-bond/dual-low',
+      page_data: {
+        tab,
+        n,
+        min_rating: minRating,
+        price_min: priceMin,
+        price_max: priceMax,
+        min_scale: minScale,
+        exclude_redeem: excludeRedeem,
+        sort: sort ? `${sort.key}:${sort.dir}` : 'dblow:asc',
+        selected_bond: bondPreview ? `${bondPreview.name ?? ''}(${bondPreview.code})` : null,
+        selected_stock: preview ? `${preview.name}(${preview.symbol})` : null,
+        trade_date: data?.trade_date ?? null,
+      },
+    }, '/convertible-bond/dual-low')
+  }, [tab, n, minRating, priceMin, priceMax, minScale, excludeRedeem, sort, bondPreview, preview, data?.trade_date])
 
   // 弹窗内左右切股：用全部候选的正股（按 symbol 去重），而不是仅当前展示的 N 只，
   // 免得切到榜尾就断档。

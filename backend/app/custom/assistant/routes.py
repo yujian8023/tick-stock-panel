@@ -36,6 +36,8 @@ class HistoryMessage(BaseModel):
 class AssistantContext(BaseModel):
     page: str = Field(default="", max_length=100)
     symbol: str = Field(default="", max_length=32)
+    route: str = Field(default="", max_length=120)
+    page_data: dict[str, str | int | float | bool | None] = Field(default_factory=dict, max_length=12)
 
 
 class ChatRequest(BaseModel):

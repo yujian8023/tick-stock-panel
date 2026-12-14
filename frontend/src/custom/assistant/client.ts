@@ -60,6 +60,9 @@ export interface ChatHistoryMessage {
 export interface AssistantContext {
   page?: string
   symbol?: string
+  route?: string
+  /** 当前页面筛选/选中状态；仅作为模型的数据线索，长度由后端提示词侧再裁剪。 */
+  page_data?: Record<string, string | number | boolean | null>
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {

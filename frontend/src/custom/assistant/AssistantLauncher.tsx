@@ -35,6 +35,8 @@ const PAGE_LABELS: Record<string, string> = {
   '/signals': '信号库',
   '/review': '复盘',
   '/indices': '指数',
+  '/convertible-bond/dual-low': '可转债双低榜单',
+  '/convertible-bond/ipo': '可转债打新助手',
   '/data': '数据',
   '/settings': '设置',
 }
@@ -49,7 +51,7 @@ export function AssistantLauncher(props: AnySlotContext) {
   }, [])
 
   useEffect(() => {
-    setPageContext({ page: PAGE_LABELS[pathname] ?? '' })
+    setPageContext({ page: PAGE_LABELS[pathname] ?? '' }, pathname)
   }, [pathname])
 
   useEffect(() => {

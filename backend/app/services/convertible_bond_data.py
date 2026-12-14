@@ -21,6 +21,7 @@ import logging
 import sqlite3
 import threading
 import time
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -554,6 +555,107 @@ def dual_low_payload(
         },
         "note": "双低值 = 价格 + 溢价率；成交额为 volume×close 估算，仅展示",
     }
+
+
+def bond_detail(code: str, trade_date: str | None = None) -> dict[str, Any] | None:
+    """单只转债快照 + 条款 + 双低排名（供 AI 助手单券问答）。
+
+    ``trade_date`` 为空时取全市场最新快照日；若该券在最新日缺失（停牌/退市），
+    回退到该券最近一个有快照的交易日，并在返回体标 ``stale=True``。
+    """
+    code = str(code).strip().zfill(6)
+    with _conn() as conn:
+        market_date = trade_date
+        if not market_date:
+            hit = conn.execute("SELECT MAX(trade_date) AS d FROM cb_snapshot").fetchone()
+            market_date = hit["d"] if hit else None
+        if not market_date:
+            return None
+        snap = conn.execute(
+            "SELECT * FROM cb_snapshot WHERE trade_date=? AND code=?",
+            (market_date, code),
+        ).fetchone()
+        used_date = market_date
+        if snap is None:
+            snap = conn.execute(
+                "SELECT * FROM cb_snapshot WHERE code=? ORDER BY trade_date DESC LIMIT 1",
+                (code,),
+            ).fetchone()
+            used_date = snap["trade_date"] if snap else None
+        if snap is None:
+            return None
+        inst_row = conn.execute("SELECT * FROM cb_instruments WHERE code=?", (code,)).fetchone()
+        inst = dict(inst_row) if inst_row else {}
+        snap_row = dict(snap)
+        # 双低排名只在当前快照日内计算；空值不参与排名
+        rank_row = conn.execute(
+            "SELECT COUNT(*) AS n FROM cb_snapshot WHERE trade_date=? AND dblow IS NOT NULL AND dblow<=?",
+            (used_date, snap_row.get("dblow")),
+        ).fetchone()
+        total_row = conn.execute(
+            "SELECT COUNT(*) AS n FROM cb_snapshot WHERE trade_date=? AND dblow IS NOT NULL",
+            (used_date,),
+        ).fetchone()
+        kline_hit = conn.execute(
+            "SELECT MAX(trade_date) AS d, COUNT(*) AS n FROM cb_kline_daily WHERE code=?",
+            (code,),
+        ).fetchone()
+
+    merged = {
+        "code": code,
+        "name": inst.get("name"),
+        "stock_code": inst.get("stock_code"),
+        "stock_name": inst.get("stock_name"),
+        "price": snap_row.get("price"),
+        "stock_price": snap_row.get("stock_price"),
+        "convert_price": snap_row.get("convert_price"),
+        "convert_value": snap_row.get("convert_value"),
+        "premium_rt": snap_row.get("premium_rt"),
+        "dblow": snap_row.get("dblow"),
+        "amount_est": snap_row.get("amount_est"),
+        "rating": inst.get("rating"),
+        "curr_iss_amt": inst.get("curr_iss_amt"),
+        "issue_scale": inst.get("issue_scale"),
+        "convert_dt": inst.get("convert_dt"),
+        "maturity_dt": inst.get("maturity_dt"),
+        "redeem_dt": inst.get("redeem_dt"),
+        "list_date": inst.get("list_date"),
+        "delist_date": inst.get("delist_date"),
+        "redeem_tc": inst.get("redeem_tc"),
+        "adjust_tc": inst.get("adjust_tc"),
+        "put_tc": inst.get("put_tc"),
+        "adjust_count_days": snap_row.get("adjust_count_days"),
+        "stale": used_date != market_date,
+        "trade_date": used_date,
+        "market_trade_date": market_date,
+        "dblow_rank": rank_row["n"] if rank_row and snap_row.get("dblow") is not None else None,
+        "dblow_total": total_row["n"] if total_row else None,
+        "kline_last_date": kline_hit["d"] if kline_hit else None,
+        "kline_rows": kline_hit["n"] if kline_hit else 0,
+    }
+    today = cn_today()
+    merged["days_to_maturity"] = _days_between(today, merged.get("maturity_dt"))
+    merged["days_to_convert"] = _days_between(today, merged.get("convert_dt"))
+    merged["flags"] = {
+        "redeem_announced": bool(merged.get("redeem_dt")),
+        "in_convert_period": bool(
+            merged.get("convert_dt") and str(merged["convert_dt"])[:10] <= today.isoformat()
+            and (not merged.get("delist_date") or str(merged["delist_date"])[:10] > today.isoformat())
+        ),
+        "discount": (merged.get("premium_rt") or 0) < 0,
+        "below_par": (merged.get("price") or 0) < 100,
+    }
+    return merged
+
+
+def _days_between(start: date, end: str | None) -> int | None:
+    if not end:
+        return None
+    try:
+        target = date.fromisoformat(str(end)[:10])
+    except ValueError:
+        return None
+    return (target - start).days
 
 
 def bond_kline(code: str, days: int = 400) -> list[dict[str, Any]]:

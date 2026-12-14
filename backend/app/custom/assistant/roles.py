@@ -33,6 +33,7 @@ CAP_BACKTEST = "backtest"
 CAP_WATCHLIST_WRITE = "watchlist_write"
 CAP_SIGNALS_WRITE = "signals_write"
 CAP_CB_READ = "cb_read"
+CAP_CB_TERMS = "cb_terms"
 CAP_CROSS_DOMAIN = "cross_domain"
 CAP_ARBITRAGE = "arbitrage"
 CAP_DATA_ADMIN = "data_admin"
@@ -50,6 +51,7 @@ FREE_CAPABILITIES: frozenset[str] = frozenset({
 PRO_CAPABILITIES: frozenset[str] = FREE_CAPABILITIES | frozenset({
     CAP_WATCHLIST_WRITE,
     CAP_SIGNALS_WRITE,
+    CAP_CB_TERMS,
     CAP_CROSS_DOMAIN,
     CAP_ARBITRAGE,
 })
@@ -79,6 +81,12 @@ TOOL_CAPABILITIES: dict[str, str] = {
     "get_regime": CAP_MARKET_READ,
     "get_abnormal": CAP_MARKET_READ,
     "get_factor_values": CAP_STOCK_RESEARCH,
+    # 可转债（P1-A）：基础查询 free，条款研究 pro
+    "get_cb_dual_low": CAP_CB_READ,
+    "get_cb_detail": CAP_CB_READ,
+    "get_cb_ipo_calendar": CAP_CB_READ,
+    "get_cb_kline": CAP_CB_READ,
+    "get_cb_terms": CAP_CB_TERMS,
     # 用户私有数据
     "get_watchlist": CAP_PORTFOLIO_READ,
     "get_lots": CAP_PORTFOLIO_READ,
