@@ -158,7 +158,7 @@ test_assistant_user_isolation.py + test_custom_assistant.py
 - `assistant.db` 按 `user_id` 分区：管理员 `user_id=1` 15 条，测试账号 `user_id=47` 1 条，互不混写。
 - 数据隔离：管理员有 6 份归档复盘，测试账号问「最近一份已归档的复盘」返回 `found=false`、`available_dates=[]`；测试账号自选返回 `count=0`。
 - 能力位：测试账号 `/capabilities` 为 `role=free`，能力只有 `backtest/cb_read/market_read/news_read/portfolio_read/signals_read/stock_research/strategy_read/strategy_run`，不含 `cross_domain/cb_terms/signals_write`；左侧「用户管理」入口也不显示。
-- 配额：两轮问答后 `/api/accounts/status` 返回 `ai_daily.used=2/10`，服务端扣减生效。顶部用户按钮仍显示 `AI 0/10`，需要刷新页面才更新，属于展示层未主动刷新，不影响拦截。
+- 配额：两轮问答后 `/api/accounts/status` 返回 `ai_daily.used=2/10`，服务端扣减生效。顶部配额最初不随对话刷新，已改为每轮 `runGeneration` 结束（含中断/报错）派发 `tf:assistant-quota-refresh` 事件，`UserBlock` 监听后失效 `account-me` 查询；浏览器实测从 `AI 1/10` 变为 `AI 2/10`，无需刷新页面。
 
 未完成：
 
@@ -178,4 +178,3 @@ test_assistant_user_isolation.py + test_custom_assistant.py
 4. 能力位已定义，但可转债、消息面、模拟盘、监控、缠论等工具尚未接入；P1 按菜单补齐。
 5. 本地旧 key 只有登出时清除，未在初始化时主动删除；因为它不再被读取，不会造成跨账号展示，但会继续占用少量浏览器存储。
 6. 浏览器双账号验收已于 2026-12-14 用 free 测试账号补完；Pro 账号能力位仍建议内测前再点验一次。
-7. 顶部配额计数不随对话实时刷新，需要刷新页面才更新；服务端扣减与拦截已生效。

@@ -182,6 +182,9 @@ export async function initAssistantStore(): Promise<void> {
   }
 }
 
+/** 对话结束事件: Layout 监听后失效 account-me, 让顶部配额与工具拦截同步。 */
+export const QUOTA_REFRESH_EVENT = 'tf:assistant-quota-refresh'
+
 /** 登出/切号：清空当前账号本地缓存并重置内存态，避免下一账号看到上一账号会话。 */
 export function clearAssistantCache() {
   abortController?.abort()
@@ -274,6 +277,8 @@ async function runGeneration() {
       messages: session.messages.map(m => (m.id === assistantId ? { ...m, streaming: false } : m)),
     }))
     setState({ sending: false })
+    // 服务端在本轮进入时就已扣减 ai_daily；结束(含中断/报错)后都要刷新顶部配额。
+    window.dispatchEvent(new Event(QUOTA_REFRESH_EVENT))
   }
 }
 

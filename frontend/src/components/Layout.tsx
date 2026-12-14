@@ -5,7 +5,7 @@ import { motion } from 'framer-motion'
 import { useQuoteStream, useQuoteStreamStatus } from '@/lib/useQuoteStream'
 import { ToastContainer, toast } from '@/components/Toast'
 import { AlertToastContainer } from '@/components/AlertToast'
-import { clearAssistantCache } from '../custom/assistant/store'
+import { clearAssistantCache, QUOTA_REFRESH_EVENT } from '../custom/assistant/store'
 import { AiAnalysisHost } from '@/components/financials/AiAnalysisHost'
 import { AiReportBubble } from '@/components/financials/AiReportBubble'
 import { StockAnalysisHost } from '@/components/stock-analysis/StockAnalysisHost'
@@ -169,6 +169,12 @@ function UserBlock({ railMode }: { railMode: boolean }) {
     retry: false,
     staleTime: 60_000,
   })
+  // 助手每轮结束会扣 ai_daily；监听事件后立即重取账号额度，避免顶部长期显示旧值。
+  useEffect(() => {
+    const refresh = () => { void qc.invalidateQueries({ queryKey: ['account-me'] }) }
+    window.addEventListener(QUOTA_REFRESH_EVENT, refresh)
+    return () => window.removeEventListener(QUOTA_REFRESH_EVENT, refresh)
+  }, [qc])
   // 旧后端(无 /api/accounts)不渲染, 保持原样
   if (!data) return null
 
