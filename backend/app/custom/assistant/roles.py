@@ -1,7 +1,8 @@
 """AI 助手能力包与工具权限 — 按账号角色裁剪挂载，并在执行层二次校验。
 
 能力包（对齐 docs/ai-assistant-v2-plan.md 的矩阵）：
-- free：行情/个股/财务/自选持仓只读/策略目录与选股/信号只读/回测限量。
+- free：行情/个股/财务/自选持仓只读/策略目录与选股/信号只读/回测限量/
+  消息面摘要。
 - pro：在 free 基础上开放自选写入、信号写入、完整研究、可转债、
   跨菜单图谱与套利雷达（后几项目前仅有能力位，工具随 P1/P2 接入）。
 - admin：pro 全部 + 数据同步/系统运维，且不限制工具与配额。
@@ -34,6 +35,7 @@ CAP_WATCHLIST_WRITE = "watchlist_write"
 CAP_SIGNALS_WRITE = "signals_write"
 CAP_CB_READ = "cb_read"
 CAP_CB_TERMS = "cb_terms"
+CAP_NEWS_READ = "news_read"
 CAP_CROSS_DOMAIN = "cross_domain"
 CAP_ARBITRAGE = "arbitrage"
 CAP_DATA_ADMIN = "data_admin"
@@ -47,6 +49,7 @@ FREE_CAPABILITIES: frozenset[str] = frozenset({
     CAP_STRATEGY_RUN,
     CAP_BACKTEST,
     CAP_CB_READ,
+    CAP_NEWS_READ,
 })
 PRO_CAPABILITIES: frozenset[str] = FREE_CAPABILITIES | frozenset({
     CAP_WATCHLIST_WRITE,
@@ -87,6 +90,11 @@ TOOL_CAPABILITIES: dict[str, str] = {
     "get_cb_ipo_calendar": CAP_CB_READ,
     "get_cb_kline": CAP_CB_READ,
     "get_cb_terms": CAP_CB_TERMS,
+    # 消息面（P1-C）：快讯/个股新闻/公告基础查询 free，公告跨域影响 pro
+    "get_news_flash": CAP_NEWS_READ,
+    "get_stock_news": CAP_NEWS_READ,
+    "get_announcements": CAP_NEWS_READ,
+    "get_announcement_impact": CAP_CROSS_DOMAIN,
     # 用户私有数据
     "get_watchlist": CAP_PORTFOLIO_READ,
     "get_lots": CAP_PORTFOLIO_READ,

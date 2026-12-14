@@ -34,6 +34,7 @@ const PAGE_LABELS: Record<string, string> = {
   '/lots': '持仓提醒',
   '/signals': '信号库',
   '/paper': '模拟盘',
+  '/news': '消息面',
   '/review': '复盘',
   '/indices': '指数',
   '/convertible-bond/dual-low': '可转债双低榜单',

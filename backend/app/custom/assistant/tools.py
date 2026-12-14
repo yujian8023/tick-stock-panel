@@ -44,6 +44,12 @@ QUICK_SUGGESTS: list[dict[str, str]] = [
         "prompt": "帮我看看今天的市场总览: 涨跌家数、成交额、涨停与连板梯队、情绪雷达, 以及领涨领跌板块。",
     },
     {
+        "id": "news-check",
+        "group": "行情与大盘",
+        "label": "今天有什么消息",
+        "prompt": "拉取最近市场快讯, 按重要程度梳理今天的主线消息, 并标出消息里涉及的个股和板块。",
+    },
+    {
         "id": "sector-rotation",
         "group": "行情与大盘",
         "label": "板块在怎么轮动",
@@ -854,6 +860,284 @@ def _compare_paper_strategy(args: dict[str, Any], ctx: ToolContext) -> dict[str,
         "selected_not_held": selected_not_held[:limit],
         "note": "重合按证券代码匹配；持仓权重按账户总资产，策略行原样保留。只是观察结果，不构成买卖建议。",
     }
+
+
+def _news_symbol(raw: Any) -> str:
+    """消息接口只认 6 位代码；从 600519.SH / 600519 中统一抽代码。"""
+    match = re.search(r"(\d{6})", str(raw or ""))
+    if not match:
+        raise ValueError(f"无效的证券代码: {str(raw or '').strip()!r} (示例: 600519.SH / 600519)")
+    return match.group(1)
+
+
+def _news_full_symbol(raw: Any) -> str:
+    """把 6 位代码补成带交易所后缀的 symbol，供本地行情合并使用。"""
+    text = str(raw or "").strip().upper()
+    if re.search(r"\.(SH|SZ|BJ)$", text):
+        return text
+    code = _news_symbol(text)
+    if code.startswith(("60", "68", "90")):
+        return f"{code}.SH"
+    if code.startswith(("00", "30", "20")):
+        return f"{code}.SZ"
+    if code.startswith(("8", "4", "92")):
+        return f"{code}.BJ"
+    return code
+
+
+def _news_limit(ctx: ToolContext, args: dict[str, Any], *, free_max: int, pro_max: int, default: int) -> int:
+    """消息面基础查询 free 只给摘要条数；pro/admin 放开完整条数。"""
+    limit = _clamp(args.get("limit"), 1, pro_max, default)
+    if ctx.user:
+        from app.services import user_store
+
+        if user_store.effective_role(ctx.user) == user_store.ROLE_FREE:
+            return min(limit, free_max)
+    return limit
+
+
+def _news_status(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = []
+    for source in payload.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        row = {
+            "name": source.get("name") or "",
+            "ok": bool(source.get("ok")),
+            "count": int(source.get("count") or 0),
+        }
+        if not row["ok"]:
+            row["error"] = str(source.get("error") or "不可用")[:100]
+        rows.append(row)
+    return rows
+
+
+def _news_rows(
+    payload: dict[str, Any],
+    limit: int,
+    *,
+    keyword: str = "",
+    symbol: str = "",
+) -> list[dict[str, Any]]:
+    """把公开源条目压成模型可用的有界行；关键词/代码过滤在本地做，避免二次抓取。"""
+    keyword_lc = keyword.strip().lower()
+    code = ""
+    if symbol:
+        match = re.search(r"(\d{6})", str(symbol))
+        code = match.group(1) if match else ""
+    rows: list[dict[str, Any]] = []
+    for item in payload.get("items") or []:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        content = str(item.get("content") or "").strip()
+        raw_symbols = item.get("symbols") or []
+        symbols = []
+        codes: set[str] = set()
+        for ref in raw_symbols[:5]:
+            if not isinstance(ref, dict):
+                continue
+            sym = str(ref.get("symbol") or "").strip()
+            name = str(ref.get("name") or "").strip()
+            if not sym:
+                continue
+            symbols.append({"symbol": sym, "name": name})
+            hit = re.search(r"(\d{6})", sym)
+            if hit:
+                codes.add(hit.group(1))
+        if code and (code not in codes and code not in f"{title} {content}"):
+            continue
+        if keyword_lc and keyword_lc not in f"{title} {content}".lower():
+            continue
+        rows.append({
+            "id": str(item.get("id") or ""),
+            "time": str(item.get("time") or ""),
+            "title": title[:120],
+            "content": content[:180],
+            "source": str(item.get("source") or ""),
+            "kind": str(item.get("kind") or ""),
+            "level": str(item.get("level") or ""),
+            "url": str(item.get("url") or ""),
+            "symbols": symbols,
+        })
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+def _news_payload(
+    payload: dict[str, Any],
+    limit: int,
+    *,
+    kind: str,
+    keyword: str = "",
+    symbol: str = "",
+) -> dict[str, Any]:
+    rows = _news_rows(payload, limit, keyword=keyword, symbol=symbol)
+    return {
+        "kind": kind,
+        "as_of": str(payload.get("fetched_at") or ""),
+        "returned": len(rows),
+        "total_before_filter": len(payload.get("items") or []),
+        "items": rows,
+        "sources": _news_status(payload),
+        "filter": {"keyword": keyword or None, "symbol": symbol or None},
+        "note": "公开资讯源聚合，可能存在延迟、重复或口径差异；按时间倒序，不构成投资建议。",
+    }
+
+
+def _get_news_flash(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    from app.services import news_service
+
+    limit = _news_limit(ctx, args, free_max=30, pro_max=120, default=30)
+    raw_sources = str(args.get("sources") or "").strip()
+    sources = [s.strip() for s in raw_sources.split(",") if s.strip()] or None
+    payload = news_service.flash_news(limit=limit, sources=sources)
+    return _news_payload(
+        payload,
+        limit,
+        kind="flash",
+        keyword=str(args.get("keyword") or "").strip(),
+        symbol=str(args.get("symbol") or "").strip(),
+    )
+
+
+def _get_stock_news(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    from app.services import news_service
+
+    code = _news_symbol(args.get("symbol"))
+    limit = _news_limit(ctx, args, free_max=10, pro_max=50, default=15)
+    payload = news_service.stock_news(code, limit=limit)
+    result = _news_payload(
+        payload,
+        limit,
+        kind="stock_news",
+        keyword=str(args.get("keyword") or "").strip(),
+    )
+    result["symbol"] = code
+    result["name"] = (
+        ctx.repo.get_name_map([_news_full_symbol(code)]).get(_news_full_symbol(code), "")
+        if ctx.repo is not None
+        else ""
+    )
+    return result
+
+
+def _get_announcements(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    from app.services import news_service
+
+    code = _news_symbol(args.get("symbol"))
+    limit = _news_limit(ctx, args, free_max=10, pro_max=50, default=15)
+    payload = news_service.announcements(code, limit=limit)
+    result = _news_payload(
+        payload,
+        limit,
+        kind="announcements",
+        keyword=str(args.get("keyword") or "").strip(),
+    )
+    result["symbol"] = code
+    result["name"] = (
+        ctx.repo.get_name_map([_news_full_symbol(code)]).get(_news_full_symbol(code), "")
+        if ctx.repo is not None
+        else ""
+    )
+    return result
+
+
+def _industry_lookup(ctx: ToolContext, code: str) -> dict[str, Any] | None:
+    """按本地行业快照找个股所属行业；优先同花顺（与行业生命周期页同源），东财兜底。"""
+    data_dir = getattr(getattr(ctx.repo, "store", None), "data_dir", None)
+    if data_dir is None:
+        return None
+    candidates = (
+        ("ths", Path(data_dir) / "ext_data" / "ext_hy_ths" / "part.parquet", "所属同花顺行业"),
+        ("em", Path(data_dir) / "ext_data" / "ext_hy_em" / "part.parquet", "所属行业"),
+    )
+    for source, path, column in candidates:
+        if not path.exists():
+            continue
+        try:
+            df = pl.read_parquet(path, columns=["code", "股票简称", column])
+        except Exception:
+            continue
+        hit = df.filter(pl.col("code").cast(pl.Utf8) == code).head(1)
+        if hit.height == 0:
+            continue
+        row = hit.to_dicts()[0]
+        name = str(row.get(column) or "").strip()
+        if not name or name == "-":
+            continue
+        peers_df = df.filter(pl.col(column).cast(pl.Utf8) == name)
+        return {
+            "name": name,
+            "source": source,
+            "stock_name": str(row.get("股票简称") or ""),
+            "member_count": peers_df.height,
+            "peers": [
+                str(v) for v in peers_df.head(5).get_column("股票简称").to_list() if v
+            ],
+        }
+    return None
+
+
+def _get_announcement_impact(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    """公告 → 个股 → 行业板块：公告清单 + 个股快照 + 行业阶段/成员，给模型做关联解释。"""
+    from app.services import news_service, sector_lifecycle
+
+    code = _news_symbol(args.get("symbol"))
+    full_symbol = _news_full_symbol(code)
+    limit = _news_limit(ctx, args, free_max=10, pro_max=30, default=15)
+    ann_payload = news_service.announcements(code, limit=limit)
+    announcements = _news_payload(ann_payload, limit, kind="announcements")
+    quote = _quotes_map(ctx, [full_symbol]).get(full_symbol)
+    name = (
+        ctx.repo.get_name_map([full_symbol]).get(full_symbol, "")
+        if ctx.repo is not None
+        else ""
+    )
+    industry = _industry_lookup(ctx, code)
+    sector = None
+    industry_as_of = None
+    if industry:
+        data_dir = getattr(getattr(ctx.repo, "store", None), "data_dir", None)
+        try:
+            life = sector_lifecycle.compute_lifecycle(
+                Path(data_dir),
+                "industry",
+                lookback=60,
+                event_days=20,
+                source=industry["source"],
+            )
+            industry_as_of = life.get("date")
+            for row in life.get("rows") or []:
+                if str(row.get("sector") or "") == industry["name"]:
+                    sector = {
+                        "sector": row.get("sector"),
+                        "stage": row.get("stage"),
+                        "stage_label": row.get("stage_label"),
+                        "days_in_stage": row.get("days_in_stage"),
+                        "metrics": row.get("metrics"),
+                        "events": (row.get("events") or [])[:8],
+                    }
+                    break
+        except Exception as exc:  # 板块计算失败不阻断公告查询
+            industry["sector_error"] = f"{type(exc).__name__}: {exc}"[:100]
+    # 行业生命周期日期来自 polars，可能是 date/Timestamp；统一清洗才能进入 SSE JSON。
+    return _clean_obj({
+        "symbol": full_symbol,
+        "code": code,
+        "name": name or (industry or {}).get("stock_name", ""),
+        "as_of": announcements.get("as_of"),
+        "quote": quote,
+        "announcements": announcements,
+        "industry": industry,
+        "sector": sector,
+        "industry_as_of": industry_as_of,
+        "note": (
+            "公告标题来自交易所披露口径；行业阶段由成分股等权合成，未回溯历史成分。"
+            "这里只提供事实关联，不自动判断利好/利空，也不构成买卖建议。"
+        ),
+    })
 
 
 def _list_signals(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
@@ -1673,6 +1957,10 @@ _LOCAL_TOOLS: dict[str, Callable[[dict[str, Any], ToolContext], Any]] = {
     "get_lots": _get_lots,
     "get_paper_portfolio": _get_paper_portfolio,
     "compare_paper_strategy": _compare_paper_strategy,
+    "get_news_flash": _get_news_flash,
+    "get_stock_news": _get_stock_news,
+    "get_announcements": _get_announcements,
+    "get_announcement_impact": _get_announcement_impact,
     "list_signals": _list_signals,
     "run_strategy": _run_strategy,
     "get_factor_values": _get_factor_values,
@@ -1859,6 +2147,51 @@ def _local_tool_schemas() -> list[dict[str, Any]]:
                 "limit": {"type": "integer", "description": "每类清单返回行数 (1-100, 默认 30)"},
             },
             ["strategy_id"],
+        ),
+        _schema(
+            "get_news_flash",
+            "市场快讯（消息面页多源聚合）: 东财/财联社/新浪/同花顺，按时间倒序，"
+            "可按关键词或证券代码过滤。返回条目、来源可用状态与抓取时间。",
+            {
+                "limit": {"type": "integer", "description": "返回条数 (免费最多 30，专业版最多 120)"},
+                "sources": {"type": "string", "description": "逗号分隔: em,cls,sina,ths；留空=全部"},
+                "keyword": {"type": "string", "description": "标题/正文关键词过滤，可选"},
+                "symbol": {"type": "string", "description": "按证券代码过滤快讯，如 600519"},
+            },
+            [],
+        ),
+        _schema(
+            "get_stock_news",
+            "个股新闻（东财财经媒体报道口径）: 按 6 位证券代码查询最近新闻，"
+            "返回标题、摘要、来源、时间与原文链接。",
+            {
+                "symbol": {"type": "string", "description": "证券代码, 如 600519.SH 或 600519"},
+                "limit": {"type": "integer", "description": "返回条数 (免费最多 10，专业版最多 50)"},
+                "keyword": {"type": "string", "description": "标题/摘要关键词过滤，可选"},
+            },
+            ["symbol"],
+        ),
+        _schema(
+            "get_announcements",
+            "个股公告（交易所披露口径）: 按 6 位证券代码查询公告标题、披露时间与原文链接；"
+            "只返回标题级信息，正文需用户打开原文核对。",
+            {
+                "symbol": {"type": "string", "description": "证券代码, 如 600519.SH 或 600519"},
+                "limit": {"type": "integer", "description": "返回条数 (免费最多 10，专业版最多 50)"},
+                "keyword": {"type": "string", "description": "公告标题关键词过滤，可选"},
+            },
+            ["symbol"],
+        ),
+        _schema(
+            "get_announcement_impact",
+            "公告影响分析（Pro 跨菜单）: 拉取个股公告，关联个股快照、所属行业/板块成员"
+            "与该行业当前生命周期阶段（seed/ignite/accel/climax/ebb）、近 3/5 日涨幅、"
+            "量比与涨停家数。用于回答「这条公告影响哪些板块」。",
+            {
+                "symbol": {"type": "string", "description": "公告对应证券代码, 如 600519.SH 或 600519"},
+                "limit": {"type": "integer", "description": "公告返回条数 (1-30, 默认 15)"},
+            },
+            ["symbol"],
         ),
         _schema(
             "list_signals",
@@ -2080,6 +2413,17 @@ def summarize_tool_result(name: str, payload: dict[str, Any]) -> str:
         return f"模拟盘 {acc.get('name') or acc.get('id', '-')}: 持仓 {result.get('holdings_count', 0)} 只 · 总资产 {acc.get('total', '-')}"
     if name == "compare_paper_strategy":
         return f"持仓/策略重合 {result.get('overlap_count', 0)} 只 · 策略命中 {result.get('selected_count', 0)} 只"
+    if name == "get_news_flash":
+        return f"返回快讯 {result.get('returned', 0)} 条 · {len(result.get('sources') or [])} 个源"
+    if name == "get_stock_news":
+        return f"返回 {result.get('symbol', '-')} 个股新闻 {result.get('returned', 0)} 条"
+    if name == "get_announcements":
+        return f"返回 {result.get('symbol', '-')} 公告 {result.get('returned', 0)} 条"
+    if name == "get_announcement_impact":
+        industry = result.get("industry") or {}
+        sector = result.get("sector") or {}
+        stage = sector.get("stage_label") or "板块阶段未知"
+        return f"公告 {result.get('announcements', {}).get('returned', 0)} 条 · {industry.get('name', '行业未知')} {stage}"
     if name == "list_signals":
         return f"返回 {_count()} 个信号定义"
     if name == "run_strategy":

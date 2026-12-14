@@ -306,6 +306,7 @@
 
 - **P1-A 可转债**：5 个工具、`cb_terms` Pro 能力位、双低页/打新页上下文；工具总数 30。见 `docs/ai-assistant-p1a-convertible-bond.md`。
 - **P1-B 模拟盘 × 策略**：`get_paper_portfolio`、`compare_paper_strategy`，模拟盘/信号库/策略页上下文；工具总数 32。见 `docs/ai-assistant-p1b-paper-portfolio.md`。
+- **P1-C 消息面/公告**：`get_news_flash`、`get_stock_news`、`get_announcements`、`get_announcement_impact`，四源快讯、个股新闻、公告摘要与公告→行业关联；`news_read` 免费可用，公告影响走 `cross_domain`；工具总数 36。见 `docs/ai-assistant-p1c-news-announcements.md`。
 
 验收：
 

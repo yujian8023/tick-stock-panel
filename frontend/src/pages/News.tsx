@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw, ExternalLink, Search, Radio, Newspaper, FileText } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { api, type NewsItem, type NewsPayload } from '@/lib/api'
+import { setPageContext } from '@/custom/assistant/store'
 
 type Tab = 'flash' | 'stock'
 
@@ -180,6 +181,26 @@ export function News() {
     if (!v) return
     setSymbol(v)
   }
+
+  // 给 AI 助手提供当前分区、查询标的与各列表规模；正文仍由工具现查，避免上下文膨胀。
+  const flashSucceeded = flashQ.data?.sources?.filter((s) => s.ok).length ?? 0
+  useEffect(() => {
+    setPageContext({
+      page: '消息面',
+      route: '/news',
+      page_data: {
+        tab,
+        limit,
+        symbol: symbol || null,
+        flash_count: flashQ.data?.items?.length ?? 0,
+        flash_sources_ok: flashSucceeded,
+        flash_sources_total: flashQ.data?.sources?.length ?? 0,
+        stock_news_count: stockQ.data?.items?.length ?? 0,
+        announcement_count: annQ.data?.items?.length ?? 0,
+        fetched_at: flashQ.data?.fetched_at || stockQ.data?.fetched_at || annQ.data?.fetched_at || null,
+      },
+    }, '/news')
+  }, [tab, limit, symbol, flashQ.data?.items?.length, flashSucceeded, flashQ.data?.sources?.length, stockQ.data?.items?.length, annQ.data?.items?.length, flashQ.data?.fetched_at, stockQ.data?.fetched_at, annQ.data?.fetched_at])
 
   return (
     <div className="flex h-full flex-col">
