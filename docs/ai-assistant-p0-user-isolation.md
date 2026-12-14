@@ -151,10 +151,18 @@ test_assistant_user_isolation.py + test_custom_assistant.py
 - `GET /api/custom/assistant/sessions` 返回该会话；`GET /capabilities` 返回 `role=admin`、`unrestricted=true`。
 - 本地缓存出现 `assistant.sessions.v1.1`，旧 `assistant.sessions.v1` 未被读取。
 
+2026-12-14 补做双账号与登出验收，测试账号 `p0test@lazhuzai.com`（free，user_id=47）：
+
+- 管理员登出后本地缓存：`assistant.sessions.v1` 与 `assistant.sessions.v1.1` 两个 key 均消失；`tf-query-cache` 被重置为空查询。
+- 测试账号登录后助手为全新态，历史会话为空，未出现管理员的 15 条会话。
+- `assistant.db` 按 `user_id` 分区：管理员 `user_id=1` 15 条，测试账号 `user_id=47` 1 条，互不混写。
+- 数据隔离：管理员有 6 份归档复盘，测试账号问「最近一份已归档的复盘」返回 `found=false`、`available_dates=[]`；测试账号自选返回 `count=0`。
+- 能力位：测试账号 `/capabilities` 为 `role=free`，能力只有 `backtest/cb_read/market_read/news_read/portfolio_read/signals_read/stock_research/strategy_read/strategy_run`，不含 `cross_domain/cb_terms/signals_write`；左侧「用户管理」入口也不显示。
+- 配额：两轮问答后 `/api/accounts/status` 返回 `ai_daily.used=2/10`，服务端扣减生效。顶部用户按钮仍显示 `AI 0/10`，需要刷新页面才更新，属于展示层未主动刷新，不影响拦截。
+
 未完成：
 
-- 同一浏览器双账号切换的最终人工验收。当前没有第二个可用账号的登录凭据，只用自动化测试覆盖了 A/B 分区；代码路径和接口隔离已通过测试，但真实浏览器换号尚未点验。
-- 登出清空本地缓存的浏览器点验。登出会注销管理员会话且没有可复用密码，未在当前会话执行；`clearAssistantCache()` 已在代码中接入 `Layout.logout()`，并会同时移除分区 key 与旧 key。
+- 未用第二个真实付费账号验证 Pro 能力位；当前用 free 账号确认了 Pro 工具不可见、能力位不含 Pro 项。
 
 ## 8. 部署
 
@@ -169,4 +177,5 @@ test_assistant_user_isolation.py + test_custom_assistant.py
 3. 服务端会话默认保留 20 个，未做归档/导出；P1 增加归档策略。
 4. 能力位已定义，但可转债、消息面、模拟盘、监控、缠论等工具尚未接入；P1 按菜单补齐。
 5. 本地旧 key 只有登出时清除，未在初始化时主动删除；因为它不再被读取，不会造成跨账号展示，但会继续占用少量浏览器存储。
-6. 浏览器双账号验收待补；在补完前，不应把 P0 描述为「已完全验收」。
+6. 浏览器双账号验收已于 2026-12-14 用 free 测试账号补完；Pro 账号能力位仍建议内测前再点验一次。
+7. 顶部配额计数不随对话实时刷新，需要刷新页面才更新；服务端扣减与拦截已生效。
