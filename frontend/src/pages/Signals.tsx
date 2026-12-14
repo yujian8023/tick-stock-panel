@@ -9,6 +9,7 @@ import { CustomSignalDialog } from '@/components/signals/CustomSignalDialog'
 import { Skeleton } from '@/components/data/Skeleton'
 import { PageHeader } from '@/components/PageHeader'
 import { AnchorWrap } from '@/lib/useCardFlash'
+import { setPageContext } from '@/custom/assistant/store'
 
 type SignalSection = 'builtin' | 'custom'
 
@@ -50,6 +51,20 @@ function SignalsBody({ highlight }: { highlight: string }) {
   const fields = options.data?.fields ?? []
   const signals = list.data?.signals ?? []
   const enabledCustomSignals = signals.filter(sig => sig.enabled).length
+
+  // 给 AI 助手提供信号库当前分区与自定义信号规模；不传条件明细，需要时走 list_signals。
+  useEffect(() => {
+    setPageContext({
+      page: '信号库',
+      route: '/signals',
+      page_data: {
+        active_section: activeSection,
+        custom_signal_count: signals.length,
+        enabled_custom_count: enabledCustomSignals,
+        builtin_count: BUILTIN_SIGNAL_DEFINITIONS.length,
+      },
+    }, '/signals')
+  }, [activeSection, signals.length, enabledCustomSignals])
 
   useEffect(() => () => {
     if (resetDeleteTimer.current) clearTimeout(resetDeleteTimer.current)

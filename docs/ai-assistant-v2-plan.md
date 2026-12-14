@@ -302,6 +302,11 @@
 - 快捷指令按角色分组
 - prompt 注入当前用户能力包和页面上下文
 
+已完成：
+
+- **P1-A 可转债**：5 个工具、`cb_terms` Pro 能力位、双低页/打新页上下文；工具总数 30。见 `docs/ai-assistant-p1a-convertible-bond.md`。
+- **P1-B 模拟盘 × 策略**：`get_paper_portfolio`、`compare_paper_strategy`，模拟盘/信号库/策略页上下文；工具总数 32。见 `docs/ai-assistant-p1b-paper-portfolio.md`。
+
 验收：
 
 - 在双低榜单页问「这只转债的正股和溢价率」，助手能直接查到

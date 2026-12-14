@@ -10,6 +10,7 @@ import { useDataStatus, usePreferences, useCapabilities, useQuoteStatus } from '
 import { useWatchlistBatchAdd } from '@/lib/useSharedMutations'
 import { QK } from '@/lib/queryKeys'
 import { storage } from '@/lib/storage'
+import { setPageContext } from '@/custom/assistant/store'
 import { PageHeader } from '@/components/PageHeader'
 import { AdminCoverageNotice } from '@/components/AdminCoverageNotice'
 import { EmptyState } from '@/components/EmptyState'
@@ -159,6 +160,23 @@ export function Screener() {
     queryFn: () => api.screenerStrategies(undefined, 'all'),
     staleTime: 60_000,  // 策略池清单慢变 (与 Paper 同款), 减少切页重拉
   })
+
+  // 给 AI 助手提供当前资产类型、选中策略与结果规模；筛选明细由工具按策略 id 现算。
+  useEffect(() => {
+    setPageContext({
+      page: '策略',
+      route: '/screener',
+      page_data: {
+        asset_type: assetType,
+        active_strategy: activeStrategy,
+        as_of: asOf,
+        result_count: result?.rows.length ?? (activeStrategy ? hitCounts[activeStrategy] : 0) ?? 0,
+        filtered_count: filteredRows.length,
+        pending_strategy_count: pendingRun?.ids.length ?? 0,
+        timeframe_filter: tfFilter,
+      },
+    }, '/screener')
+  }, [assetType, activeStrategy, asOf, hitCounts, result?.rows.length, filteredRows.length, pendingRun?.ids.length, tfFilter])
 
   // 激活策略自身的执行周期 (决定走缓存还是分钟实时跑)。
   // 在 queries 之前独立计算, 避免依赖下方 strategyMap 的定义顺序。

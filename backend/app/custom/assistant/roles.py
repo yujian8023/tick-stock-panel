@@ -90,6 +90,8 @@ TOOL_CAPABILITIES: dict[str, str] = {
     # 用户私有数据
     "get_watchlist": CAP_PORTFOLIO_READ,
     "get_lots": CAP_PORTFOLIO_READ,
+    "get_paper_portfolio": CAP_PORTFOLIO_READ,
+    "compare_paper_strategy": CAP_CROSS_DOMAIN,
     "list_signals": CAP_SIGNALS_READ,
     "run_strategy": CAP_STRATEGY_RUN,
     # 写操作

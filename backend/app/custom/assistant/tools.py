@@ -75,6 +75,12 @@ QUICK_SUGGESTS: list[dict[str, str]] = [
         "prompt": "查一下我的自选股列表, 按今日涨跌幅排序, 标出表现最好和最差的, 并简要点评。",
     },
     {
+        "id": "paper-overlap",
+        "group": "我的与个股",
+        "label": "持仓和策略重合多少",
+        "prompt": "看看我的模拟盘持仓, 再挑一个当前策略执行, 告诉我两者重合哪些标的、重合占持仓和策略的比例, 以及各自漏掉了什么。",
+    },
+    {
         "id": "stock-analyze",
         "group": "我的与个股",
         "label": "分析一只个股",
@@ -638,6 +644,216 @@ def _get_lots(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
             "change_pct": quote.get("change_pct"),
         })
     return {"count": len(rows), "rows": rows}
+
+
+def _paper_account_ids(ctx: ToolContext) -> list[str]:
+    from app.strategy import paper
+
+    if ctx.data_dir is None:
+        raise ValueError("数据目录未就绪。")
+    return paper.list_account_ids(ctx.data_dir)
+
+
+def _paper_selected_account(ctx: ToolContext, requested: Any) -> str:
+    ids = _paper_account_ids(ctx)
+    if not ids:
+        raise ValueError("尚未创建模拟盘账户，请先在模拟盘页创建账户。")
+    raw = str(requested or "").strip()
+    if raw:
+        if raw not in ids:
+            raise ValueError(f"模拟盘账户 {raw} 不存在；可用账户: {', '.join(ids)}")
+        return raw
+    if "default" in ids:
+        return "default"
+    return ids[0]
+
+
+def _paper_snapshot(ctx: ToolContext, requested: Any = None) -> dict[str, Any]:
+    """模拟盘当前账户快照；价格优先用最新行情，缺失时回退持仓成本并明确标注。"""
+    from app.strategy import paper
+
+    if ctx.data_dir is None:
+        raise ValueError("数据目录未就绪。")
+    ids = _paper_account_ids(ctx)
+    if not ids:
+        return {"initialized": False, "accounts": [], "note": "尚未创建模拟盘账户。"}
+    account = _paper_selected_account(ctx, requested)
+    positions = paper.load_positions(ctx.data_dir, account)
+    symbols = [str(s) for s, p in positions.items() if int(p.get("qty") or 0) > 0]
+    quotes = _quotes_map(ctx, symbols)
+    price_map = {
+        symbol: float(quote["close"])
+        for symbol, quote in quotes.items()
+        if quote.get("close") is not None
+    }
+    ov = paper.overview(ctx.data_dir, price_map or None, account_id=account)
+    if not ov.get("initialized"):
+        return {"initialized": False, "accounts": [], "account": account, "note": "账户尚未初始化。"}
+
+    names = ctx.repo.get_name_map(symbols) if ctx.repo is not None else {}
+    total = float(ov.get("total") or 0)
+    market_value = float(ov.get("market_value") or 0)
+    holdings = []
+    for h in ov.get("holdings") or []:
+        symbol = str(h.get("symbol") or "")
+        row = dict(h)
+        row["name"] = names.get(symbol, "")
+        row["weight_pct"] = round(float(row.get("market_value") or 0) / total * 100, 2) if total else 0.0
+        row["holding_weight_pct"] = round(
+            float(row.get("market_value") or 0) / market_value * 100, 2
+        ) if market_value else 0.0
+        holdings.append(row)
+    weights = [float(h.get("holding_weight_pct") or 0) / 100 for h in holdings]
+    sorted_weights = sorted(weights, reverse=True)
+    nav = paper.load_nav(ctx.data_dir, account)
+    open_orders = [
+        o for o in paper.load_orders(ctx.data_dir, account)
+        if str(o.get("status") or "") == "pending"
+    ]
+    quote_coverage = len(price_map) / len(symbols) if symbols else 1.0
+    return {
+        "initialized": True,
+        "as_of": cn_today().isoformat(),
+        "accounts": paper.list_accounts(ctx.data_dir),
+        "account": {
+            "id": ov.get("account_id"),
+            "name": ov.get("account_name"),
+            "status": ov.get("status"),
+            "cash": ov.get("cash"),
+            "market_value": ov.get("market_value"),
+            "total": ov.get("total"),
+            "initial_cash": ov.get("initial_cash"),
+            "total_pnl": ov.get("total_pnl"),
+            "total_pnl_pct": round(
+                float(ov.get("total_pnl") or 0) / float(ov.get("initial_cash") or 1) * 100, 2
+            ) if ov.get("initial_cash") else None,
+            "estimating": ov.get("estimating"),
+        },
+        "holdings": holdings,
+        "holdings_count": len(holdings),
+        "unrealized_pnl": round(sum(float(h.get("pnl") or 0) for h in holdings), 2),
+        "concentration": {
+            "top1_weight_pct": round(sorted_weights[0] * 100, 2) if sorted_weights else 0.0,
+            "top3_weight_pct": round(sum(sorted_weights[:3]) * 100, 2) if sorted_weights else 0.0,
+            "hhi": round(sum(w * w for w in weights), 4),
+        },
+        "stats": paper.stats(ctx.data_dir, account),
+        "nav": {
+            "points": len(nav),
+            "latest": _clean_obj(nav[-1]) if nav else None,
+        },
+        "open_orders": [_clean_obj(o) for o in open_orders[:10]],
+        "open_orders_count": len(open_orders),
+        "valuation": {
+            "price_source": "latest_quote" if quote_coverage >= 1 else ("mixed_cost" if quote_coverage else "cost"),
+            "quote_coverage_pct": round(quote_coverage * 100, 2),
+        },
+        "note": "持仓市值优先按最新行情快照估算；行情缺失的标的回退成本价。统计为 FIFO 回合口径。",
+    }
+
+
+def _get_paper_portfolio(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    return _paper_snapshot(ctx, args.get("account"))
+
+
+def _strategy_row_code(row: dict[str, Any]) -> str:
+    for key in ("symbol", "code", "stock_code", "证券代码", "代码"):
+        value = row.get(key)
+        if value is None:
+            continue
+        match = re.search(r"(\d{6})", str(value))
+        if match:
+            return match.group(1)
+    return ""
+
+
+def _compare_paper_strategy(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    from app.services.screener import ScreenerService
+    from app.strategy.config import load_override
+
+    repo = _require_repo(ctx)
+    if ctx.engine is None:
+        raise ValueError("策略引擎未就绪。")
+    strategy_id = str(args.get("strategy_id") or "").strip()
+    if not strategy_id:
+        raise ValueError("strategy_id 不能为空，可先用 list_strategies 查看。")
+    if not ctx.engine.has(strategy_id):
+        try:
+            available = ", ".join(
+                str(s.get("id")) for s in ctx.engine.list_strategies()[:12] if s.get("id")
+            )
+        except Exception:
+            available = ""
+        hint = f"; 可用策略: {available}" if available else "; 可先用 list_strategies 查询"
+        raise ValueError(f"策略 {strategy_id} 不存在{hint}")
+
+    limit = _clamp(args.get("limit"), 1, 100, 30)
+    snapshot = _paper_snapshot(ctx, args.get("account"))
+    if not snapshot.get("initialized"):
+        return {**snapshot, "strategy_id": strategy_id, "overlap_count": 0}
+
+    svc = ScreenerService(repo)
+    as_of = svc.latest_date()
+    if as_of is None:
+        raise ValueError("本地暂无行情数据，无法执行策略。")
+    overrides = load_override(ctx.data_dir, strategy_id) or {} if ctx.data_dir else {}
+    context = svc.build_strategy_context(
+        ctx.engine, as_of, [strategy_id], overrides_map={strategy_id: overrides},
+    )
+    result = ctx.engine.run(strategy_id, context, overrides=overrides or None)
+    selected_rows = [_clean_obj(r) for r in (getattr(result, "rows", None) or [])]
+    selected_total = int(getattr(result, "total", 0) or len(selected_rows))
+    selected_by_code: dict[str, tuple[int, dict[str, Any]]] = {}
+    for index, row in enumerate(selected_rows):
+        code = _strategy_row_code(row)
+        if code and code not in selected_by_code:
+            selected_by_code[code] = (index + 1, row)
+
+    holdings = snapshot.get("holdings") or []
+    holdings_by_code: dict[str, dict[str, Any]] = {}
+    for h in holdings:
+        code = _strategy_row_code(h)
+        if code:
+            holdings_by_code[code] = h
+    overlap_codes = sorted(set(holdings_by_code) & set(selected_by_code))
+    overlap_mv = sum(float(holdings_by_code[c].get("market_value") or 0) for c in overlap_codes)
+    total = float(snapshot.get("account", {}).get("total") or 0)
+    held_not_selected = [h for code, h in holdings_by_code.items() if code not in selected_by_code]
+    selected_not_held = [
+        row for code, (_, row) in selected_by_code.items() if code not in holdings_by_code
+    ]
+    overlap = []
+    for code in overlap_codes:
+        h = holdings_by_code[code]
+        rank, row = selected_by_code[code]
+        overlap.append({
+            **h,
+            "strategy_rank": rank,
+            "strategy_row": row,
+        })
+    return {
+        "as_of": _clean_value(as_of),
+        "account": snapshot.get("account"),
+        "accounts": snapshot.get("accounts"),
+        "holdings_count": len(holdings),
+        "selected_count": selected_total,
+        "selected_rows_returned": len(selected_rows),
+        "overlap_count": len(overlap_codes),
+        "overlap_ratio_of_holdings_pct": round(len(overlap_codes) / len(holdings) * 100, 2) if holdings else 0.0,
+        "overlap_ratio_of_selected_pct": round(len(overlap_codes) / selected_total * 100, 2) if selected_total else 0.0,
+        "overlap_market_value": round(overlap_mv, 2),
+        "overlap_weight_pct": round(overlap_mv / total * 100, 2) if total else 0.0,
+        "concentration": snapshot.get("concentration"),
+        "strategy": {
+            "id": strategy_id,
+            "as_of": _clean_value(getattr(result, "as_of", as_of)),
+            "total": selected_total,
+        },
+        "overlap": overlap[:limit],
+        "held_not_selected": held_not_selected[:limit],
+        "selected_not_held": selected_not_held[:limit],
+        "note": "重合按证券代码匹配；持仓权重按账户总资产，策略行原样保留。只是观察结果，不构成买卖建议。",
+    }
 
 
 def _list_signals(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
@@ -1455,6 +1671,8 @@ _LOCAL_TOOLS: dict[str, Callable[[dict[str, Any], ToolContext], Any]] = {
     "get_regime": _get_regime,
     "get_abnormal": _get_abnormal,
     "get_lots": _get_lots,
+    "get_paper_portfolio": _get_paper_portfolio,
+    "compare_paper_strategy": _compare_paper_strategy,
     "list_signals": _list_signals,
     "run_strategy": _run_strategy,
     "get_factor_values": _get_factor_values,
@@ -1621,6 +1839,26 @@ def _local_tool_schemas() -> list[dict[str, Any]]:
             "查询用户的持仓提醒(lots): 持仓数量、成本、目标/止损幅度, 合并最新价与今日涨跌幅。",
             {},
             [],
+        ),
+        _schema(
+            "get_paper_portfolio",
+            "查询用户模拟盘账户（模拟盘页口径）: 账户列表、所选账户现金/总资产/累计盈亏、持仓及权重、"
+            "集中度(前1/前3权重与HHI)、FIFO 回合统计(胜率/盈亏比/回撤)、净值摘要与未成交订单。"
+            "account 为空时优先 default，否则取最早创建的账户。",
+            {"account": {"type": "string", "description": "模拟盘账户 id，可先用本工具不带参数查看账户列表"}},
+            [],
+        ),
+        _schema(
+            "compare_paper_strategy",
+            "跨菜单分析（Pro）: 执行一个选股策略，并与当前模拟盘持仓按证券代码比较，返回重合名单、"
+            "重合占持仓/策略比例、重合市值权重，以及「持仓但策略未选」「策略选中但未持仓」两侧清单。"
+            "用于回答「我的持仓和新策略重合多少」。",
+            {
+                "strategy_id": {"type": "string", "description": "策略 id，可先用 list_strategies 查询"},
+                "account": {"type": "string", "description": "模拟盘账户 id，为空时优先 default"},
+                "limit": {"type": "integer", "description": "每类清单返回行数 (1-100, 默认 30)"},
+            },
+            ["strategy_id"],
         ),
         _schema(
             "list_signals",
@@ -1835,6 +2073,13 @@ def summarize_tool_result(name: str, payload: dict[str, Any]) -> str:
         return f"返回异动 {_count()} 行"
     if name == "get_lots":
         return f"返回持仓提醒 {_count()} 条"
+    if name == "get_paper_portfolio":
+        if not result.get("initialized"):
+            return "模拟盘未初始化"
+        acc = result.get("account") or {}
+        return f"模拟盘 {acc.get('name') or acc.get('id', '-')}: 持仓 {result.get('holdings_count', 0)} 只 · 总资产 {acc.get('total', '-')}"
+    if name == "compare_paper_strategy":
+        return f"持仓/策略重合 {result.get('overlap_count', 0)} 只 · 策略命中 {result.get('selected_count', 0)} 只"
     if name == "list_signals":
         return f"返回 {_count()} 个信号定义"
     if name == "run_strategy":

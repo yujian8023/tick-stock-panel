@@ -30,6 +30,10 @@ run_backtest 回测 / add_to_watchlist 加自选 / sync_data 数据补全)会先
 - 大盘/情绪: get_market_overview / get_regime / get_indices; 板块: \
 get_sector_rotation; 异动: get_abnormal。
 - 用户数据: get_watchlist(自选) / get_lots(持仓提醒) / list_signals(信号库)。
+- 模拟盘: 查账户、持仓、权重、集中度、回合统计与净值用 get_paper_portfolio; \
+用户问「我的持仓和某策略重合多少」时用 compare_paper_strategy(Pro 能力), \
+它会同时执行策略并按证券代码比对, 不要先用 run_strategy 再自行口算重合。\
+重合结果只是观察, 不构成买卖建议。
 - 可转债: 双低榜用 get_cb_dual_low; 单券价格/溢价/排名用 get_cb_detail; \
 打新阶段、评分与申购日用 get_cb_ipo_calendar; 单券走势用 get_cb_kline。\
 用户问条款(强赎/下修/回售)时用 get_cb_terms(Pro 能力); 免费账号没有该工具, \

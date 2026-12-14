@@ -16,6 +16,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Banknote, ChevronDown, ChevronUp, CircleDollarSign, GitCompare, Info, Loader2, PieChart, Plus, RefreshCw, Settings, TrendingUp, Trash2, Wallet, X } from 'lucide-react'
 import { api, type PaperCompareRow, type PaperFill, type PaperOrder } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
+import { setPageContext } from '@/custom/assistant/store'
 import { useDialogBackdrop } from '@/lib/useDialogBackdrop'
 import { useQuoteStatus } from '@/lib/useSharedQueries'
 import { cn } from '@/lib/cn'
@@ -1534,6 +1535,23 @@ function AccountPanel({ acc, name, onDeleted }: { acc: string; name?: string; on
   const tradesQ = useQuery({ queryKey: QK.paperTrades(acc), queryFn: () => api.paperTrades(acc) })
   const navQ = useQuery({ queryKey: QK.paperNav(acc), queryFn: () => api.paperNav(acc) })
   const statsQ = useQuery({ queryKey: QK.paperStats(acc), queryFn: () => api.paperStats(acc) })
+
+  // 给 AI 助手标记当前展开的模拟盘账户；不传全量持仓，避免上下文膨胀。
+  const overviewCtx = overviewQ.data
+  useEffect(() => {
+    setPageContext({
+      page: '模拟盘',
+      route: '/paper',
+      page_data: {
+        account: acc,
+        account_name: name || overviewCtx?.account_name || null,
+        status: overviewCtx?.status ?? null,
+        holdings_count: overviewCtx?.holdings?.length ?? 0,
+        total: overviewCtx?.total ?? null,
+        cash: overviewCtx?.cash ?? null,
+      },
+    }, '/paper')
+  }, [acc, name, overviewCtx?.account_name, overviewCtx?.status, overviewCtx?.total, overviewCtx?.cash, overviewCtx?.holdings?.length])
 
   // 'paper' 前缀兜底失效: 覆盖全部账户的全部查询 (订单变动可能影响净值/统计)
   const invalidateAll = () => qc.invalidateQueries({ queryKey: QK.paperAll })
