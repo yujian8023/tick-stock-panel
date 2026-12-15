@@ -1157,8 +1157,12 @@ def _concept_map(ctx: ToolContext) -> tuple[dict[str, set[str]], dict[str, set[s
         try:
             payload = __import__("json").loads(meta_path.read_text(encoding="utf-8"))
             meta["fetched_at"] = payload.get("fetched_at")
-            meta["failed_boards"] = len(payload.get("failed_boards") or [])
-            meta["complete"] = not payload.get("failed_boards")
+            missing = payload.get("missing_boards") or payload.get("failed_boards") or []
+            # 以快照自己写的 complete 为准；旧脚本只写 missing_boards，
+            # 这里同时兼容两种字段，避免 failed_boards 缺失时误判为完整。
+            meta["complete"] = bool(payload.get("complete", not missing))
+            meta["missing_boards"] = len(missing)
+            meta["known_missing_boards"] = list(missing)[:8]
         except Exception:
             pass
     return symbol_concepts, concept_symbols, meta
@@ -1352,30 +1356,47 @@ def _industry_concepts(ctx: ToolContext, industry: str) -> dict[str, Any]:
     return result
 
 
-def _industry_related_cb(ctx: ToolContext, industry: str, *, limit: int = 8) -> dict[str, Any]:
-    """行业成员对应的可转债；用于行业→转债的跨菜单关系。"""
+def _open_cb_db(ctx: ToolContext):
+    """优先打开调用方数据目录下的 cb.db，测试/多环境不被全局路径串库。"""
+    import sqlite3
+
     from app.services import convertible_bond_data as cb_data
 
-    industry_mapping, industry_meta = _industry_map(ctx)
-    members = [symbol for symbol, name in industry_mapping.items() if name == industry]
-    if not members:
-        return {"found": False, "data_gap": f"行业 {industry!r} 不在本地行业分类中。", "source": industry_meta}
-    codes = [symbol.split(".")[0] for symbol in members]
-    placeholders = ",".join("?" for _ in codes)
-    conn = None
+    path = (ctx.data_dir / "convertible_bond" / "cb.db") if ctx.data_dir is not None else None
+    if path is not None and path.exists():
+        conn = sqlite3.connect(path, timeout=10)
+        conn.row_factory = sqlite3.Row
+        return conn
+    return cb_data._conn()
+
+
+def _is_active_cb(row: dict[str, Any], as_of: str) -> bool:
+    """判断转债在 as_of 是否仍存续。
+
+    只做静态字段过滤：已摘牌、已到期、已过赎回日、剩余规模 <=0 都算不存续。
+    强赎公告是否已发布不在这张表里，涉及交易判断仍需 get_cb_terms/get_cb_detail。
+    """
+    for field in ("delist_date", "maturity_dt", "redeem_dt"):
+        value = str(row.get(field) or "").strip()[:10]
+        if value and value < as_of:
+            return False
     try:
-        conn = cb_data._conn()
-        rows = conn.execute(
-            f"SELECT code,name,stock_code,stock_name,rating,curr_iss_amt,list_date "
-            f"FROM cb_instruments WHERE stock_code IN ({placeholders}) "
-            f"ORDER BY curr_iss_amt DESC, code LIMIT ?",
-            (*codes, max(1, min(20, int(limit)))),
-        ).fetchall()
-    except Exception as exc:
-        return {"found": False, "data_gap": f"可转债库读取失败: {type(exc).__name__}: {exc}"[:120], "source": industry_meta}
-    finally:
-        if conn is not None:
-            conn.close()
+        amount = float(row.get("curr_iss_amt"))
+    except (TypeError, ValueError):
+        return False
+    return amount > 0
+
+
+def _active_cb_items(
+    rows: list[Any],
+    *,
+    as_of: str,
+    limit: int,
+) -> tuple[list[dict[str, Any]], int, int]:
+    """把 cb_instruments 行过滤成存续转债，按剩余规模降序截断。"""
+    dict_rows = [dict(row) for row in rows]
+    active = [row for row in dict_rows if _is_active_cb(row, as_of)]
+    active.sort(key=lambda row: (-float(row.get("curr_iss_amt") or 0.0), str(row.get("code") or "")))
     items = [
         {
             "id": f"cb:{row['code']}",
@@ -1386,16 +1407,54 @@ def _industry_related_cb(ctx: ToolContext, industry: str, *, limit: int = 8) -> 
             "rating": row["rating"],
             "curr_iss_amt": row["curr_iss_amt"],
             "list_date": row["list_date"],
+            "maturity_dt": row.get("maturity_dt"),
+            "redeem_dt": row.get("redeem_dt"),
+            "status": "active",
         }
-        for row in rows
+        for row in active[: max(1, min(20, int(limit)))]
     ]
+    return items, len(active), len(dict_rows) - len(active)
+
+
+def _industry_related_cb(ctx: ToolContext, industry: str, *, limit: int = 8) -> dict[str, Any]:
+    """行业成员对应的可转债；用于行业→转债的跨菜单关系。"""
+    from app.services import convertible_bond_data as cb_data
+
+    industry_mapping, industry_meta = _industry_map(ctx)
+    members = [symbol for symbol, name in industry_mapping.items() if name == industry]
+    if not members:
+        return {"found": False, "data_gap": f"行业 {industry!r} 不在本地行业分类中。", "source": industry_meta}
+    codes = [symbol.split(".")[0] for symbol in members]
+    placeholders = ",".join("?" for _ in codes)
+    as_of = _latest_panel_as_of(ctx, "kline_daily_enriched") or ""
+    conn = None
+    try:
+        conn = _open_cb_db(ctx)
+        rows = conn.execute(
+            f"SELECT code,name,stock_code,stock_name,rating,curr_iss_amt,list_date,delist_date,maturity_dt,redeem_dt "
+            f"FROM cb_instruments WHERE stock_code IN ({placeholders}) "
+            f"ORDER BY curr_iss_amt DESC, code",
+            tuple(codes),
+        ).fetchall()
+    except Exception as exc:
+        return {"found": False, "data_gap": f"可转债库读取失败: {type(exc).__name__}: {exc}"[:120], "source": industry_meta}
+    finally:
+        if conn is not None:
+            conn.close()
+    items, active_count, excluded_count = _active_cb_items(rows, as_of=as_of, limit=limit)
     return {
         "found": bool(items),
         "industry": industry,
         "items": items,
-        "as_of": _latest_panel_as_of(ctx, "kline_daily_enriched"),
+        "matched_total": len(rows),
+        "active_count": active_count,
+        "excluded_count": excluded_count,
+        "as_of": as_of,
         "source": {"industry": industry_meta, "cb": "convertible_bond/cb.db"},
-        "note": "只按正股所属东财行业匹配，不按转债自身行业；同一正股多只转债会分别列出。",
+        "note": (
+            "只列存续转债（未摘牌、未到期、未过赎回日、剩余规模>0），"
+            "已摘牌/已到期/规模为空的记录不回显；按正股所属东财行业匹配，不按转债自身行业。"
+        ),
     }
 
 
@@ -1411,41 +1470,36 @@ def _concept_related_cb(ctx: ToolContext, concept: str, *, limit: int = 8) -> di
     if not codes:
         return {"found": False, "data_gap": f"概念 {concept!r} 没有可识别的股票代码。", "source": meta}
     placeholders = ",".join("?" for _ in codes)
+    as_of = _latest_panel_as_of(ctx, "kline_daily_enriched") or ""
     conn = None
     try:
-        conn = cb_data._conn()
+        conn = _open_cb_db(ctx)
         rows = conn.execute(
-            f"SELECT code,name,stock_code,stock_name,rating,curr_iss_amt,list_date "
+            f"SELECT code,name,stock_code,stock_name,rating,curr_iss_amt,list_date,delist_date,maturity_dt,redeem_dt "
             f"FROM cb_instruments WHERE stock_code IN ({placeholders}) "
-            f"ORDER BY curr_iss_amt DESC, code LIMIT ?",
-            (*codes, max(1, min(20, int(limit)))),
+            f"ORDER BY curr_iss_amt DESC, code",
+            tuple(codes),
         ).fetchall()
     except Exception as exc:
         return {"found": False, "data_gap": f"可转债库读取失败: {type(exc).__name__}: {exc}"[:120], "source": meta}
     finally:
         if conn is not None:
             conn.close()
-    items = [
-        {
-            "id": f"cb:{row['code']}",
-            "code": row["code"],
-            "name": row["name"],
-            "stock_code": row["stock_code"],
-            "stock_name": row["stock_name"],
-            "rating": row["rating"],
-            "curr_iss_amt": row["curr_iss_amt"],
-            "list_date": row["list_date"],
-        }
-        for row in rows
-    ]
+    items, active_count, excluded_count = _active_cb_items(rows, as_of=as_of, limit=limit)
     return {
         "found": bool(items),
         "concept": concept,
         "member_count": len(members),
         "items": items,
-        "as_of": _latest_panel_as_of(ctx, "kline_daily_enriched"),
+        "matched_total": len(rows),
+        "active_count": active_count,
+        "excluded_count": excluded_count,
+        "as_of": as_of,
         "source": {"concept": meta, "cb": "convertible_bond/cb.db"},
-        "note": "按概念成分股的正股代码匹配存续转债；同一正股多只转债会分别列出。",
+        "note": (
+            "按概念成分股的正股代码匹配存续转债；只列未摘牌、未到期、未过赎回日、剩余规模>0 的券，"
+            "已摘牌/已到期记录不回显。同一正股多只转债会分别列出。"
+        ),
     }
 
 
@@ -2157,7 +2211,14 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
         if related_cb.get("found"):
             relations.append({
                 "relation": "related_convertible_bonds",
-                "target": {"type": "cb_group", "id": f"industry:{industry}:cb"},
+                "target": {
+                    "type": "cb_group",
+                    "id": f"industry:{industry}:cb",
+                    "matched_total": related_cb.get("matched_total"),
+                    "active_count": related_cb.get("active_count"),
+                    "excluded_count": related_cb.get("excluded_count"),
+                    "filter": "active_only",
+                },
                 "items": related_cb.get("items") or [],
                 "as_of": related_cb.get("as_of"),
                 "source": "convertible_bond/cb.db",
@@ -2217,7 +2278,14 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
             if related_cb.get("found"):
                 relations.append({
                     "relation": "related_convertible_bonds",
-                    "target": {"type": "cb_group", "id": f"concept:{concept}:cb"},
+                    "target": {
+                        "type": "cb_group",
+                        "id": f"concept:{concept}:cb",
+                        "matched_total": related_cb.get("matched_total"),
+                        "active_count": related_cb.get("active_count"),
+                        "excluded_count": related_cb.get("excluded_count"),
+                        "filter": "active_only",
+                    },
                     "items": related_cb.get("items") or [],
                     "as_of": related_cb.get("as_of"),
                     "source": "概念成员正股 + convertible_bond/cb.db",

@@ -45,6 +45,9 @@ get_entity_relations(entity_type=cb/stock/industry/index/concept); 转债会串�
 概念分类来自独立的东财概念快照, 概念成交占比是「概念成员成交额/全A成交额」,\
 与行业占比不是同一口径; 概念之间可以重叠, 不要把概念成员数当行业集中度。\
 概念 source.complete=false 或 data_gaps 提示缺板块时, 必须说明快照不完整, 不能报成全量。\
+概念/行业 related_convertible_bonds 只列存续转债(未摘牌、未到期、未过赎回日、剩余规模>0),\
+target 里的 excluded_count 是被过滤掉的旧券数量, 需要时可说明; 强赎公告与转股期状态\
+仍要用 get_cb_terms/get_cb_detail 核对, 不能只因关系存在就说可交易。\
 问「持仓里哪些被信号命中、和策略重合多少」用 get_portfolio_overlap; 它同时评估\
 启用中的自定义信号与指定策略, 不要自己逐个查再口算。跨菜单回答至少引用两个菜单的\
 数据, 每个数字带 as_of; 关系缺失时只报 data_gaps, 不补造关系, 也不把相关性说成因果。\

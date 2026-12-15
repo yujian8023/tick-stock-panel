@@ -1687,6 +1687,32 @@ def start_scheduler(repo: KlineRepository, capset: CapabilitySet) -> AsyncIOSche
         replace_existing=True,
     )
 
+    # 概念快照: 工作日检查一次, 快照超过 7 天才真正刷新。
+    # 放在 16:50, 避开 15:35 盘后管道和 16:45 分钟补缺的 IO 高峰。
+    # 失败保留上一份完整 part.parquet, 只写 part.partial.parquet/meta.partial.json,
+    # 不会用半份数据覆盖正式快照。
+    def _concept_snapshot_task():
+        from app.services import concept_sync
+
+        data_dir = repo.store.data_dir
+        stat = concept_sync.sync_if_stale(data_dir, max_age_days=7)
+        logger.info(
+            "scheduled concept_snapshot: status=%s written=%s stocks=%s concepts=%s",
+            stat.get("status"), stat.get("written"), stat.get("stocks"), stat.get("concepts"),
+        )
+        return stat
+
+    scheduler.add_job(
+        _concept_snapshot_task,
+        trigger=CronTrigger(day_of_week="mon-fri",
+                            hour=16, minute=50,
+                            timezone="Asia/Shanghai"),
+        id="concept_snapshot_weekly",
+        misfire_grace_time=3600,
+        replace_existing=True,
+    )
+    logger.info("scheduled_concept_snapshot enabled @16:50 mon-fri (refresh when >7d)")
+
     # 晚间: ETF 净申购当日补算。上交所 ETF 份额在 T 日晚间(约 23:00)才披露,
     # 15:35 的盘后管道只能拿到 T-1, 宽表 etf_net_sub_* 因此常年滞后一天。
     # 这里 23:10 补拉当日份额并强制 rebuild(不能用 sync_after_pipeline: 它按

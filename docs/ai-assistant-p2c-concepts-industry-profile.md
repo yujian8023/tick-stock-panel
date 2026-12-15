@@ -163,13 +163,32 @@ docker exec tsp bash -c '/app/.venv/bin/python -m pytest /app/tests/test_assista
 
 ## 6. 已知限制
 
-1. 概念数据尚未接入日常盘后调度。当前靠手动运行 `pull_concept_em_datacenter.py` 刷新；概念成分变化慢，但新增/调出成员不会自动反映。
-2. 概念只覆盖 576 个概念板块，不含地域、风格板块；这是有意收窄，避免「融资融券」这类宽泛标签淹没回答。
-3. 概念快照 5666 只股票，行情/注册表 6036 只，差额主要是无概念归属或新股；概念查询覆盖率会低于 100%，回答需以 `matched_stock_count / member_count` 说明。
-4. `_concept_related_cb` 只按正股代码匹配 `cb_instruments`，不校验转债是否已公告强赎、是否仍在转股期；涉及交易判断需再用 `get_cb_terms`/`get_cb_detail` 核对。
+1. 概念只覆盖 576 个概念板块，不含地域、风格板块；这是有意收窄，避免「融资融券」这类宽泛标签淹没回答。
+2. 概念快照 5666 只股票，行情/注册表 6036 只，差额主要是无概念归属或新股；概念查询覆盖率会低于 100%，回答需以 `matched_stock_count / member_count` 说明。
+3. 存续过滤只校验摘牌日、到期日、赎回日与剩余规模，不判断是否已进入转股期、是否触发强赎；涉及交易判断仍需 `get_cb_terms`/`get_cb_detail`。
+4. 股票分支的 `has_convertible_bond` 仍按正股代码列全部转债，未套用存续过滤；本轮只收口概念/行业两条聚合链路。
 5. 概念问答单轮可能触发多次工具调用（实测 10 次、137s），主要来自模型逐只核对龙头；后续可在 prompt 里限制「先概念关系、后个股核对」的轮次。
 
-## 7. 下一步
+## 7. 收尾：自动刷新与存续过滤
+
+### 7.1 概念快照按周自动刷新
+
+- 抓取逻辑从脚本收口到 `app/services/concept_sync.py`：`fetch_snapshot` 负责全量抓取与完整性判定，`sync_if_stale` 负责按龄刷新。
+- 完整才写正式 `part.parquet` + `meta.json`；不完整只写 `part.partial.parquet` + `meta.partial.json`，**不覆盖旧完整快照**。修掉了原脚本失败也覆盖 `meta.json`、把旧快照误标为不完整的问题。
+- 状态落 `ext_data/ext_gn_em/sync_status.json`：`ok/partial/error/skipped/running`，失败保留旧快照。调度为工作日 16:50 `concept_snapshot_weekly`，7 天内跳过；启动日志已确认注册。
+- 真实强制刷新验收：24.1s、112 页、576/576 板块、5666 股票、88229 条关系、`status=ok`；快照 `fetched_at=2026-12-15T14:38:01+00:00`。
+- 调取工具后注册表按新指纹自动重建：`09ffe22d732dfc90`、实体 8457、关系 97868、`as_of=2026-12-15`。
+
+### 7.2 概念/行业 → 转债存续过滤
+
+- 新增 `_open_cb_db`：优先读 `ctx.data_dir/convertible_bond/cb.db`，测试和多环境不会串到全局库。
+- 新增 `_is_active_cb`：`delist_date/maturity_dt/redeem_dt` 任一早于 `as_of` 即非存续；`curr_iss_amt` 缺失或 ≤0 也非存续。
+- `_concept_related_cb` 与 `_industry_related_cb` 改为先取全部匹配行、再过滤，返回 `matched_total/active_count/excluded_count`；只列存续券，已摘牌/到期/规模为空不回显。
+- 修复点：两条 SQL 原先漏查 `delist_date`，导致 `_is_active_cb` 永远拿到 `None`、过滤失效；补字段后测试转绿。
+- 生产验证「半导体概念」：成员 562、匹配转债 109、存续 37、过滤旧券 72；返回通22转债、闻泰转债、韦尔转债等，`as_of=2026-12-15`。
+- 测试：`test_concept_sync.py` 4 项 + 助手测试 117 项，共 121 passed；新增 `test_concept_cb_excludes_delisted` 覆盖已摘牌券排除。
+
+## 8. 下一步
 
 1. 把概念抓取接入盘后管道，失败保留旧快照并写健康状态；不建议每天全量，按周或按成分变化触发。
 2. 给概念关系加 `complete/missing_boards` 到工具返回顶层，前端可直接显示「快照不完整」。

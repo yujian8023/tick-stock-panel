@@ -40,12 +40,24 @@ def _write_cb_db(root: Path, bonds: list[dict[str, Any]]) -> None:
     conn.execute(
         "CREATE TABLE cb_instruments("
         "code TEXT PRIMARY KEY,name TEXT,stock_code TEXT,stock_name TEXT,"
-        "rating TEXT,curr_iss_amt REAL,list_date TEXT,updated_at TEXT)"
+        "rating TEXT,curr_iss_amt REAL,list_date TEXT,"
+        "delist_date TEXT,maturity_dt TEXT,redeem_dt TEXT,updated_at TEXT)"
     )
+    prepared = [
+        {
+            **bond,
+            "delist_date": bond.get("delist_date"),
+            "maturity_dt": bond.get("maturity_dt"),
+            "redeem_dt": bond.get("redeem_dt"),
+        }
+        for bond in bonds
+    ]
     conn.executemany(
-        "INSERT INTO cb_instruments(code,name,stock_code,stock_name,rating,curr_iss_amt,list_date,updated_at) "
-        "VALUES(:code,:name,:stock_code,:stock_name,:rating,:curr_iss_amt,:list_date,'2026-12-14')",
-        bonds,
+        "INSERT INTO cb_instruments(code,name,stock_code,stock_name,rating,curr_iss_amt,list_date,"
+        "delist_date,maturity_dt,redeem_dt,updated_at) "
+        "VALUES(:code,:name,:stock_code,:stock_name,:rating,:curr_iss_amt,:list_date,"
+        ":delist_date,:maturity_dt,:redeem_dt,'2026-12-14')",
+        prepared,
     )
     conn.commit()
     conn.close()
@@ -330,6 +342,29 @@ def test_entity_relations_supports_concept_and_stock_concepts(tmp_path) -> None:
     stock = assistant_tools._get_entity_relations({"entity_type": "stock", "code": "贵州茅台"}, ctx)
     belongs = next(r for r in stock["relations"] if r["relation"] == "belongs_to_concept")
     assert {item["name"] for item in belongs["items"]} == {"白酒", "融资融券", "贵州本地"}
+
+
+def test_concept_cb_excludes_delisted(tmp_path) -> None:
+    _fixture(tmp_path)
+    _write_concepts(tmp_path)
+    conn = sqlite3.connect(tmp_path / "convertible_bond" / "cb.db")
+    conn.execute(
+        "INSERT INTO cb_instruments(code,name,stock_code,stock_name,rating,curr_iss_amt,list_date,"
+        "delist_date,maturity_dt,redeem_dt,updated_at) "
+        "VALUES('113999','圣晖旧债','603163','圣晖集成','AA-',20.0,'2020-01-01',"
+        "'2025-01-01',NULL,NULL,'2026-12-14')"
+    )
+    conn.commit()
+    conn.close()
+
+    ctx = assistant_tools.ToolContext.build(data_dir=tmp_path)
+    semi = assistant_tools._get_entity_relations({"entity_type": "concept", "code": "半导体"}, ctx)
+    bonds = next(r for r in semi["relations"] if r["relation"] == "related_convertible_bonds")
+    assert [item["code"] for item in bonds["items"]] == ["113712"]
+    assert bonds["target"]["matched_total"] == 2
+    assert bonds["target"]["active_count"] == 1
+    assert bonds["target"]["excluded_count"] == 1
+    assert bonds["target"]["filter"] == "active_only"
 
 
 def test_industry_profile_links_concepts_and_cb(tmp_path) -> None:
