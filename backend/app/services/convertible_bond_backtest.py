@@ -157,6 +157,7 @@ def run(
     buffer: float = 1.0,
     initial_capital: float = 1_000_000.0,
     persist: bool = True,
+    convert_price_overrides: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """双低周频轮动回测。
 
@@ -172,7 +173,21 @@ def run(
     if bond.is_empty():
         return {"error": "cb_kline_daily 为空，请先跑回补", "params": {"start": start}}
 
-    inst = _load_instruments()
+    raw_inst = _load_instruments()
+    overrides = dict(convert_price_overrides or {})
+    inst: dict[str, dict[str, Any]] = {}
+    for code, m in raw_inst.items():
+        meta = dict(m)
+        price = overrides.get(code, meta.get("convert_price"))
+        try:
+            price = float(price)
+        except (TypeError, ValueError):
+            price = 0.0
+        if price <= 0:
+            continue
+        meta["convert_price"] = price
+        inst[code] = meta
+
     sym2code: dict[str, str] = {}
     code2meta: dict[str, dict[str, Any]] = {}
     for code, m in inst.items():
@@ -207,9 +222,17 @@ def run(
         .drop("close_right")
     ).filter(pl.col("trade_date") <= end)
 
-    # 过滤：评级、价格、剩余规模
+    # 过滤：评级、价格、剩余规模。
+    # 规模优先用当前剩余规模，缺失时退回发行规模；不能再用 1e9 默认把所有退市券放进来。
     rating_rank = {c: _RATING_RANK.get(rating_norm(m.get("rating")), -1) for c, m in code2meta.items()}
-    scale = {c: (m.get("curr_iss_amt") if m.get("curr_iss_amt") is not None else 1e9) for c, m in code2meta.items()}
+    scale = {
+        c: (
+            float(m.get("curr_iss_amt") or 0)
+            or float(m.get("issue_scale") or 0)
+            or 1e9
+        )
+        for c, m in code2meta.items()
+    }
     df = df.filter(
         pl.col("code").replace_strict(rating_rank, default=-1, return_dtype=pl.Int64) >= _RATING_RANK[min_rating]
     ).filter(
@@ -408,6 +431,17 @@ def run(
             monthly.setdefault(y, {})[m] = float(round(m_last[m] / prev_month_nav - 1, 4)) if prev_month_nav else 0.0
             prev_month_nav = m_last[m]
 
+    bond_codes = set(bond["code"].unique().to_list())
+    usable_codes = set(code2meta) & bond_codes
+    quality = {
+        "bond_codes_in_kline": len(bond_codes),
+        "usable_codes": len(usable_codes),
+        "dropped_missing_convert_price": len(raw_inst) - len(inst),
+        "coverage": round(len(usable_codes) / len(bond_codes), 4) if bond_codes else 0.0,
+        "survivorship_bias": bool(len(raw_inst) > len(inst)),
+        "convert_price_mode": "current_or_override",
+        "overrides": len(overrides),
+    }
     result = {
         "params": {
             "n": n, "rebalance": rebalance, "fee": fee, "conv_scale": conv_scale,
@@ -442,10 +476,15 @@ def run(
             "mdd_recover_days": mdd_recover_days,
             "yearly": yearly,
             "monthly": monthly,
+            "data_quality": quality,
         },
         "equity": equity,
         "holdings": holdings,
-        "note": "转股价为当前值近似，历史溢价率存在系统性高估；成交额与强赎状态未参与信号（历史截面无该字段）",
+        "note": (
+            "已剔除缺转股价的标的；转股价仍为当前值或外部覆盖值，历史溢价率存在偏差。"
+            "若因退市券缺转股价而被剔除，存在存活偏差，结果不能直接当作策略结论。"
+            "成交额与强赎状态未参与信号（历史截面无该字段）。"
+        ),
     }
     if persist:
         run_id = f"cbdl-{n}-{rebalance}-{conv_scale}-b{buffer}-{int(time.time() * 1000)}"
