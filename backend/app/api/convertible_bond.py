@@ -4,9 +4,10 @@
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from app.api.admin_users import require_admin
 from app.services import convertible_bond as cb_service
 
 router = APIRouter(prefix="/api/convertible-bond", tags=["convertible-bond"])
@@ -268,3 +269,34 @@ def data_health():
     from app.services import convertible_bond_data as cb_data
 
     return cb_data.health()
+
+
+@router.get("/announcements/coverage")
+def announcements_coverage(
+    start: str = Query("2023-08-21", pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end: str | None = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+):
+    """历史转股价券-日覆盖率（免费公告链路 P3-1a 的验收口径）。"""
+    from app.services import convertible_bond_announcements as ann
+
+    return ann.coverage(start, end)
+
+
+@router.get("/announcements/health")
+def announcements_health():
+    from app.services import convertible_bond_announcements as ann
+
+    return ann.health()
+
+
+@router.post("/announcements/sync")
+def announcements_sync(
+    start: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    download: bool = Query(True),
+    _: dict = Depends(require_admin),
+):
+    """手动回补公告；日常增量由调度器跑 sync_recent。"""
+    from app.services import convertible_bond_announcements as ann
+
+    return ann.sync_range(start, end, download=download)

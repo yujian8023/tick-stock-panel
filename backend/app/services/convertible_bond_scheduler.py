@@ -47,6 +47,20 @@ def run_once() -> dict:
     return result
 
 
+def run_announcements() -> dict:
+    """巨潮可转债公告增量：只下载实际调整转股价的 PDF 并补历史价。
+
+    公告常在晚间披露；18:40 先扫一遍，23:10 兜底重扫，按公告 ID 幂等。
+    """
+    from app.services import convertible_bond_announcements as ann
+
+    try:
+        return ann.sync_recent(days=3)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("可转债公告增量失败: %s", exc)
+        return {"error": str(exc)}
+
+
 def run_dual_low() -> dict:
     """双低策略日更：标的池 → 当日快照 → 补当日转债日线 → 成交额估算。
 
@@ -111,10 +125,22 @@ def start() -> AsyncIOScheduler:
         misfire_grace_time=3600,
         replace_existing=True,
     )
+    # 公告增量：18:40 先扫，23:10 兜底接晚间披露；幂等，只解析实际调整公告
+    for hour, minute, suffix in ((18, 40, "daily"), (23, 10, "late")):
+        sched.add_job(
+            run_announcements,
+            trigger=CronTrigger(
+                day_of_week="mon-fri", hour=hour, minute=minute, timezone="Asia/Shanghai"
+            ),
+            id=f"cb_announcements_{suffix}",
+            misfire_grace_time=3600,
+            replace_existing=True,
+        )
     sched.start()
     _scheduler = sched
     logger.info(
-        "cb lifecycle scheduler started (lifecycle 19:30/23:00; dual-low 15:20/17:30)"
+        "cb lifecycle scheduler started (lifecycle 19:30/23:00; dual-low 15:20/17:30; "
+        "announcements 18:40/23:10)"
     )
     return sched
 
