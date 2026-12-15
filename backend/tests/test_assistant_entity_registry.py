@@ -1,0 +1,257 @@
+"""P2-B 实体注册表与关系缓存契约测试。
+
+使用临时 parquet / SQLite，不依赖真实行情：
+- 股票名称/指数别名/转债名称/行业名解析；
+- 股票→行业、转债→正股关系落表；
+- 关系缓存 as_of 校验与 TTL；
+- get_entity_relations 接受中文实体名并返回 registry 元数据。
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import polars as pl
+import pytest
+
+from app.custom.assistant import tools as assistant_tools
+from app.custom.assistant.entity_registry import EntityRegistry
+
+
+def _write_parquet(root: Path, rel: str, rows: list[dict[str, Any]]) -> None:
+    path = root / rel / "part.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame(rows).write_parquet(path)
+
+
+def _write_stock_day(root: Path, day: str, rows: list[dict[str, Any]]) -> None:
+    path = root / "kline_daily_enriched" / f"date={day}" / "part.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame(rows).with_columns(pl.lit(date.fromisoformat(day)).alias("date")).write_parquet(path)
+
+
+def _write_cb_db(root: Path, bonds: list[dict[str, Any]]) -> None:
+    path = root / "convertible_bond" / "cb.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE cb_instruments("
+        "code TEXT PRIMARY KEY,name TEXT,stock_code TEXT,stock_name TEXT,"
+        "rating TEXT,curr_iss_amt REAL,list_date TEXT,updated_at TEXT)"
+    )
+    conn.executemany(
+        "INSERT INTO cb_instruments(code,name,stock_code,stock_name,rating,curr_iss_amt,list_date,updated_at) "
+        "VALUES(:code,:name,:stock_code,:stock_name,:rating,:curr_iss_amt,:list_date,'2026-12-14')",
+        bonds,
+    )
+    conn.commit()
+    conn.close()
+
+
+def _fixture(root: Path) -> None:
+    stocks = [
+        {"symbol": "600519.SH", "name": "贵州茅台", "code": "600519"},
+        {"symbol": "603163.SH", "name": "圣晖集成", "code": "603163"},
+        {"symbol": "000001.SZ", "name": "平安银行", "code": "000001"},
+        {"symbol": "600000.SH", "name": "测试银行甲", "code": "600000"},
+        {"symbol": "600001.SH", "name": "测试银行乙", "code": "600001"},
+    ]
+    _write_parquet(root, "instruments/instruments", stocks)
+    _write_parquet(
+        root,
+        "instruments_index/instruments_index",
+        [
+            {"symbol": "000300.SH", "name": "沪深300", "code": "000300", "asset_type": "index"},
+            {"symbol": "399300.SZ", "name": "沪深300", "code": "399300", "asset_type": "index"},
+        ],
+    )
+    _write_parquet(
+        root,
+        "ext_data/ext_hy_em",
+        [
+            {"symbol": "600519.SH", "code": "600519", "股票简称": "贵州茅台", "所属行业": "白酒"},
+            {"symbol": "603163.SH", "code": "603163", "股票简称": "圣晖集成", "所属行业": "专业工程"},
+            {"symbol": "000001.SZ", "code": "000001", "股票简称": "平安银行", "所属行业": "银行"},
+            {"symbol": "600000.SH", "code": "600000", "股票简称": "测试银行甲", "所属行业": "银行"},
+            {"symbol": "600001.SH", "code": "600001", "股票简称": "测试银行乙", "所属行业": "银行"},
+        ],
+    )
+    _write_parquet(
+        root,
+        "ext_data/ext_hy_ths",
+        [
+            {"symbol": "600519.SH", "code": "600519", "股票简称": "贵州茅台", "所属同花顺行业": "白酒"},
+            {"symbol": "603163.SH", "code": "603163", "股票简称": "圣晖集成", "所属同花顺行业": "建筑装饰"},
+        ],
+    )
+    _write_cb_db(root, [{
+        "code": "113712",
+        "name": "圣晖转债",
+        "stock_code": "603163",
+        "stock_name": "圣晖集成",
+        "rating": "AA-",
+        "curr_iss_amt": 5.5,
+        "list_date": "2026-12-14",
+    }])
+    prev = [
+        {"symbol": "600519.SH", "close": 1700.0, "amount": 3.0e9},
+        {"symbol": "603163.SH", "close": 55.0, "amount": 9.0e8},
+    ]
+    latest = [
+        {"symbol": "600519.SH", "close": 1750.0, "amount": 3.0e9},
+        {"symbol": "603163.SH", "close": 56.6, "amount": 1.0e9},
+    ]
+    _write_stock_day(root, "2026-12-11", prev)
+    _write_stock_day(root, "2026-12-14", latest)
+
+
+def test_registry_build_resolve_and_relations(tmp_path) -> None:
+    _fixture(tmp_path)
+    reg = EntityRegistry(tmp_path)
+    stats = reg.ensure()
+    assert stats["rebuild"] is True
+    assert stats["entity_counts"]["stock"] == 5
+    assert stats["entity_counts"]["index"] >= 1
+    assert stats["entity_counts"]["cb"] == 1
+    assert stats["entity_counts"]["industry"] == 4
+    assert stats["relation_counts"]["belongs_to_industry"] == 5
+    assert stats["relation_counts"]["has_underlying_stock"] == 1
+
+    stock = reg.resolve("stock", "贵州茅台")
+    assert stock["found"] is True
+    assert stock["id"] == "stock:600519.SH"
+    assert stock["registry"]["matched_by"] == "name"
+
+    fuzzy = reg.resolve("stock", "茅台")
+    assert fuzzy["found"] is True
+    assert fuzzy["id"] == "stock:600519.SH"
+    assert fuzzy["registry"]["matched_by"] == "fuzzy_alias"
+
+    index = reg.resolve("index", "沪深300")
+    assert index["found"] is True
+    assert index["symbol"] == "000300.SH"
+    assert index["registry"]["matched_by"] == "alias"
+
+    naked_index = reg.resolve("index", "000300")
+    assert naked_index["found"] is True
+    assert naked_index["symbol"] == "000300.SH"
+
+    bond = reg.resolve("cb", "圣晖转债")
+    assert bond["found"] is True
+    assert bond["code"] == "113712"
+
+    industry = reg.resolve("industry", "白酒")
+    assert industry["found"] is True
+    assert industry["name"] == "白酒"
+
+    rels = reg.relations("stock:600519.SH", kinds=["belongs_to_industry"])
+    assert rels[0]["relation"] == "belongs_to_industry"
+    assert rels[0]["target"]["name"] == "白酒"
+    assert rels[0]["payload"]["taxonomy"] == "em"
+
+    cb_rels = reg.relations("cb:113712", kinds=["has_underlying_stock"])
+    assert cb_rels[0]["target"]["symbol"] == "603163.SH"
+
+    ambiguous = reg.resolve("stock", "测试银行")
+    assert ambiguous["found"] is False
+    assert ambiguous["ambiguous"] is True
+    assert len(ambiguous["candidates"]) == 2
+
+    json.dumps(stats, ensure_ascii=False)
+
+
+def test_registry_rebuild_is_idempotent(tmp_path) -> None:
+    _fixture(tmp_path)
+    reg = EntityRegistry(tmp_path)
+    first = reg.ensure()
+    second = reg.ensure()
+    assert first["rebuild"] is True
+    assert second["rebuild"] is False
+    assert second["built_at"] == first["built_at"]
+
+
+def test_registry_cache_as_of_and_expiry(tmp_path) -> None:
+    _fixture(tmp_path)
+    reg = EntityRegistry(tmp_path)
+    reg.ensure()
+    reg.cache_put(
+        "industry_crowding",
+        "白酒|0|2026-12-14",
+        {"found": True, "as_of": "2026-12-14", "value": 1},
+        as_of="2026-12-14",
+        ttl_seconds=60,
+    )
+    hit = reg.cache_get("industry_crowding", "白酒|0|2026-12-14", as_of="2026-12-14")
+    assert hit is not None
+    assert hit["value"] == 1
+    miss_date = reg.cache_get("industry_crowding", "白酒|0|2026-12-14", as_of="2026-12-15")
+    assert miss_date is None
+    reg.cache_put(
+        "industry_crowding",
+        "白酒|0|expired",
+        {"found": True},
+        as_of="2026-12-14",
+        ttl_seconds=1,
+    )
+    import time
+
+    time.sleep(1.1)
+    assert reg.cache_get("industry_crowding", "白酒|0|expired", as_of="2026-12-14") is None
+
+
+def test_industry_crowding_reuses_relation_cache(tmp_path) -> None:
+    _fixture(tmp_path)
+    ctx = assistant_tools.ToolContext.build(data_dir=tmp_path)
+    first = assistant_tools._industry_crowding(ctx, "白酒")
+    second = assistant_tools._industry_crowding(ctx, "白酒")
+    assert first["found"] is True
+    assert first["cache_hit"] is False
+    assert second["cache_hit"] is True
+    assert second["target"]["share_pct"] == first["target"]["share_pct"]
+
+
+def test_entity_relations_accepts_stock_name(tmp_path) -> None:
+    _fixture(tmp_path)
+    ctx = assistant_tools.ToolContext.build(data_dir=tmp_path)
+    result = assistant_tools._get_entity_relations(
+        {"entity_type": "stock", "code": "贵州茅台"},
+        ctx,
+    )
+    assert result["entity"]["id"] == "stock:600519.SH"
+    assert result["entity"]["name"] == "贵州茅台"
+    assert result["registry"]["matched_by"] == "name"
+    assert result["entity"]["registry"]["id"] == "stock:600519.SH"
+    assert result["entity"]["aliases"]
+    crowd = next(r for r in result["relations"] if r["relation"] == "industry_crowding")
+    assert crowd["target"]["cache_hit"] is False
+
+
+def test_entity_relations_accepts_cb_name(monkeypatch, tmp_path) -> None:
+    from app.services import convertible_bond_data as cb_data
+
+    _fixture(tmp_path)
+    monkeypatch.setattr(cb_data, "bond_detail", lambda code: {
+        "code": "113712",
+        "name": "圣晖转债",
+        "stock_code": "603163",
+        "stock_name": "圣晖集成",
+        "trade_date": "2026-12-14",
+        "price": 120.0,
+        "stock_price": 56.6,
+        "convert_value": 85.16,
+        "premium_rt": 40.90,
+        "dblow": 160.9,
+        "dblow_rank": 20,
+        "dblow_total": 100,
+        "rating": "AA-",
+        "curr_iss_amt": 5.5,
+        "redeem_dt": None,
+        "flags": {"discount": False, "below_par": False},
+    })
+    ctx = assistant_tools.ToolContext.build(data_dir=tmp_path)
+    result = assistant_tools._get_entity_relations({"entity_type": "cb", "code": "圣晖转债"}, ctx)
+    assert result["entity"]["id"] == "cb:113712"
+    assert result["registry"]["matched_by"] == "name"

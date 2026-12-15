@@ -333,6 +333,14 @@
 - `get_portfolio_overlap(account?, strategy_id?)`：模拟盘持仓→启用中的自定义信号→指定策略，返回命中持仓、重合名单/比例/仓位；缺账户、缺信号、缺策略都写 `data_gaps`。
 - 两工具均挂 `CAP_CROSS_DOMAIN`，免费版不可见；工具总数 40。见 `docs/ai-assistant-p2a-cross-menu.md`。
 
+已完成（P2-B 实体注册表与关系缓存，仍不建图数据库）：
+
+- 平台共享 SQLite 注册表 `data/ai_assistant/entity_registry.db`：股票 6028、指数 599、行业 176、转债 1070，共 7873 实体、22194 别名、9639 关系，8.24MB；真实数据全量重建 18.2–19.35s。
+- 静态关系持久化：`stock belongs_to_industry industry`（东财主口径 5951、同花顺差异口径 2618）、`cb has_underlying_stock stock`（1070）。
+- 动态关系缓存：行业拥挤度 TTL 1800s，指数表现/市场指标关系 TTL 1800s，指数集中度相关性 TTL 900s；key 与校验都带 `as_of`，结果回传 `cache_hit`。
+- `get_entity_relations` 支持实体名直接入参（股票、指数、转债、行业），唯一模糊匹配；歧义只返回候选，不猜。
+- 未新增工具，工具总数仍 40。见 `docs/ai-assistant-p2b-entity-registry.md`。
+
 验收：
 
 - 每个实体有稳定 ID 和来源

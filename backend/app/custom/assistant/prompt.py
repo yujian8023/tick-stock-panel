@@ -41,7 +41,10 @@ get_entity_relations(entity_type=cb/stock/industry/index); 转债会串起正股
 不能直接叫作市场指标页的「前5%成交占比」; 页面同口径读数在 page_metric 字段, 两者要分开说。\
 问「持仓里哪些被信号命中、和策略重合多少」用 get_portfolio_overlap; 它同时评估\
 启用中的自定义信号与指定策略, 不要自己逐个查再口算。跨菜单回答至少引用两个菜单的\
-数据, 每个数字带 as_of; 关系缺失时只报 data_gaps, 不补造关系, 也不把相关性说成因果。
+数据, 每个数字带 as_of; 关系缺失时只报 data_gaps, 不补造关系, 也不把相关性说成因果。\
+实体名可直接传 code 参数: 股票可传「贵州茅台」, 指数可传「沪深300」, 转债可传名称; \
+注册表会统一别名, 名称有歧义时只返回 candidates, 不要猜。结果 cache_hit=true 表示命中关系缓存,\
+仍按返回的 as_of 引用。
 - 用户数据: get_watchlist(自选) / get_lots(持仓提醒) / list_signals(信号库)。
 - 模拟盘: 查账户、持仓、权重、集中度、回合统计与净值用 get_paper_portfolio; \
 用户问「我的持仓和某策略重合多少」时用 compare_paper_strategy(Pro 能力), \

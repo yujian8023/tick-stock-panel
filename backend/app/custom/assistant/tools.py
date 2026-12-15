@@ -30,6 +30,12 @@ import polars as pl
 
 from app.market_time import cn_today
 from app.services import tool_catalog
+from app.custom.assistant.entity_registry import (
+    INDEX_ALIASES as _INDEX_ALIASES,
+    INDEX_CORR_SHORT as _INDEX_CORR_SHORT,
+    INDEX_NAMES as _INDEX_NAMES,
+    registry_for,
+)
 
 # ----------------------------------------------------------------
 # 快捷指令: label 展示、prompt 为点击后直接发送的完整问题;
@@ -989,33 +995,6 @@ def _compare_paper_strategy(args: dict[str, Any], ctx: ToolContext) -> dict[str,
     }
 
 
-_INDEX_ALIASES: dict[str, str] = {
-    "上证": "000001.SH",
-    "上证指数": "000001.SH",
-    "上证综指": "000001.SH",
-    "沪深300": "000300.SH",
-    "中证1000": "000852.SH",
-    "创业板": "399006.SZ",
-    "创业板指": "399006.SZ",
-    "科创50": "000688.SH",
-    "科创板指": "000688.SH",
-    "科创综指": "000680.SH",
-}
-_INDEX_NAMES: dict[str, str] = {
-    "000001.SH": "上证综指",
-    "000300.SH": "沪深300",
-    "000852.SH": "中证1000",
-    "399006.SZ": "创业板指",
-    "000688.SH": "科创50",
-    "000680.SH": "科创综指",
-}
-_INDEX_CORR_SHORT: dict[str, str] = {
-    "000001.SH": "上证",
-    "000300.SH": "沪深300",
-    "000852.SH": "中证1000",
-    "399006.SZ": "创业板",
-    "000680.SH": "科创综指",
-}
 _RELATION_METRIC_KEYS = (
     "tc_top5_share",
     "amount_yi",
@@ -1047,6 +1026,61 @@ def _index_symbol(value: Any) -> str:
     if re.fullmatch(r"\d{6}", upper):
         return f"{upper}.SZ" if upper.startswith("399") else f"{upper}.SH"
     raise ValueError(f"无法识别指数 {text!r}；可用名称: {', '.join(sorted(_INDEX_ALIASES))}，或 6 位代码+后缀。")
+
+
+def _registry(ctx: ToolContext):
+    try:
+        return registry_for(ctx.data_dir)
+    except Exception:
+        return None
+
+
+def _registry_resolve(ctx: ToolContext, entity_type: str, value: Any) -> dict[str, Any] | None:
+    reg = _registry(ctx)
+    if reg is None:
+        return None
+    try:
+        return reg.resolve(entity_type, value)
+    except Exception:
+        return None
+
+
+def _latest_panel_as_of(ctx: ToolContext, rel: str) -> str | None:
+    if ctx.data_dir is None:
+        return None
+    root = ctx.data_dir / rel
+    if not root.exists():
+        return None
+    dates = [p.parent.name.split("=", 1)[-1] for p in root.glob("date=*/part.parquet")]
+    return max(dates) if dates else None
+
+
+def _cache_get(ctx: ToolContext, namespace: str, key: str, *, as_of: str | None) -> dict[str, Any] | None:
+    reg = _registry(ctx)
+    if reg is None:
+        return None
+    try:
+        return reg.cache_get(namespace, key, as_of=as_of)
+    except Exception:
+        return None
+
+
+def _cache_put(
+    ctx: ToolContext,
+    namespace: str,
+    key: str,
+    value: dict[str, Any],
+    *,
+    as_of: str | None,
+    ttl_seconds: int = 1800,
+) -> None:
+    reg = _registry(ctx)
+    if reg is None:
+        return
+    try:
+        reg.cache_put(namespace, key, value, as_of=as_of, ttl_seconds=ttl_seconds)
+    except Exception:
+        return
 
 
 def _stock_panel_files(ctx: ToolContext, days: int) -> list[Path]:
@@ -1104,27 +1138,39 @@ def _industry_map(ctx: ToolContext) -> tuple[dict[str, str], dict[str, Any]]:
 
 
 def _stock_change_map(ctx: ToolContext, df: pl.DataFrame) -> dict[str, dict[str, Any]]:
-    """最新交易日 symbol → close / change_pct（用前一交易日收盘计算）。"""
-    files = _stock_panel_files(ctx, 2)
-    if not files:
+    """最新交易日 symbol → close / change_pct（用面板里的前一交易日收盘计算）。"""
+    if df.is_empty() or "symbol" not in df.columns or "close" not in df.columns:
         return {}
-    latest = pl.read_parquet(files[-1], columns=["symbol", "close"])
-    if len(files) < 2:
-        return {s: {"close": c} for s, c in zip(latest["symbol"].to_list(), latest["close"].to_list())}
-    prev = pl.read_parquet(files[-2], columns=["symbol", "close"]).rename({"close": "prev_close"})
-    merged = latest.join(prev, on="symbol", how="left")
+    cols = [c for c in ("symbol", "date", "close") if c in df.columns]
+    rows = df.select(cols).sort(["symbol", "date"] if "date" in cols else ["symbol"]).to_dicts()
+    last: dict[str, dict[str, Any]] = {}
+    prev: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        symbol = str(row.get("symbol") or "")
+        if not symbol:
+            continue
+        prev[symbol] = last.get(symbol) or {}
+        last[symbol] = row
     out: dict[str, dict[str, Any]] = {}
-    for row in merged.to_dicts():
+    for symbol, row in last.items():
         close = _finite_float(row.get("close"))
-        prev_close = _finite_float(row.get("prev_close"))
+        prev_close = _finite_float(prev.get(symbol, {}).get("close"))
         pct = round((close / prev_close - 1) * 100, 2) if close and prev_close else None
-        out[str(row.get("symbol") or "")] = {"close": close, "change_pct": pct}
+        out[symbol] = {"close": close, "change_pct": pct}
     return out
 
 
 def _industry_crowding(ctx: ToolContext, industry: str, *, include_members: bool = False) -> dict[str, Any]:
     """行业成交额占比/排名/前5集中度；与 market_metrics 的行业拥挤度同源。"""
     industry = str(industry or "").strip()
+    as_of_hint = _latest_panel_as_of(ctx, "kline_daily_enriched")
+    cache_key = f"{industry}|{int(include_members)}|{as_of_hint or 'unknown'}"
+    cached = _cache_get(ctx, "industry_crowding", cache_key, as_of=as_of_hint)
+    if cached is not None:
+        cached.pop("_cache_hit", None)
+        cached["cache_hit"] = True
+        return cached
+
     mapping, meta = _industry_map(ctx)
     if not mapping:
         return {"found": False, "data_gap": meta.get("reason") or "缺少行业分类表。", "source": meta}
@@ -1191,6 +1237,7 @@ def _industry_crowding(ctx: ToolContext, industry: str, *, include_members: bool
         ],
         "target": None,
         "members": members,
+        "cache_hit": False,
         "note": (
             "关系里的行业分类优先用东财行业（覆盖更全、粒度更细）；"
             "市场指标页「前5行业成交占比」用同花顺行业。两者不是同一张分类表，"
@@ -1225,6 +1272,9 @@ def _industry_crowding(ctx: ToolContext, industry: str, *, include_members: bool
         }
     else:
         result["data_gap"] = f"行业 {industry!r} 不在本地行业分类中，无法计算成交占比。"
+    if result.get("found"):
+        payload = {k: v for k, v in result.items() if k != "cache_hit"}
+        _cache_put(ctx, "industry_crowding", cache_key, payload, as_of=as_of_hint, ttl_seconds=1800)
     return result
 
 
@@ -1232,6 +1282,13 @@ def _index_performance(ctx: ToolContext, symbol: str) -> dict[str, Any]:
     """指数近 1/5/20 日涨跌，以及当日成交额。"""
     if ctx.data_dir is None:
         return {"found": False, "data_gap": "数据目录未就绪。"}
+    as_of_hint = _latest_panel_as_of(ctx, "kline_index_daily")
+    cache_key = f"{symbol}|{as_of_hint or 'unknown'}"
+    cached = _cache_get(ctx, "index_performance", cache_key, as_of=as_of_hint)
+    if cached is not None:
+        cached.pop("_cache_hit", None)
+        cached["cache_hit"] = True
+        return cached
     files = sorted(
         (ctx.data_dir / "kline_index_daily").glob("date=*/part.parquet"),
         key=lambda p: p.parent.name,
@@ -1255,7 +1312,7 @@ def _index_performance(ctx: ToolContext, symbol: str) -> dict[str, Any]:
 
     last_close = _finite_float(df["close"][-1])
     prev_close = _finite_float(df["close"][-2]) if df.height > 1 else None
-    return {
+    result = {
         "found": True,
         "symbol": symbol,
         "name": _INDEX_NAMES.get(symbol, symbol),
@@ -1266,7 +1323,10 @@ def _index_performance(ctx: ToolContext, symbol: str) -> dict[str, Any]:
         "return_20d_pct": _ret(20),
         "amount_yi": round(float(df["amount"][-1] or 0) / 1e8, 2) if "amount" in df.columns else None,
         "source": "kline_index_daily",
+        "cache_hit": False,
     }
+    _cache_put(ctx, "index_performance", cache_key, result, as_of=as_of_hint, ttl_seconds=1800)
+    return result
 
 
 def _metric_rows(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -1285,6 +1345,13 @@ def _index_market_links(ctx: ToolContext, symbol: str) -> dict[str, Any]:
 
     if ctx.data_dir is None:
         return {"found": False, "data_gap": "数据目录未就绪。"}
+    as_of_hint = _latest_panel_as_of(ctx, "kline_index_daily")
+    cache_key = f"{symbol}|{as_of_hint or 'unknown'}"
+    cached = _cache_get(ctx, "index_market_links", cache_key, as_of=as_of_hint)
+    if cached is not None:
+        cached.pop("_cache_hit", None)
+        cached["cache_hit"] = True
+        return cached
     overview = market_metrics.build_overview(ctx.data_dir)
     rows = _metric_rows(overview)
     metrics = []
@@ -1320,14 +1387,19 @@ def _index_market_links(ctx: ToolContext, symbol: str) -> dict[str, Any]:
                 }
         except Exception as exc:  # 相关性只是补充，失败不阻断主关系
             corr = {"error": f"{type(exc).__name__}: {exc}"[:100]}
-    return {
+    result = {
         "found": bool(metrics),
         "as_of": overview.get("as_of"),
         "readout": overview.get("readout"),
         "metrics": metrics,
         "tc_top5_correlation": corr,
         "data_gap": None if metrics else "本地暂无市场指标数据。",
+        "cache_hit": False,
     }
+    if result["found"]:
+        payload = {k: v for k, v in result.items() if k != "cache_hit"}
+        _cache_put(ctx, "index_market_links", cache_key, payload, as_of=as_of_hint, ttl_seconds=900)
+    return result
 
 
 def _evaluate_custom_signals(
@@ -1421,11 +1493,37 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
     if entity_type not in {"cb", "stock", "industry", "index"}:
         raise ValueError("entity_type 必须是 cb/stock/industry/index。")
     limit = _clamp(args.get("limit"), 1, 20, 8)
+    raw_value = str(args.get("code") or "").strip()
+    resolution = _registry_resolve(ctx, entity_type, raw_value)
+    if resolution and resolution.get("ambiguous"):
+        return {
+            "entity": {"type": entity_type, "id": None, "name": raw_value, "as_of": resolution.get("as_of")},
+            "relations": [],
+            "candidates": resolution.get("candidates") or [],
+            "data_gaps": [resolution.get("reason") or "实体名称有歧义。"],
+            "note": "实体名命中多个候选，未猜测；请改用更完整名称或代码。",
+        }
+    registry_info: dict[str, Any] | None = None
+    aliases: list[str] = []
+    if resolution and resolution.get("found"):
+        registry_info = {
+            "id": resolution.get("id"),
+            "matched_by": (resolution.get("registry") or {}).get("matched_by"),
+            "matched_alias": (resolution.get("registry") or {}).get("matched_alias"),
+            "alias_count": (resolution.get("registry") or {}).get("alias_count"),
+            "registry_as_of": resolution.get("as_of"),
+        }
+        aliases = list(resolution.get("aliases") or [])
     data_gaps: list[str] = []
     relations: list[dict[str, Any]] = []
 
     if entity_type == "cb":
-        code = _cb_code(args.get("code"))
+        if resolution and resolution.get("found"):
+            code = str(resolution.get("code") or raw_value)
+        else:
+            if raw_value and not re.fullmatch(r"\d{6}", raw_value):
+                raise ValueError(f"无法识别可转债 {raw_value!r}；请用 6 位转债代码或转债名称。")
+            code = _cb_code(raw_value)
         detail = cb_data.bond_detail(code)
         if not detail:
             return {
@@ -1440,6 +1538,16 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
         mapping, industry_meta = _industry_map(ctx)
         if stock_symbol:
             industry = mapping.get(stock_symbol, "")
+            if not industry and registry_info:
+                reg = _registry(ctx)
+                if reg is not None:
+                    try:
+                        rels = reg.relations(f"stock:{stock_symbol}", kinds=["belongs_to_industry"], limit=1)
+                        if rels:
+                            industry = str((rels[0].get("target") or {}).get("name") or "")
+                            industry_meta = {"found": True, "source": rels[0].get("source")}
+                    except Exception:
+                        pass
         if not stock_symbol:
             data_gaps.append("转债快照缺少正股代码，无法建立正股关系。")
         if stock_symbol and not industry:
@@ -1485,6 +1593,7 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
                         "industry_concentration_top5_pct": crowding.get("concentration_top5_pct"),
                         "top5": crowding.get("top5"),
                         "page_metric": crowding.get("page_metric"),
+                        "cache_hit": crowding.get("cache_hit"),
                     },
                     "as_of": crowding.get("as_of"),
                     "source": f"kline_daily_enriched + {(crowding.get('source') or {}).get('source') or '东财行业'}",
@@ -1496,7 +1605,9 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
             "type": "cb",
             "id": f"cb:{code}",
             "code": code,
-            "name": detail.get("name"),
+            "name": detail.get("name") or (resolution or {}).get("name"),
+            "aliases": aliases[:8],
+            "registry": registry_info,
             "as_of": detail.get("trade_date"),
             "source": "convertible_bond/cb.db",
             "facts": {
@@ -1514,20 +1625,36 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
             },
         }
     elif entity_type == "stock":
-        symbol = _stock_symbol_from_code(str(args.get("code") or "").strip())
+        if resolution and resolution.get("found"):
+            symbol = str(resolution.get("symbol") or "")
+        else:
+            upper = raw_value.upper()
+            if raw_value and not re.fullmatch(r"\d{6}(\.(SH|SZ|BJ))?", upper):
+                raise ValueError(f"无法识别股票 {raw_value!r}；请用 6 位代码、带后缀代码或股票名称。")
+            symbol = _stock_symbol_from_code(raw_value)
         panel, as_of = _load_stock_panel(ctx, 2)
         changes = _stock_change_map(ctx, panel)
         quote = changes.get(symbol, {})
         if not quote:
             data_gaps.append(f"最新快照没有股票 {symbol}。")
-        name = ""
-        if ctx.repo is not None:
+        name = str((resolution or {}).get("name") or "")
+        if not name and ctx.repo is not None:
             try:
                 name = ctx.repo.get_name_map([symbol]).get(symbol, "")
             except Exception:
                 name = ""
         mapping, industry_meta = _industry_map(ctx)
         industry = mapping.get(symbol, "")
+        if not industry and registry_info:
+            reg = _registry(ctx)
+            if reg is not None:
+                try:
+                    rels = reg.relations(f"stock:{symbol}", kinds=["belongs_to_industry"], limit=1)
+                    if rels:
+                        industry = str((rels[0].get("target") or {}).get("name") or "")
+                        industry_meta = {"found": True, "source": rels[0].get("source")}
+                except Exception:
+                    pass
         if industry:
             relations.append({
                 "relation": "belongs_to_industry",
@@ -1547,6 +1674,7 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
                         "rank": (crowding.get("target") or {}).get("rank"),
                         "industry_concentration_top5_pct": crowding.get("concentration_top5_pct"),
                         "page_metric": crowding.get("page_metric"),
+                        "cache_hit": crowding.get("cache_hit"),
                     },
                     "as_of": crowding.get("as_of"),
                     "source": f"kline_daily_enriched + {(crowding.get('source') or {}).get('source') or '东财行业'}",
@@ -1582,12 +1710,17 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
             "id": f"stock:{symbol}",
             "symbol": symbol,
             "name": name or symbol,
+            "aliases": aliases[:8],
+            "registry": registry_info,
             "as_of": as_of,
             "source": "kline_daily_enriched",
             "facts": {"close": quote.get("close"), "change_pct": quote.get("change_pct")},
         }
     elif entity_type == "industry":
-        industry = str(args.get("code") or "").strip()
+        if resolution and resolution.get("found"):
+            industry = str(resolution.get("name") or raw_value)
+        else:
+            industry = raw_value
         if not industry:
             raise ValueError("industry 需要行业名称，如 银行 / 半导体。")
         crowding = _industry_crowding(ctx, industry, include_members=True)
@@ -1603,6 +1736,7 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
                     "industry_concentration_top5_pct": crowding.get("concentration_top5_pct"),
                     "top5": crowding.get("top5"),
                     "page_metric": crowding.get("page_metric"),
+                    "cache_hit": crowding.get("cache_hit"),
                 },
                 "as_of": crowding.get("as_of"),
                 "source": f"kline_daily_enriched + {(crowding.get('source') or {}).get('source') or '东财行业'}",
@@ -1621,11 +1755,16 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
             "type": "industry",
             "id": f"industry:{industry}",
             "name": industry,
+            "aliases": aliases[:8],
+            "registry": registry_info,
             "as_of": crowding.get("as_of"),
             "source": f"{(crowding.get('source') or {}).get('source') or '东财行业'} + kline_daily_enriched",
         }
     else:
-        symbol = _index_symbol(args.get("code"))
+        if resolution and resolution.get("found"):
+            symbol = str(resolution.get("symbol") or "")
+        else:
+            symbol = _index_symbol(raw_value)
         perf = _index_performance(ctx, symbol)
         links = _index_market_links(ctx, symbol)
         if not perf.get("found"):
@@ -1638,6 +1777,7 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
                     "id": "market:metrics",
                     "metrics": links.get("metrics"),
                     "readout": links.get("readout"),
+                    "cache_hit": links.get("cache_hit"),
                 },
                 "as_of": links.get("as_of"),
                 "source": "market_metrics.parquet",
@@ -1659,6 +1799,7 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
                         "pre2020": corr.get("pre2020"),
                         "window2020": corr.get("window2020"),
                         "recent500": corr.get("recent500"),
+                        "cache_hit": links.get("cache_hit"),
                     },
                     "as_of": links.get("as_of"),
                     "source": "market_metrics.parquet correlation",
@@ -1667,7 +1808,9 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
             "type": "index",
             "id": f"index:{symbol}",
             "symbol": symbol,
-            "name": perf.get("name") or _INDEX_NAMES.get(symbol, symbol),
+            "name": perf.get("name") or (resolution or {}).get("name") or _INDEX_NAMES.get(symbol, symbol),
+            "aliases": aliases[:8],
+            "registry": registry_info,
             "as_of": perf.get("as_of") or links.get("as_of"),
             "source": "kline_index_daily + market_metrics.parquet",
             "facts": {
@@ -1686,6 +1829,7 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
         "as_of": entity.get("as_of"),
         "relations": relations[:limit],
         "data_gaps": list(dict.fromkeys(data_gaps)),
+        "registry": registry_info,
         "note": (
             "关系来自本地快照和行业分类表；不同关系的 as_of 可能不同，引用数字时逐个标注。"
             "只给事实关联，不直接推断套利收益。"
