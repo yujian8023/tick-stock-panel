@@ -1108,6 +1108,372 @@ def _load_stock_panel(ctx: ToolContext, days: int = 30) -> tuple[pl.DataFrame, s
     return df.sort(["symbol", "date"]), as_of
 
 
+def _concept_map(ctx: ToolContext) -> tuple[dict[str, set[str]], dict[str, set[str]], dict[str, Any]]:
+    """读取概念快照：优先东财 ext_gn_em，缺失时回退同花顺 ext_gn_ths。
+
+    返回 (symbol → concepts, concept → symbols, meta)。老同花顺源已停更，
+    只在东财快照缺失时兜底，并在 meta 里写清来源与新鲜度。
+    """
+    if ctx.data_dir is None:
+        return {}, {}, {"found": False, "reason": "数据目录未就绪。"}
+    em = ctx.data_dir / "ext_data" / "ext_gn_em" / "part.parquet"
+    ths = ctx.data_dir / "ext_data" / "ext_gn_ths" / "part.parquet"
+    path = em if em.exists() else ths
+    if not path.exists():
+        return {}, {}, {"found": False, "reason": "缺少概念分类表 ext_gn_em / ext_gn_ths。"}
+    source = "东财概念 ext_gn_em" if path == em else "同花顺概念 ext_gn_ths（已停更）"
+    schema = pl.read_parquet_schema(path)
+    if "symbol" not in schema or "所属概念" not in schema:
+        return {}, {}, {"found": False, "reason": f"{source} 缺少 symbol/所属概念 列。"}
+    df = pl.read_parquet(path, columns=["symbol", "所属概念", "股票简称"])
+    symbol_concepts: dict[str, set[str]] = {}
+    concept_symbols: dict[str, set[str]] = {}
+    for row in df.to_dicts():
+        symbol = str(row.get("symbol") or "").strip()
+        if not symbol:
+            continue
+        names = {
+            str(name).strip()
+            for name in str(row.get("所属概念") or "").split(";")
+            if str(name).strip() and str(name).strip() != "-"
+        }
+        if not names:
+            continue
+        symbol_concepts[symbol] = names
+        for name in names:
+            concept_symbols.setdefault(name, set()).add(symbol)
+    meta: dict[str, Any] = {
+        "found": bool(concept_symbols),
+        "source": source,
+        "path": str(path.relative_to(ctx.data_dir)),
+        "coverage_symbols": len(symbol_concepts),
+        "concept_count": len(concept_symbols),
+        # 没有抓取元数据时不冒充完整快照；只有 meta.json 明确无失败板块才置 true。
+        "complete": False,
+    }
+    # 东财快照带 meta.json，直接暴露抓取时间与是否完整，避免把半份快照当完整。
+    meta_path = path.parent / "meta.json"
+    if source.startswith("东财") and meta_path.exists():
+        try:
+            payload = __import__("json").loads(meta_path.read_text(encoding="utf-8"))
+            meta["fetched_at"] = payload.get("fetched_at")
+            meta["failed_boards"] = len(payload.get("failed_boards") or [])
+            meta["complete"] = not payload.get("failed_boards")
+        except Exception:
+            pass
+    return symbol_concepts, concept_symbols, meta
+
+
+def _stock_names(ctx: ToolContext, symbols: list[str]) -> dict[str, str]:
+    if not symbols:
+        return {}
+    if ctx.repo is not None:
+        try:
+            return dict(ctx.repo.get_name_map(symbols))
+        except Exception:
+            pass
+    reg = _registry(ctx)
+    if reg is None:
+        return {}
+    out: dict[str, str] = {}
+    for symbol in symbols:
+        try:
+            entity = reg.get(f"stock:{symbol}")
+            if entity:
+                out[symbol] = str(entity.get("name") or symbol)
+        except Exception:
+            continue
+    return out
+
+
+def _concept_crowding(
+    ctx: ToolContext,
+    concept: str,
+    *,
+    include_members: bool = True,
+) -> dict[str, Any]:
+    """概念成交占比、涨跌中位数、龙头成员与行业重叠；与行业拥挤度分开计算。"""
+    concept = str(concept or "").strip()
+    as_of_hint = _latest_panel_as_of(ctx, "kline_daily_enriched")
+    cache_key = f"{concept}|{int(include_members)}|{as_of_hint or 'unknown'}"
+    cached = _cache_get(ctx, "concept_crowding", cache_key, as_of=as_of_hint)
+    if cached is not None:
+        cached.pop("_cache_hit", None)
+        cached["cache_hit"] = True
+        return cached
+
+    symbol_concepts, concept_symbols, meta = _concept_map(ctx)
+    if not concept_symbols:
+        return {"found": False, "data_gap": meta.get("reason") or "缺少概念分类表。", "source": meta}
+    member_symbols = concept_symbols.get(concept)
+    if not member_symbols:
+        return {
+            "found": False,
+            "data_gap": f"概念 {concept!r} 不在本地概念快照中。",
+            "source": meta,
+        }
+    df, as_of = _load_stock_panel(ctx, 6)
+    latest_date = df["date"].max()
+    current = df.filter(pl.col("date") == latest_date).select(
+        [c for c in ("symbol", "amount", "close") if c in df.columns]
+    )
+    if current.is_empty() or "amount" not in current.columns:
+        return {"found": False, "data_gap": "最新交易日缺少 amount 列。", "source": meta}
+    current = current.filter(pl.col("symbol").is_in(list(member_symbols)))
+    if current.is_empty():
+        return {"found": False, "data_gap": f"概念 {concept!r} 的成员不在最新行情快照中。", "source": meta}
+    changes = _stock_change_map(ctx, df)
+
+    # 近 5 日收益：成员内按 symbol 取 6 日窗口的首尾收盘，缺数据的跳过。
+    hist = df.filter(pl.col("symbol").is_in(list(member_symbols))).sort(["symbol", "date"])
+    ret5: dict[str, float] = {}
+    for symbol, rows in hist.group_by("symbol", maintain_order=True):
+        values = [row for row in rows.iter_rows(named=True) if _finite_float(row.get("close"))]
+        if len(values) >= 2:
+            base = _finite_float(values[0].get("close"))
+            last = _finite_float(values[-1].get("close"))
+            if base and last:
+                ret5[str(symbol[0])] = round((last / base - 1) * 100, 2)
+
+    total_amount = float(
+        df.filter(pl.col("date") == latest_date)["amount"].cast(pl.Float64, strict=False).sum() or 0.0
+    )
+    member_rows = current.sort("amount", descending=True).to_dicts()
+    member_amount = sum(float(row.get("amount") or 0.0) for row in member_rows)
+    change_values = [
+        changes.get(str(row.get("symbol")), {}).get("change_pct")
+        for row in member_rows
+        if changes.get(str(row.get("symbol")), {}).get("change_pct") is not None
+    ]
+    ret5_values = [ret5.get(str(row.get("symbol"))) for row in member_rows if ret5.get(str(row.get("symbol"))) is not None]
+
+    names = _stock_names(ctx, [str(row.get("symbol")) for row in member_rows[:8]])
+    top_members = []
+    for row in member_rows[:8] if include_members else []:
+        symbol = str(row.get("symbol") or "")
+        quote = changes.get(symbol, {})
+        top_members.append({
+            "symbol": symbol,
+            "name": names.get(symbol, symbol),
+            "close": quote.get("close"),
+            "change_pct": quote.get("change_pct"),
+            "return_5d_pct": ret5.get(symbol),
+            "amount_yi": round(float(row.get("amount") or 0.0) / 1e8, 2),
+        })
+
+    # 概念成员落在哪些东财行业：数量与成交额双重占比，解释「概念由谁承载」。
+    industry_mapping, industry_meta = _industry_map(ctx)
+    industry_rows: dict[str, dict[str, Any]] = {}
+    for row in member_rows:
+        industry = industry_mapping.get(str(row.get("symbol") or ""))
+        if not industry:
+            continue
+        item = industry_rows.setdefault(industry, {"industry": industry, "stock_count": 0, "amount": 0.0})
+        item["stock_count"] += 1
+        item["amount"] += float(row.get("amount") or 0.0)
+    industries = []
+    for item in sorted(industry_rows.values(), key=lambda x: x["amount"], reverse=True)[:6]:
+        industries.append({
+            "industry": item["industry"],
+            "stock_count": item["stock_count"],
+            "share_of_concept_pct": round(item["amount"] / member_amount * 100, 2) if member_amount else 0.0,
+            "amount_yi": round(item["amount"] / 1e8, 2),
+        })
+
+    result: dict[str, Any] = {
+        "found": True,
+        "concept": concept,
+        "as_of": as_of,
+        "source": meta,
+        "member_count": len(member_symbols),
+        "matched_stock_count": len(member_rows),
+        "coverage_pct": round(len(member_rows) / len(member_symbols) * 100, 2) if member_symbols else 0.0,
+        "total_amount_yi": round(total_amount / 1e8, 2),
+        "amount_yi": round(member_amount / 1e8, 2),
+        "share_pct": round(member_amount / total_amount * 100, 2) if total_amount > 0 else 0.0,
+        "median_change_pct": round(float(pl.Series(change_values).median()), 2) if change_values else None,
+        "mean_change_pct": round(sum(change_values) / len(change_values), 2) if change_values else None,
+        "median_return_5d_pct": round(float(pl.Series(ret5_values).median()), 2) if ret5_values else None,
+        "top_members": top_members,
+        "related_industries": industries,
+        "industry_meta": industry_meta,
+        "cache_hit": False,
+        "note": (
+            "概念成分来自本地概念快照，成交额与涨跌来自最新交易日个股快照；"
+            "share_pct 是概念成员成交额占全 A 的比例。概念分类与行业分类不是同一张表，"
+            "概念内的行业重叠只用于解释成员构成，不能把概念占比当行业占比。"
+        ),
+    }
+    payload = {k: v for k, v in result.items() if k != "cache_hit"}
+    _cache_put(ctx, "concept_crowding", cache_key, payload, as_of=as_of_hint, ttl_seconds=1800)
+    return result
+
+
+def _industry_concepts(ctx: ToolContext, industry: str) -> dict[str, Any]:
+    """行业内成员的概念分布：用于回答「这个行业关联哪些概念」。"""
+    as_of_hint = _latest_panel_as_of(ctx, "kline_daily_enriched")
+    cached = _cache_get(ctx, "industry_concepts", f"{industry}|{as_of_hint or 'unknown'}", as_of=as_of_hint)
+    if cached is not None:
+        cached.pop("_cache_hit", None)
+        cached["cache_hit"] = True
+        return cached
+    industry_mapping, industry_meta = _industry_map(ctx)
+    symbol_concepts, concept_symbols, concept_meta = _concept_map(ctx)
+    members = [symbol for symbol, name in industry_mapping.items() if name == industry]
+    if not members:
+        return {"found": False, "data_gap": f"行业 {industry!r} 不在本地行业分类中。", "source": industry_meta}
+    counts: dict[str, int] = {}
+    for symbol in members:
+        for concept in symbol_concepts.get(symbol, set()):
+            counts[concept] = counts.get(concept, 0) + 1
+    items = []
+    for concept, count in sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:8]:
+        items.append({
+            "id": f"concept:{concept}",
+            "name": concept,
+            "stock_count_in_industry": count,
+            "concept_total_members": len(concept_symbols.get(concept, set())),
+            "overlap_pct": round(count / len(members) * 100, 2) if members else 0.0,
+            "is_broad": len(concept_symbols.get(concept, set())) >= 1000,
+        })
+    result = {
+        "found": bool(items),
+        "industry": industry,
+        "industry_member_count": len(members),
+        "items": items,
+        "as_of": as_of_hint,
+        "source": {"industry": industry_meta, "concept": concept_meta},
+        "cache_hit": False,
+        "note": "按行业内成员覆盖概念的数量排序；大宽泛概念（如融资融券）仍会出现在前列，引用时结合成员数判断。",
+    }
+    if result["found"]:
+        payload = {k: v for k, v in result.items() if k != "cache_hit"}
+        _cache_put(ctx, "industry_concepts", f"{industry}|{as_of_hint or 'unknown'}", payload, as_of=as_of_hint, ttl_seconds=1800)
+    return result
+
+
+def _industry_related_cb(ctx: ToolContext, industry: str, *, limit: int = 8) -> dict[str, Any]:
+    """行业成员对应的可转债；用于行业→转债的跨菜单关系。"""
+    from app.services import convertible_bond_data as cb_data
+
+    industry_mapping, industry_meta = _industry_map(ctx)
+    members = [symbol for symbol, name in industry_mapping.items() if name == industry]
+    if not members:
+        return {"found": False, "data_gap": f"行业 {industry!r} 不在本地行业分类中。", "source": industry_meta}
+    codes = [symbol.split(".")[0] for symbol in members]
+    placeholders = ",".join("?" for _ in codes)
+    conn = None
+    try:
+        conn = cb_data._conn()
+        rows = conn.execute(
+            f"SELECT code,name,stock_code,stock_name,rating,curr_iss_amt,list_date "
+            f"FROM cb_instruments WHERE stock_code IN ({placeholders}) "
+            f"ORDER BY curr_iss_amt DESC, code LIMIT ?",
+            (*codes, max(1, min(20, int(limit)))),
+        ).fetchall()
+    except Exception as exc:
+        return {"found": False, "data_gap": f"可转债库读取失败: {type(exc).__name__}: {exc}"[:120], "source": industry_meta}
+    finally:
+        if conn is not None:
+            conn.close()
+    items = [
+        {
+            "id": f"cb:{row['code']}",
+            "code": row["code"],
+            "name": row["name"],
+            "stock_code": row["stock_code"],
+            "stock_name": row["stock_name"],
+            "rating": row["rating"],
+            "curr_iss_amt": row["curr_iss_amt"],
+            "list_date": row["list_date"],
+        }
+        for row in rows
+    ]
+    return {
+        "found": bool(items),
+        "industry": industry,
+        "items": items,
+        "as_of": _latest_panel_as_of(ctx, "kline_daily_enriched"),
+        "source": {"industry": industry_meta, "cb": "convertible_bond/cb.db"},
+        "note": "只按正股所属东财行业匹配，不按转债自身行业；同一正股多只转债会分别列出。",
+    }
+
+
+def _concept_related_cb(ctx: ToolContext, concept: str, *, limit: int = 8) -> dict[str, Any]:
+    """概念成分股对应的可转债；打通「概念→成分股→转债」。"""
+    from app.services import convertible_bond_data as cb_data
+
+    _, concept_symbols, meta = _concept_map(ctx)
+    members = concept_symbols.get(concept)
+    if not members:
+        return {"found": False, "data_gap": f"概念 {concept!r} 不在本地概念快照中。", "source": meta}
+    codes = sorted({symbol.split(".")[0] for symbol in members if symbol})
+    if not codes:
+        return {"found": False, "data_gap": f"概念 {concept!r} 没有可识别的股票代码。", "source": meta}
+    placeholders = ",".join("?" for _ in codes)
+    conn = None
+    try:
+        conn = cb_data._conn()
+        rows = conn.execute(
+            f"SELECT code,name,stock_code,stock_name,rating,curr_iss_amt,list_date "
+            f"FROM cb_instruments WHERE stock_code IN ({placeholders}) "
+            f"ORDER BY curr_iss_amt DESC, code LIMIT ?",
+            (*codes, max(1, min(20, int(limit)))),
+        ).fetchall()
+    except Exception as exc:
+        return {"found": False, "data_gap": f"可转债库读取失败: {type(exc).__name__}: {exc}"[:120], "source": meta}
+    finally:
+        if conn is not None:
+            conn.close()
+    items = [
+        {
+            "id": f"cb:{row['code']}",
+            "code": row["code"],
+            "name": row["name"],
+            "stock_code": row["stock_code"],
+            "stock_name": row["stock_name"],
+            "rating": row["rating"],
+            "curr_iss_amt": row["curr_iss_amt"],
+            "list_date": row["list_date"],
+        }
+        for row in rows
+    ]
+    return {
+        "found": bool(items),
+        "concept": concept,
+        "member_count": len(members),
+        "items": items,
+        "as_of": _latest_panel_as_of(ctx, "kline_daily_enriched"),
+        "source": {"concept": meta, "cb": "convertible_bond/cb.db"},
+        "note": "按概念成分股的正股代码匹配存续转债；同一正股多只转债会分别列出。",
+    }
+
+
+def _stock_concepts(ctx: ToolContext, symbol: str, *, limit: int = 8) -> dict[str, Any]:
+    """个股所属概念，按概念成员数升序（更具体的主题优先，宽泛标签靠后）。"""
+    symbol_concepts, concept_symbols, meta = _concept_map(ctx)
+    concepts = symbol_concepts.get(symbol)
+    if not concepts:
+        return {"found": False, "data_gap": f"股票 {symbol} 不在本地概念快照中。", "source": meta}
+    items = []
+    for concept in sorted(concepts, key=lambda name: (len(concept_symbols.get(name, set())), name))[: max(1, limit)]:
+        member_count = len(concept_symbols.get(concept, set()))
+        items.append({
+            "id": f"concept:{concept}",
+            "name": concept,
+            "member_count": member_count,
+            "is_broad": member_count >= 1000,
+        })
+    return {
+        "found": True,
+        "symbol": symbol,
+        "items": items,
+        "as_of": _latest_panel_as_of(ctx, "kline_daily_enriched"),
+        "source": meta,
+        "note": "概念标签数量通常多于行业；这里按成员数升序取更具体的主题。",
+    }
+
+
 def _industry_map(ctx: ToolContext) -> tuple[dict[str, str], dict[str, Any]]:
     """symbol → 行业；优先东财行业（覆盖更全），缺失时回退同花顺行业。"""
     if ctx.data_dir is None:
@@ -1490,8 +1856,10 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
         entity_type = "cb"
     if entity_type in {"股指", "指数"}:
         entity_type = "index"
-    if entity_type not in {"cb", "stock", "industry", "index"}:
-        raise ValueError("entity_type 必须是 cb/stock/industry/index。")
+    if entity_type in {"概念", "题材", "板块"}:
+        entity_type = "concept"
+    if entity_type not in {"cb", "stock", "industry", "index", "concept"}:
+        raise ValueError("entity_type 必须是 cb/stock/industry/index/concept。")
     limit = _clamp(args.get("limit"), 1, 20, 8)
     raw_value = str(args.get("code") or "").strip()
     resolution = _registry_resolve(ctx, entity_type, raw_value)
@@ -1601,6 +1969,18 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
                 data_gaps.extend([g for g in [crowding.get("data_gap")] if g])
             else:
                 data_gaps.append(crowding.get("data_gap") or "行业拥挤度不可用。")
+        if stock_symbol:
+            concepts = _stock_concepts(ctx, stock_symbol, limit=limit)
+            if concepts.get("found"):
+                relations.append({
+                    "relation": "underlying_belongs_to_concept",
+                    "target": {"type": "stock_concepts", "id": f"stock:{stock_symbol}:concepts"},
+                    "items": concepts.get("items") or [],
+                    "as_of": concepts.get("as_of"),
+                    "source": (concepts.get("source") or {}).get("source"),
+                })
+            elif (concepts.get("source") or {}).get("found"):
+                data_gaps.append(concepts.get("data_gap") or "正股概念关系不可用。")
         entity = {
             "type": "cb",
             "id": f"cb:{code}",
@@ -1683,6 +2063,17 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
                 data_gaps.append(crowding.get("data_gap") or "行业拥挤度不可用。")
         else:
             data_gaps.append("股票不在本地行业分类中。")
+        concepts = _stock_concepts(ctx, symbol, limit=limit)
+        if concepts.get("found"):
+            relations.append({
+                "relation": "belongs_to_concept",
+                "target": {"type": "stock_concepts", "id": f"stock:{symbol}:concepts"},
+                "items": concepts.get("items") or [],
+                "as_of": concepts.get("as_of"),
+                "source": (concepts.get("source") or {}).get("source"),
+            })
+        elif (concepts.get("source") or {}).get("found"):
+            data_gaps.append(concepts.get("data_gap") or "概念关系不可用。")
         # 同一正股的可转债
         try:
             code = symbol.split(".")[0]
@@ -1751,6 +2142,26 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
                 })
         else:
             data_gaps.append(crowding.get("data_gap") or "行业拥挤度不可用。")
+        related_concepts = _industry_concepts(ctx, industry)
+        if related_concepts.get("found"):
+            relations.append({
+                "relation": "related_concepts",
+                "target": {"type": "concept_group", "id": f"industry:{industry}:concepts"},
+                "items": related_concepts.get("items") or [],
+                "as_of": related_concepts.get("as_of"),
+                "source": (related_concepts.get("source") or {}).get("concept", {}).get("source"),
+            })
+        elif (related_concepts.get("source") or {}).get("concept", {}).get("found"):
+            data_gaps.append(related_concepts.get("data_gap") or "行业概念关系不可用。")
+        related_cb = _industry_related_cb(ctx, industry, limit=limit)
+        if related_cb.get("found"):
+            relations.append({
+                "relation": "related_convertible_bonds",
+                "target": {"type": "cb_group", "id": f"industry:{industry}:cb"},
+                "items": related_cb.get("items") or [],
+                "as_of": related_cb.get("as_of"),
+                "source": "convertible_bond/cb.db",
+            })
         entity = {
             "type": "industry",
             "id": f"industry:{industry}",
@@ -1759,6 +2170,78 @@ def _get_entity_relations(args: dict[str, Any], ctx: ToolContext) -> dict[str, A
             "registry": registry_info,
             "as_of": crowding.get("as_of"),
             "source": f"{(crowding.get('source') or {}).get('source') or '东财行业'} + kline_daily_enriched",
+        }
+    elif entity_type == "concept":
+        if resolution and resolution.get("found"):
+            concept = str(resolution.get("name") or raw_value)
+        else:
+            concept = raw_value
+        if not concept:
+            raise ValueError("concept 需要概念名称，如 人形机器人 / 智算中心（AIDC）。")
+        crowding = _concept_crowding(ctx, concept, include_members=True)
+        if crowding.get("found"):
+            relations.append({
+                "relation": "concept_crowding",
+                "target": {
+                    "type": "concept",
+                    "id": f"concept:{concept}",
+                    "name": concept,
+                    "member_count": crowding.get("member_count"),
+                    "matched_stock_count": crowding.get("matched_stock_count"),
+                    "amount_yi": crowding.get("amount_yi"),
+                    "share_pct": crowding.get("share_pct"),
+                    "median_change_pct": crowding.get("median_change_pct"),
+                    "median_return_5d_pct": crowding.get("median_return_5d_pct"),
+                    "cache_hit": crowding.get("cache_hit"),
+                },
+                "as_of": crowding.get("as_of"),
+                "source": (crowding.get("source") or {}).get("source"),
+            })
+            if crowding.get("top_members"):
+                relations.append({
+                    "relation": "top_members",
+                    "target": {"type": "stock_group", "id": f"concept:{concept}:top_members"},
+                    "items": crowding.get("top_members")[:limit],
+                    "as_of": crowding.get("as_of"),
+                    "source": "kline_daily_enriched",
+                })
+            if crowding.get("related_industries"):
+                relations.append({
+                    "relation": "related_industries",
+                    "target": {"type": "industry_group", "id": f"concept:{concept}:industries"},
+                    "items": crowding.get("related_industries")[:limit],
+                    "as_of": crowding.get("as_of"),
+                    "source": "东财行业 + 概念成员",
+                })
+            related_cb = _concept_related_cb(ctx, concept, limit=limit)
+            if related_cb.get("found"):
+                relations.append({
+                    "relation": "related_convertible_bonds",
+                    "target": {"type": "cb_group", "id": f"concept:{concept}:cb"},
+                    "items": related_cb.get("items") or [],
+                    "as_of": related_cb.get("as_of"),
+                    "source": "概念成员正股 + convertible_bond/cb.db",
+                })
+            elif (related_cb.get("source") or {}).get("found"):
+                data_gaps.append(related_cb.get("data_gap") or "概念成员中未匹配到存续转债。")
+        else:
+            data_gaps.append(crowding.get("data_gap") or "概念拥挤度不可用。")
+        entity = {
+            "type": "concept",
+            "id": f"concept:{concept}",
+            "name": concept,
+            "aliases": aliases[:8],
+            "registry": registry_info,
+            "as_of": crowding.get("as_of"),
+            "source": (crowding.get("source") or {}).get("source"),
+            "facts": {
+                "member_count": crowding.get("member_count"),
+                "matched_stock_count": crowding.get("matched_stock_count"),
+                "amount_yi": crowding.get("amount_yi"),
+                "share_pct": crowding.get("share_pct"),
+                "median_change_pct": crowding.get("median_change_pct"),
+                "median_return_5d_pct": crowding.get("median_return_5d_pct"),
+            },
         }
     else:
         if resolution and resolution.get("found"):
@@ -3215,8 +3698,9 @@ def _local_tool_schemas() -> list[dict[str, Any]]:
         _schema(
             "get_entity_relations",
             "跨菜单实体关系(Pro): 按白名单实体类型查询稳定 ID 与事实关系。"
-            "cb=转债→正股→行业→行业成交拥挤度；stock=股票→行业/同正股转债；"
-            "industry=行业成交占比/排名/前5集中度/龙头成员；"
+            "cb=转债→正股→行业/概念/同正股转债；stock=股票→行业/概念/同正股转债；"
+            "industry=行业成交占比/排名/前5集中度/龙头成员/关联概念/行业内转债；"
+            "concept=概念成分数/成交额及全A占比/涨跌中位数/龙头成员/行业重叠；"
             "index=指数近1/5/20日表现、关联市场指标读数、前5%集中度与指数的近期相关性。"
             "只返回本地快照已有关系，缺什么写进 data_gaps，不推断套利收益。",
             {
@@ -3227,7 +3711,7 @@ def _local_tool_schemas() -> list[dict[str, Any]]:
                 },
                 "code": {
                     "type": "string",
-                    "description": "实体标识：转债 6 位代码、股票代码、行业名称、指数代码或名称(如 000300.SH / 沪深300)",
+                    "description": "实体标识：转债 6 位代码、股票代码、行业名称、概念名称(如 人形机器人)、指数代码或名称",
                 },
                 "limit": {"type": "integer", "description": "关系条数上限 (1-20, 默认 8)"},
             },

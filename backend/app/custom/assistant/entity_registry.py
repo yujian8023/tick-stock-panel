@@ -3,8 +3,9 @@
 目的：
 - 把股票/指数/可转债/行业统一成稳定实体 ID 和别名，解决「茅台」「沪深300」
   「圣晖转债」这类名称在跨菜单查询里的解析问题。
-- 把「个股所属行业」「转债对应正股」这类静态关系落成 SQLite 关系表；
-  动态行情/拥挤度/指数关联结果放进带 as_of 的关系缓存，减少重复计算。
+- 把「个股所属行业」「个股所属概念」「转债对应正股」这类静态关系落成
+  SQLite 关系表；动态行情/拥挤度/指数关联结果放进带 as_of 的关系缓存，
+  减少重复计算。
 
 设计边界：
 - 行情、行业分类、可转债数据仍以现有 parquet / cb.db 为唯一事实源；注册表是
@@ -12,6 +13,8 @@
 - 注册表是平台共享的只读知识，不含用户持仓/信号；这些仍走 tenant 私有目录。
 - 行业关系优先东财（ext_hy_em），缺失时回退同花顺（ext_hy_ths），关系里保留
   taxonomy 标记，避免与市场指标页的同花顺口径混用。
+- 概念关系优先新鲜的东财概念快照（ext_gn_em），缺失时回退同花顺
+  ext_gn_ths。概念只作为关系维度，不替代市场指标页的行业口径。
 """
 from __future__ import annotations
 
@@ -118,7 +121,7 @@ CREATE TABLE IF NOT EXISTS registry_meta (
 """
 
 # 重建指纹带上版本号，规则或表结构变化时强制重建，避免旧别名表残留。
-REGISTRY_VERSION = "p2b-v2"
+REGISTRY_VERSION = "p2c-v1"
 
 
 def normalize_alias(value: Any) -> str:
@@ -230,6 +233,8 @@ class EntityRegistry:
             self.data_dir / "instruments_index" / "instruments_index.parquet",
             self.data_dir / "ext_data" / "ext_hy_em" / "part.parquet",
             self.data_dir / "ext_data" / "ext_hy_ths" / "part.parquet",
+            self.data_dir / "ext_data" / "ext_gn_em" / "part.parquet",
+            self.data_dir / "ext_data" / "ext_gn_ths" / "part.parquet",
             self.data_dir / "convertible_bond" / "cb.db",
         ]
         for path in files:
@@ -359,6 +364,32 @@ class EntityRegistry:
             self.data_dir / "ext_data" / "ext_hy_ths" / "part.parquet",
             ["symbol", "code", "股票简称", "所属同花顺行业"],
         )
+        # 概念优先用新鲜的东财快照；老同花顺源已停更，只在东财缺失时回退。
+        gn_em_path = self.data_dir / "ext_data" / "ext_gn_em" / "part.parquet"
+        gn_ths_path = self.data_dir / "ext_data" / "ext_gn_ths" / "part.parquet"
+        gn_path = gn_em_path if gn_em_path.exists() else gn_ths_path
+        gn_source = "ext_gn_em" if gn_path == gn_em_path else "ext_gn_ths"
+        gn = _read_parquet(gn_path, ["symbol", "code", "股票简称", "所属概念"])
+        concept_map: dict[str, set[str]] = {}
+        concept_counts: dict[str, int] = {}
+        if not gn.is_empty() and "symbol" in gn.columns:
+            for row in gn.to_dicts():
+                symbol = str(row.get("symbol") or "").strip()
+                if not symbol:
+                    continue
+                names = {
+                    str(name).strip()
+                    for name in str(row.get("所属概念") or "").split(";")
+                    if str(name).strip() and str(name).strip() != "-"
+                }
+                if not names:
+                    continue
+                concept_map[symbol] = names
+                stock_symbols.add(symbol)
+                stock_names.setdefault(symbol, str(row.get("股票简称") or "") or symbol)
+                stock_codes.setdefault(symbol, str(row.get("code") or "") or symbol.split(".")[0])
+                for name in names:
+                    concept_counts[name] = concept_counts.get(name, 0) + 1
         em_map: dict[str, str] = {}
         ths_map: dict[str, str] = {}
         if not em.is_empty() and "symbol" in em.columns:
@@ -401,7 +432,40 @@ class EntityRegistry:
             add_alias(f"stock:{symbol}", code, "code")
             add_alias(f"stock:{symbol}", name, "name")
 
-        # 2) 行业实体 + 股票行业关系（东财优先，同花顺作为 alt）
+        # 2) 概念实体 + 股票概念关系（优先东财新鲜快照）
+        if concept_counts:
+            concept_names = set(concept_counts)
+            for concept in sorted(concept_counts):
+                member_count = concept_counts[concept]
+                add_entity(
+                    f"concept:{concept}",
+                    "concept",
+                    name=concept,
+                    code=concept,
+                    source=gn_source,
+                    payload={
+                        "member_count": member_count,
+                        "is_broad": member_count >= 1000,
+                    },
+                )
+                add_alias(f"concept:{concept}", concept, "name")
+                # 「机器人」同时可被叫「机器人概念/机器人板块」；若同名概念已存在则不造
+                # 别名，避免把两个真实概念混成一个。
+                for suffix in ("概念", "板块"):
+                    alias = f"{concept}{suffix}"
+                    if alias not in concept_names:
+                        add_alias(f"concept:{concept}", alias, "alias")
+            for symbol, concepts in concept_map.items():
+                for concept in concepts:
+                    add_relation(
+                        f"stock:{symbol}",
+                        "belongs_to_concept",
+                        f"concept:{concept}",
+                        source=gn_source,
+                        payload={"member_count": concept_counts.get(concept, 0)},
+                    )
+
+        # 3) 行业实体 + 股票行业关系（东财优先，同花顺作为 alt）
         em_industry_counts: dict[str, int] = {}
         ths_industry_counts: dict[str, int] = {}
         for industry in em_map.values():
@@ -455,7 +519,7 @@ class EntityRegistry:
                     confidence=0.8,
                 )
 
-        # 3) 指数：instrument 名称 + 内置别名 + 本地日线代码并集
+        # 4) 指数：instrument 名称 + 内置别名 + 本地日线代码并集
         idx_names: dict[str, str] = {}
         idx_codes: dict[str, str] = {}
         idx = _read_parquet(
@@ -501,7 +565,7 @@ class EntityRegistry:
                 if target == symbol:
                     add_alias(f"index:{symbol}", alias, "alias")
 
-        # 4) 可转债：cb.db 实体与正股关系；正股不在股票维表时补最小实体
+        # 5) 可转债：cb.db 实体与正股关系；正股不在股票维表时补最小实体
         for row in self._read_cb_rows():
             data = dict(row)
             code = str(data.get("code") or "").strip()

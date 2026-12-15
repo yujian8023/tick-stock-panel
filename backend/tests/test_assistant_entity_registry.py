@@ -255,3 +255,89 @@ def test_entity_relations_accepts_cb_name(monkeypatch, tmp_path) -> None:
     result = assistant_tools._get_entity_relations({"entity_type": "cb", "code": "圣晖转债"}, ctx)
     assert result["entity"]["id"] == "cb:113712"
     assert result["registry"]["matched_by"] == "name"
+
+
+def _write_concepts(root: Path) -> None:
+    _write_parquet(
+        root,
+        "ext_data/ext_gn_em",
+        [
+            {"symbol": "600519.SH", "code": "600519", "股票简称": "贵州茅台", "所属概念": "白酒;融资融券;贵州本地"},
+            {"symbol": "603163.SH", "code": "603163", "股票简称": "圣晖集成", "所属概念": "半导体;融资融券"},
+            {"symbol": "000001.SZ", "code": "000001", "股票简称": "平安银行", "所属概念": "融资融券;银行"},
+        ],
+    )
+
+
+def test_registry_builds_concepts_and_relation(tmp_path) -> None:
+    _fixture(tmp_path)
+    _write_concepts(tmp_path)
+    reg = EntityRegistry(tmp_path)
+    stats = reg.ensure()
+    assert stats["rebuild"] is True
+    assert stats["entity_counts"]["concept"] == 5
+    assert stats["relation_counts"]["belongs_to_concept"] == 7
+
+    concept = reg.resolve("concept", "白酒")
+    assert concept["found"] is True
+    assert concept["id"] == "concept:白酒"
+    assert concept["name"] == "白酒"
+
+    alias = reg.resolve("concept", "白酒概念")
+    assert alias["found"] is True
+    assert alias["registry"]["matched_by"] == "alias"
+
+    rels = reg.relations("stock:600519.SH", kinds=["belongs_to_concept"])
+    assert {r["target"]["name"] for r in rels} == {"白酒", "融资融券", "贵州本地"}
+
+
+def test_concept_crowding_and_cache(tmp_path) -> None:
+    _fixture(tmp_path)
+    _write_concepts(tmp_path)
+    ctx = assistant_tools.ToolContext.build(data_dir=tmp_path)
+    first = assistant_tools._concept_crowding(ctx, "白酒")
+    assert first["found"] is True
+    assert first["member_count"] == 1
+    assert first["matched_stock_count"] == 1
+    assert first["share_pct"] == 75.0
+    assert first["top_members"][0]["name"] == "贵州茅台"
+    assert first["related_industries"][0]["industry"] == "白酒"
+    assert first["source"]["complete"] is False  # 没有 meta.json 时不冒充完整快照
+    second = assistant_tools._concept_crowding(ctx, "白酒")
+    assert second["cache_hit"] is True
+    assert second["share_pct"] == first["share_pct"]
+
+
+def test_entity_relations_supports_concept_and_stock_concepts(tmp_path) -> None:
+    _fixture(tmp_path)
+    _write_concepts(tmp_path)
+    ctx = assistant_tools.ToolContext.build(data_dir=tmp_path)
+
+    concept = assistant_tools._get_entity_relations({"entity_type": "概念", "code": "白酒"}, ctx)
+    assert concept["entity"]["type"] == "concept"
+    assert concept["entity"]["id"] == "concept:白酒"
+    crowd = next(r for r in concept["relations"] if r["relation"] == "concept_crowding")
+    assert crowd["target"]["share_pct"] == 75.0
+    top = next(r for r in concept["relations"] if r["relation"] == "top_members")
+    assert top["items"][0]["symbol"] == "600519.SH"
+    industries = next(r for r in concept["relations"] if r["relation"] == "related_industries")
+    assert industries["items"][0]["industry"] == "白酒"
+
+    semi = assistant_tools._get_entity_relations({"entity_type": "concept", "code": "半导体"}, ctx)
+    bonds = next(r for r in semi["relations"] if r["relation"] == "related_convertible_bonds")
+    assert bonds["items"][0]["code"] == "113712"
+
+    stock = assistant_tools._get_entity_relations({"entity_type": "stock", "code": "贵州茅台"}, ctx)
+    belongs = next(r for r in stock["relations"] if r["relation"] == "belongs_to_concept")
+    assert {item["name"] for item in belongs["items"]} == {"白酒", "融资融券", "贵州本地"}
+
+
+def test_industry_profile_links_concepts_and_cb(tmp_path) -> None:
+    _fixture(tmp_path)
+    _write_concepts(tmp_path)
+    ctx = assistant_tools.ToolContext.build(data_dir=tmp_path)
+    result = assistant_tools._get_entity_relations({"entity_type": "industry", "code": "专业工程"}, ctx)
+    concepts = next(r for r in result["relations"] if r["relation"] == "related_concepts")
+    assert {item["name"] for item in concepts["items"]} == {"半导体", "融资融券"}
+    bonds = next(r for r in result["relations"] if r["relation"] == "related_convertible_bonds")
+    assert bonds["items"][0]["code"] == "113712"

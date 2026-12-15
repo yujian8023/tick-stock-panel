@@ -341,6 +341,14 @@
 - `get_entity_relations` 支持实体名直接入参（股票、指数、转债、行业），唯一模糊匹配；歧义只返回候选，不猜。
 - 未新增工具，工具总数仍 40。见 `docs/ai-assistant-p2b-entity-registry.md`。
 
+已完成（P2-C 概念实体与行业画像）：
+
+- 概念数据换源：东财数据中心 `RPT_F10_CORETHEME_BOARDTYPE` 全量 112 页、111330 行、20s；576 个概念板块、5666 只股票、88235 条关系，`complete=true`。原 clist 接口限流封 IP、同花顺源停更、新浪口径过旧，均不作主源。
+- 注册表 `p2c-v1`：新增概念实体 576、`belongs_to_concept` 88235；实体 8457、别名 23946、关系 97874，33MB。
+- `get_entity_relations` 新增 `entity_type=concept`：概念成交占比、成员覆盖、涨跌中位数、近 5 日、龙头、行业重叠、概念→成分股→转债；股票/转债/行业分支同步补概念与转债关系。
+- 行业画像扩到「行业↔概念↔转债」：行业覆盖概念 Top8、行业成员对应转债 Top8。
+- 浏览器验收：人形机器人 347 只、成交 1575.92 亿、占全 A 11.58%；概念关联转债 20 条按剩余规模降序。测试 116 passed。见 `docs/ai-assistant-p2c-concepts-industry-profile.md`。
+
 验收：
 
 - 每个实体有稳定 ID 和来源
