@@ -1,6 +1,7 @@
 # 具身智能产业链主数据说明与变更记录
 
 配套方案：[`docs/industry-chain-research-plan.md`](../industry-chain-research-plan.md)（v4）。
+信息架构与内容补齐规划：[`docs/industry-chain-module-ia.md`](../industry-chain-module-ia.md)（v7，第七节列出未做要素的补齐顺序）。
 主数据：[`embodied.json`](./embodied.json)。校验：`python3 scripts/validate_industry_chain.py`。
 
 ## 一、当前状态（v0.3.0，2026-12-17）
