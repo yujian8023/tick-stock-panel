@@ -22,6 +22,7 @@ from apscheduler.triggers.cron import CronTrigger
 logger = logging.getLogger(__name__)
 
 _scheduler: AsyncIOScheduler | None = None
+_quote_service: object | None = None
 
 
 def run_once() -> dict:
@@ -51,14 +52,24 @@ def run_announcements() -> dict:
     """巨潮可转债公告增量：只下载实际调整转股价的 PDF 并补历史价。
 
     公告常在晚间披露；18:40 先扫一遍，23:10 兜底重扫，按公告 ID 幂等。
+    增量成功后按用户分发条款风险提醒；分发失败不影响公告入库。
     """
+    from app.services import convertible_bond_alerts as cb_alerts
     from app.services import convertible_bond_announcements as ann
 
     try:
-        return ann.sync_recent(days=3)
+        result = ann.sync_recent(days=3)
     except Exception as exc:  # noqa: BLE001
         logger.warning("可转债公告增量失败: %s", exc)
         return {"error": str(exc)}
+    if result.get("error"):
+        return result
+    try:
+        result["alerts"] = cb_alerts.dispatch_all(_quote_service)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("可转债条款提醒分发失败: %s", exc)
+        result["alerts"] = {"error": str(exc)}
+    return result
 
 
 def run_dual_low() -> dict:
@@ -89,8 +100,9 @@ def run_dual_low() -> dict:
     return result
 
 
-def start() -> AsyncIOScheduler:
-    global _scheduler
+def start(quote_service: object | None = None) -> AsyncIOScheduler:
+    global _scheduler, _quote_service
+    _quote_service = quote_service
     if _scheduler is not None:
         return _scheduler
     sched = AsyncIOScheduler(timezone="Asia/Shanghai")
@@ -140,16 +152,18 @@ def start() -> AsyncIOScheduler:
     _scheduler = sched
     logger.info(
         "cb lifecycle scheduler started (lifecycle 19:30/23:00; dual-low 15:20/17:30; "
-        "announcements 18:40/23:10)"
+        "announcements 18:40/23:10; alerts push=%s)",
+        bool(quote_service),
     )
     return sched
 
 
 def shutdown() -> None:
-    global _scheduler
+    global _scheduler, _quote_service
     if _scheduler is not None:
         try:
             _scheduler.shutdown(wait=False)
         except Exception:  # noqa: BLE001
             pass
         _scheduler = None
+    _quote_service = None

@@ -281,7 +281,7 @@ async def _application_lifespan(app: FastAPI):
     # 可转债打新生命周期日更: 工作日 19:30 主跑 + 23:00 兜底, 与盘后管道解耦
     try:
         from app.services import convertible_bond_scheduler
-        app.state.cb_lifecycle_scheduler = convertible_bond_scheduler.start()
+        app.state.cb_lifecycle_scheduler = convertible_bond_scheduler.start(qs)
     except Exception as e:  # noqa: BLE001
         logger.warning("可转债生命周期调度启动失败: %s", e)
         app.state.cb_lifecycle_scheduler = None

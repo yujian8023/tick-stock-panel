@@ -18,6 +18,13 @@ class CbCookieIn(BaseModel):
 
     cookie: str = Field("", max_length=4096)
 
+
+class CbAlertSettingsIn(BaseModel):
+    """转债条款风险提醒开关（P4-1a）。"""
+
+    enabled: bool
+
+
 # 允许的排序字段：数值字段按大小排，日期字段按字典序（ISO 日期可直接比较）
 _SORT_FIELDS = {
     "score",
@@ -227,6 +234,32 @@ def clause_events(
         return cb_events.list_events(days=days, tier=tier, event_type=type)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/alert-settings")
+def clause_alert_settings():
+    """当前用户的转债条款风险提醒设置（P4-1a）。"""
+    from app.services import convertible_bond_alerts as cb_alerts
+
+    try:
+        return cb_alerts.settings_payload()
+    except cb_alerts.CbAlertAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+@router.put("/alert-settings")
+def update_clause_alert_settings(body: CbAlertSettingsIn):
+    """开启/关闭条款风险提醒；开启时以当前事件建基线，不补推历史。"""
+    from app.services import convertible_bond_alerts as cb_alerts
+
+    try:
+        if body.enabled:
+            return cb_alerts.enable_for_current_user()
+        return cb_alerts.disable_for_current_user()
+    except cb_alerts.CbAlertAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except cb_alerts.CbAlertDataError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/dual-low/backtest")
