@@ -30,7 +30,23 @@
 | `embodied.evidence.patch.json` | 机器建议 + 人工复核结论（`suggested_evidence`/`final_evidence`/`review_note`） | 复核时可改 `final_evidence` |
 | `embodied.notes.md` | 本文档：口径、规则、待办、变更记录 | 手改 |
 
-## 四、脚本
+## 四、部署与验证（与蜡烛仔同容器）
+
+蜡烛仔本身就是 Docker 单容器（镜像 `tsp-secondary:dev`，容器 `tsp`，`127.0.0.1:3018`），后端代码与前端 `dist` 都在镜像里，数据卷为 `/app/data`（主机 `tsp-data`）。所以产业链模块随镜像一起部署，**不需要另建环境**；唯一限制是改代码要 rebuild 才生效。
+
+容器内有完整依赖（`uv run` + polars 1.44.1），可直接验证脚本与接口：
+
+```bash
+# 把主数据与脚本送进容器临时目录后校验（不重启服务）
+docker exec tsp mkdir -p /tmp/chain
+tar -cf - configs/industry_chains scripts/validate_industry_chain.py | docker exec -i tsp tar -C /tmp/chain -xf -
+docker exec tsp sh -lc 'cd /tmp/chain && uv run --project /app python scripts/validate_industry_chain.py \
+  --instruments /app/data/instruments/instruments.parquet'
+```
+
+2026-12-17 实测：PASS，67 条 A 股记录代码全部存在；仅保留 6 条报告期过期告警。
+
+## 五、脚本
 
 **校验** `scripts/validate_industry_chain.py`（纯标准库，标的不依赖后端环境）
 
@@ -58,21 +74,27 @@ python3 scripts/fetch_main_business.py --only 688017.SH
 
 机器建议只作参考：关键词命中会漏掉"减速机/齿轴/丝杠副"等同义口径，也会把主营不相关的题材股误判为 solid，所以 `suggested_evidence` 必须人工复核后才写入 `embodied.json`。
 
-## 五、复核要点（本轮踩到的）
+## 六、复核要点（本轮踩到的）
 
 - 名称对不上：国茂股份主营是"减速机"（通用工业减速机），机器按"减速器"匹配不到；人工定为 `pending`，因机器人用谐波/RV 不是其主营。
 - 口径太粗：晶晨"销售商品 99.9%"、寒武纪"云端产品线 100%"，无法指认到本环节，定 `pending`。
 - 题材与主营分离：三花/拓普主营仍是制冷件与内饰件，机器人执行器未单独披露 → `pending`（有公告线索，不是 solid）；九号公司首位是电动两轮车 → `concept`。
 - 环节同名不等于相关：埃斯顿、拓斯达主营是工业机器人，归 `mid/humanoid` 只能 `pending`，`down/industrial` 才是 `solid`。
 
-## 六、待办（按 P0 顺序）
+## 七、待办（按 P0 顺序）
 
-1. **代码存在性校验**：在有 polars 的环境跑一次 `--instruments`，清除退市/写错代码。
+1. ~~代码存在性校验~~ 已完成（2026-12-17）：在部署容器 `tsp` 内跑 `--instruments`，67 条 A 股记录代码全部命中标的表。验证方式见下节。
 2. **季度刷新**：每季重跑 `fetch_main_business.py`，对比 `final_evidence`，主管业务变化时降级并留痕。
 3. **漏项审计**（S0-2）：概念快照 `ext_gn_em` 差集，输出"可能漏项"清单，人工判定。
 4. **加载与聚合服务**、**API**、**页面**：见方案第十节 S1-2 起。
 
-## 七、变更记录
+## 八、变更记录
+
+### 2026-12-17
+
+- 确认部署形态：蜡烛仔为单容器 Docker，新增模块随镜像 rebuild 生效，无需独立环境。
+- 容器内完成标的表校验：67 条 A 股记录代码全部命中，待办第 1 项关闭。
+- 文档补充「部署与验证」一节与容器内校验命令。
 
 ### 2026-12-16 v0.2.0
 
