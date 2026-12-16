@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, createContext, useContext } from 'react'
+import { Link } from 'react-router-dom'
 import { useQueryClient, useMutation, useQuery } from '@tanstack/react-query'
 import {
   Activity,
@@ -6,6 +7,7 @@ import {
   Flame,
   Zap,
   Webhook,
+  BellRing,
   ChevronDown,
 } from 'lucide-react'
 import {
@@ -40,6 +42,11 @@ const EMPTY_EMAIL_SMTP: EmailSmtpConfig = {
   username: '',
   from_address: '',
   to_addresses: [],
+}
+
+function fmtAlertTime(ts: string | null | undefined): string {
+  if (!ts) return '—'
+  return ts.replace('T', ' ').slice(0, 16)
 }
 
 // ===== 导出为 Panel 组件 (由 Settings.tsx 嵌入) =====
@@ -174,6 +181,20 @@ export function SettingsMonitoringPanel({ highlight }: { highlight?: string } = 
     await api.updateLimitLadderMonitor(enabled)
     qc.invalidateQueries({ queryKey: QK.preferences })
   }, [qc])
+
+  // P4-1b 转债条款提醒：默认关闭，每个风险事件只推一次
+  const cbAlertQuery = useQuery({
+    queryKey: QK.cbAlertSettings,
+    queryFn: api.cbAlertSettings,
+    staleTime: 30_000,
+  })
+  const updateCbAlert = useMutation({
+    mutationFn: (enabled: boolean) => api.updateCbAlertSettings(enabled),
+    onSuccess: (data) => {
+      qc.setQueryData(QK.cbAlertSettings, data)
+      toast(data.enabled ? '转债条款提醒已开启' : '转债条款提醒已关闭', 'success')
+    },
+  })
 
   // 勾选/取消勾选某个默认推送渠道。
   const toggleDefaultChannel = useCallback(async (ch: string, enabled: boolean) => {
@@ -467,6 +488,50 @@ export function SettingsMonitoringPanel({ highlight }: { highlight?: string } = 
               </span>
             </div>
           </div>
+        </Card>
+
+        {/* P4-1b 转债条款提醒：所有登录用户可开，默认关闭 */}
+        <Card
+          icon={BellRing}
+          title="转债条款提醒"
+          anchor="cb-alerts"
+          badge={cbAlertQuery.data?.enabled ? '已开启' : '默认关闭'}
+        >
+          <p className="text-xs text-secondary mb-3">
+            只推强赎和下修实施；每个事件推一次，单轮最多 5 条。
+            下修提议、回售只在事件中心展示，不推送。
+          </p>
+          <ToggleRow
+            label="开启条款风险提醒"
+            desc={
+              cbAlertQuery.isLoading ? '正在读取设置…'
+              : cbAlertQuery.isError ? '设置读取失败，请稍后重试'
+              : cbAlertQuery.data?.enabled ? '已开启；有新风险事件时站内提示' : '已关闭；不接收条款风险提示'
+            }
+            checked={cbAlertQuery.data?.enabled ?? false}
+            onChange={(v) => updateCbAlert.mutate(v)}
+            disabled={cbAlertQuery.isLoading || cbAlertQuery.isError || updateCbAlert.isPending}
+          />
+          <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3 text-[10px] text-muted">
+            <div>
+              <div>回看窗口</div>
+              <div className="mt-0.5 font-mono text-foreground">{cbAlertQuery.data?.window_days ?? 7} 天</div>
+            </div>
+            <div>
+              <div>已见事件</div>
+              <div className="mt-0.5 font-mono text-foreground">{cbAlertQuery.data?.seen_count ?? 0}</div>
+            </div>
+            <div>
+              <div>上次运行</div>
+              <div className="mt-0.5 font-mono text-foreground">{fmtAlertTime(cbAlertQuery.data?.last_run_at)}</div>
+            </div>
+          </div>
+          <p className="mt-3 text-[10px] leading-relaxed text-muted">
+            首次开启以当前 7 天事件为基线，不补推历史；断跑超过 3 天会重置基线。
+            <Link to="/convertible-bond/events" className="ml-1 text-accent hover:underline">
+              去事件中心查看 →
+            </Link>
+          </p>
         </Card>
 
       </div>

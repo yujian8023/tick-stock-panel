@@ -9,9 +9,11 @@
  * 页面只消费后端 /api/convertible-bond/events 的读模型，不在前端重算事件或补造回售价。
  */
 import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  Bell,
+  BellOff,
   CalendarDays,
   CheckCircle2,
   ExternalLink,
@@ -24,6 +26,8 @@ import {
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
 import { api, type CbEventItem, type CbEventTier, type CbEventType } from '@/lib/api'
+import { QK } from '@/lib/queryKeys'
+import { toast } from '@/components/Toast'
 import { setPageContext } from '@/custom/assistant/store'
 
 const cardCls =
@@ -136,6 +140,7 @@ function NoOpportunity() {
 }
 
 export function ConvertibleBondEvents() {
+  const qc = useQueryClient()
   const [days, setDays] = useState(90)
   const [tier, setTier] = useState<'all' | CbEventTier>('all')
   const [eventType, setEventType] = useState<'all' | CbEventType>('all')
@@ -145,6 +150,21 @@ export function ConvertibleBondEvents() {
     queryFn: () => api.cbEvents({ days, tier, type: eventType }),
     staleTime: 5 * 60 * 1000,
   })
+
+  const alertQuery = useQuery({
+    queryKey: QK.cbAlertSettings,
+    queryFn: api.cbAlertSettings,
+    staleTime: 30_000,
+  })
+  const toggleAlert = useMutation({
+    mutationFn: (enabled: boolean) => api.updateCbAlertSettings(enabled),
+    onSuccess: (settings) => {
+      qc.setQueryData(QK.cbAlertSettings, settings)
+      toast(settings.enabled ? '条款提醒已开启' : '条款提醒已关闭', 'success')
+    },
+  })
+  const alertEnabled = alertQuery.data?.enabled ?? false
+  const alertDisabled = alertQuery.isLoading || alertQuery.isError || toggleAlert.isPending
 
   const stats = data?.stats
   const items: CbEventItem[] = data?.items ?? []
@@ -171,6 +191,25 @@ export function ConvertibleBondEvents() {
 
   const headRight = (
     <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => toggleAlert.mutate(!alertEnabled)}
+        disabled={alertDisabled}
+        title={
+          alertQuery.isError ? '提醒设置暂不可用'
+          : alertEnabled ? '关闭转债条款风险提醒' : '开启后只推强赎和下修实施'
+        }
+        className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] transition-colors disabled:opacity-50 ${
+          alertEnabled
+            ? 'border-accent/40 bg-accent/10 text-accent'
+            : 'border-border text-secondary hover:bg-elevated'
+        }`}
+      >
+        {toggleAlert.isPending
+          ? <Loader2 className="h-3 w-3 animate-spin" />
+          : alertEnabled ? <Bell className="h-3 w-3" /> : <BellOff className="h-3 w-3" />}
+        {alertEnabled ? '提醒已开' : '开启提醒'}
+      </button>
       <CalendarDays className="h-3.5 w-3.5 text-muted" />
       <select
         value={days}
@@ -207,6 +246,7 @@ export function ConvertibleBondEvents() {
             <b className="text-foreground">当前只上线风险提示与观察项。</b>
             强赎是退出/停牌风险，下修实施后历史跑输，下修提议和回售只做事件观察；
             机会卡固定为空，避免把负边缘或 2024 单年样本写成买入信号。强赎/回售/下修提议的事件日取窗口内首次提示，最新公告列为最新提示；下修实施按转股价生效日。
+            <b className="text-foreground">条款提醒默认关闭</b>，点右上角开启后只推强赎/下修实施。
           </p>
         </div>
 

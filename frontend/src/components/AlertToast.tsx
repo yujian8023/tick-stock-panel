@@ -98,6 +98,7 @@ const SOURCE_BADGE: Record<string, { label: string; cls: string }> = {
   new_entry: { label: '进入', cls: 'bg-danger/15 text-danger' },
   dropped:   { label: '移出', cls: 'bg-bear/15 text-bear' },
   paper:     { label: '模拟盘', cls: 'bg-sky-400/15 text-sky-500 dark:text-sky-300' },
+  cb_event:  { label: '转债条款', cls: 'bg-teal-500/15 text-teal-600 dark:text-teal-300' },
 }
 
 // ===== 容器 — 挂在 Layout =====
@@ -117,10 +118,11 @@ export function AlertToastContainer() {
   }, [])
   useEffect(sub, [sub])
 
-  // 点击通知 → 跳转监控中心 + 关闭当前通知
+  // 点击通知 → 转债条款去事件中心，其余去监控中心
   const handleClick = (id: number) => {
+    const target = _queue.find(item => item.id === id)?.alert
     dismiss(id)
-    navigate('/monitor')
+    navigate(target?.source === 'cb_event' ? '/convertible-bond/events' : '/monitor')
   }
 
   if (!items.length) return null

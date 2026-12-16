@@ -400,6 +400,8 @@
 > 2026-12-16 P4-0 完成范围确认：P4 先做站内转债条款风险提醒，不做盘中实时、外部推送和学习排序。P4-1 推荐口径为“默认关闭、只推强赎/下修实施、每事件一次、单轮最多 5 条、按用户隔离”；观察项只进事件中心。现有事件 API、18:40/23:10 公告调度、告警存储和按 uid 的 SSE 可直接复用，不需要新数据源。详见 `docs/ai-assistant-p4-0-active-monitoring-scope.md`。
 >
 > 2026-12-16 P4-1a 完成后端最小闭环：新增每用户开关与状态文件、公告增量后分发、`source=cb_event` 告警落盘、按 uid SSE 推送；首次开启建基线不补推，重复事件按 `event_type:code:event_date` 去重，单轮 >5 条合并 digest，断跑 >3 天重置。单测 9 passed；手动全链路公告 74 条、实际调整 4 条，分发 24 个用户 0 推送 0 错误。前端设置页与监控筛选留给 P4-1b。详见 `docs/ai-assistant-p4-1a-cb-alerts-backend.md`。
+>
+> 2026-12-16 P4-1b 完成前端最小入口：设置页“实时监控”Tab 新增条款提醒卡片，事件中心页头新增开关，监控中心新增 `cb_event` 来源筛选与“转债条款”标签，告警 Toast 对 `cb_event` 跳事件中心；转债代码/名称不再进入个股日 K 弹窗。`npm run build` 通过并部署到 `/app/static`；`p0test` 免费账号完成开启/关闭、卡片状态同步、筛选与来源标签、非个股预览验收；测试告警已清理；后端回归 9 passed。真实公告 SSE toast 待下一次增量观察。详见 `docs/ai-assistant-p4-1b-cb-alerts-frontend.md`。
 
 交付：
 

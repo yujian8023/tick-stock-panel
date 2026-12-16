@@ -3212,6 +3212,17 @@ export type CbEventsResponse = {
   items: CbEventItem[]
 }
 
+/** P4-1a 可转债条款风险提醒设置；默认关闭，只推强赎/下修实施。 */
+export type CbAlertSettings = {
+  enabled: boolean
+  types: Array<'redeem' | 'downward_actual'>
+  max_per_run: number
+  window_days: number
+  seen_count: number
+  enabled_at: string | null
+  last_run_at: string | null
+}
+
 export type CbKlineRow = {
   date: string
   open: number
@@ -3404,6 +3415,13 @@ export const api = {
     const q = qs.toString()
     return request<CbEventsResponse>(`/api/convertible-bond/events${q ? `?${q}` : ''}`)
   },
+  cbAlertSettings: () =>
+    request<CbAlertSettings>('/api/convertible-bond/alert-settings'),
+  updateCbAlertSettings: (enabled: boolean) =>
+    request<CbAlertSettings>('/api/convertible-bond/alert-settings', {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    }),
   cbKline: (code: string, days = 400) =>
     request<CbKlineResponse>(`/api/convertible-bond/kline?code=${encodeURIComponent(code)}&days=${days}`),
   cbIntraday: (code: string, scale = 5) =>
