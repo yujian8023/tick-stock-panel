@@ -107,7 +107,7 @@ function NodeBox({
   return (
     <div
       className={cn(
-        'flex w-[262px] shrink-0 flex-col rounded-lg border bg-panel p-2.5 transition',
+        'flex w-[252px] shrink-0 flex-col rounded-lg border bg-panel p-2.5 transition',
         active ? 'border-accent/70 ring-1 ring-accent/40' : 'border-border hover:border-accent/40',
       )}
     >
@@ -151,21 +151,21 @@ function NodeBox({
         ))}
       </div>
 
-      <div className="mt-1.5 space-y-px border-t border-border/60 pt-1.5">
+      <div className="mt-1.5 min-h-[98px] space-y-px border-t border-border/60 pt-1.5">
         {node.top_companies.map((c) => (
           <button
             key={c.symbol}
             type="button"
             onClick={() => onOpenCompany(c)}
-            className="flex w-full items-center gap-1.5 rounded px-1 py-[3px] text-left text-[11px] hover:bg-surface"
+            className="flex w-full items-center gap-1.5 overflow-hidden rounded px-1 py-[3px] text-left text-[11px] hover:bg-surface"
             title={`${c.name} ${c.symbol} · ${ROLE_TEXT[c.role] ?? c.role} · ${EVIDENCE_TEXT[c.evidence]}`}
           >
             <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', EVIDENCE_DOT[c.evidence])} />
-            <span className="truncate text-foreground/90">{c.name}</span>
+            <span className="min-w-0 flex-1 truncate text-foreground/90">{c.name}</span>
             {c.role === 'leader' && (
               <span className="shrink-0 rounded border border-accent/40 px-1 text-[9px] leading-4 text-accent">龙头</span>
             )}
-            <span className="ml-auto shrink-0 text-[9px] text-muted">{EVIDENCE_TEXT[c.evidence]}</span>
+            <span className="shrink-0 text-[9px] text-muted">{EVIDENCE_TEXT[c.evidence]}</span>
           </button>
         ))}
       </div>
@@ -490,7 +490,7 @@ export function IndustryChainEmbodied() {
                     <h3 className={cn('text-[13px] font-medium', style.text)}>{tier.label}</h3>
                     <span className="text-[11px] text-muted">{tier.hint}</span>
                     <span className="ml-auto text-[10px] text-muted">
-                      {q.nodes} 个环节 · {q.companies} 条标的 · 有行情 {q.quoted}
+                      {q.nodes} 个环节 · {q.companies} 条标的{q.nodes > 3 ? ' · 左右滑动' : ''}
                     </span>
                   </div>
                   <div className={cn('flex gap-1 overflow-x-auto border-l-2 pb-1 pl-2', style.rail)}>
@@ -498,7 +498,7 @@ export function IndustryChainEmbodied() {
                       <Fragment key={node.node_id}>
                         {i > 0 && (
                           <div className="flex shrink-0 items-center px-0.5">
-                            <ChevronRight className="h-3.5 w-3.5 text-border" />
+                            <ChevronRight className="h-4 w-4 text-muted/40" />
                           </div>
                         )}
                         <NodeBox
