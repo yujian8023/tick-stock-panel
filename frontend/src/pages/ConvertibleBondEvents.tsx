@@ -8,7 +8,7 @@
  *
  * 页面只消费后端 /api/convertible-bond/events 的读模型，不在前端重算事件或补造回售价。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -25,13 +25,43 @@ import {
 } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { ErrorState } from '@/components/ErrorState'
-import { api, type CbEventItem, type CbEventTier, type CbEventType } from '@/lib/api'
+import { BondPreviewDialog } from '@/components/BondPreviewDialog'
+import { StockPreviewDialog } from '@/components/StockPreviewDialog'
+import { api, type CbDualLowRow, type CbEventItem, type CbEventTier, type CbEventType } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { toast } from '@/components/Toast'
 import { setPageContext } from '@/custom/assistant/store'
 
 const cardCls =
   'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm'
+
+/**
+ * 条款事件只带转债代码/名称和正股代码，没有双低快照字段。
+ * 预览弹窗仍复用 BondPreviewDialog；快照字段留空，由日 K 提供最新价格。
+ */
+function toBondPreviewRow(ev: CbEventItem): CbDualLowRow {
+  return {
+    rank: 0,
+    code: ev.code,
+    name: ev.name,
+    stock_code: ev.stock_code || null,
+    stock_name: null,
+    price: null,
+    stock_price: null,
+    convert_price: null,
+    convert_value: null,
+    premium_rt: null,
+    dblow: null,
+    amount_est: null,
+    rating: null,
+    curr_iss_amt: null,
+    convert_dt: null,
+    maturity_dt: null,
+    redeem_dt: null,
+    adjust_count_days: null,
+    stale: false,
+  }
+}
 
 const TIER_STYLE: Record<CbEventTier, { badge: string; dot: string; bar: string }> = {
   risk: {
@@ -144,6 +174,10 @@ export function ConvertibleBondEvents() {
   const [days, setDays] = useState(90)
   const [tier, setTier] = useState<'all' | CbEventTier>('all')
   const [eventType, setEventType] = useState<'all' | CbEventType>('all')
+  /** 转债预览目标；与正股预览互斥，同一时间只开一个 */
+  const [bondPreview, setBondPreview] = useState<CbDualLowRow | null>(null)
+  const [bondPreviewNote, setBondPreviewNote] = useState<string | null>(null)
+  const [stockPreview, setStockPreview] = useState<{ symbol: string; name: string } | null>(null)
 
   const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['cb-events', days, tier, eventType],
@@ -168,6 +202,26 @@ export function ConvertibleBondEvents() {
 
   const stats = data?.stats
   const items: CbEventItem[] = data?.items ?? []
+
+  // 同一转债可能有多条事件；预览左右切换按券去重，保留当前窗口内首次出现的顺序。
+  const bondNavList = useMemo(() => {
+    const seen = new Set<string>()
+    const rows: CbDualLowRow[] = []
+    for (const ev of items) {
+      if (seen.has(ev.code)) continue
+      seen.add(ev.code)
+      rows.push(toBondPreviewRow(ev))
+    }
+    return rows
+  }, [items])
+
+  const openBondPreview = (ev: CbEventItem) => {
+    const row = bondNavList.find(r => r.code === ev.code)
+    if (!row) return
+    setStockPreview(null)
+    setBondPreview(row)
+    setBondPreviewNote(`条款事件 · ${ev.event_label} · ${ev.event_date} · ${ev.status}`)
+  }
 
   useEffect(() => {
     setPageContext({
@@ -352,8 +406,15 @@ export function ConvertibleBondEvents() {
                         <TierBadge tier={x.tier} label={x.tier_label} />
                       </td>
                       <td className="px-2 py-2.5 whitespace-nowrap">
-                        <div className="font-medium text-foreground">{x.name}</div>
-                        <div className="mt-0.5 font-mono text-[10.5px] text-muted">{x.code}</div>
+                        <button
+                          type="button"
+                          onClick={() => openBondPreview(x)}
+                          className="group -mx-1 rounded px-1 py-0.5 text-left transition-colors hover:bg-elevated/60"
+                          title="打开转债预览（日K / 分时）"
+                        >
+                          <div className="font-medium text-foreground group-hover:text-accent">{x.name}</div>
+                          <div className="mt-0.5 font-mono text-[10.5px] text-muted group-hover:text-accent/80">{x.code}</div>
+                        </button>
                       </td>
                       <td className="max-w-[420px] px-2 py-2.5">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -412,6 +473,29 @@ export function ConvertibleBondEvents() {
             <p className="text-muted">事件表只做信息整理，不构成投资建议；公告原文与申报期以巨潮 PDF 为准。</p>
           </div>
         </details>
+
+        <BondPreviewDialog
+          row={bondPreview}
+          navList={bondNavList}
+          note={bondPreviewNote ?? undefined}
+          onClose={() => { setBondPreview(null); setBondPreviewNote(null) }}
+          onNavigate={(row) => {
+            setBondPreview(row)
+            const ev = items.find(i => i.code === row.code)
+            setBondPreviewNote(ev ? `条款事件 · ${ev.event_label} · ${ev.event_date} · ${ev.status}` : null)
+          }}
+          onOpenStock={(symbol, name) => {
+            setBondPreview(null)
+            setBondPreviewNote(null)
+            setStockPreview({ symbol, name: name ?? symbol })
+          }}
+        />
+
+        <StockPreviewDialog
+          symbol={stockPreview?.symbol ?? null}
+          name={stockPreview?.name}
+          onClose={() => setStockPreview(null)}
+        />
       </div>
     </>
   )

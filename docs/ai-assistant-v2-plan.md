@@ -402,6 +402,8 @@
 > 2026-12-16 P4-1a 完成后端最小闭环：新增每用户开关与状态文件、公告增量后分发、`source=cb_event` 告警落盘、按 uid SSE 推送；首次开启建基线不补推，重复事件按 `event_type:code:event_date` 去重，单轮 >5 条合并 digest，断跑 >3 天重置。单测 9 passed；手动全链路公告 74 条、实际调整 4 条，分发 24 个用户 0 推送 0 错误。前端设置页与监控筛选留给 P4-1b。详见 `docs/ai-assistant-p4-1a-cb-alerts-backend.md`。
 >
 > 2026-12-16 P4-1b 完成前端最小入口：设置页“实时监控”Tab 新增条款提醒卡片，事件中心页头新增开关，监控中心新增 `cb_event` 来源筛选与“转债条款”标签，告警 Toast 对 `cb_event` 跳事件中心；转债代码/名称不再进入个股日 K 弹窗。`npm run build` 通过并部署到 `/app/static`；`p0test` 免费账号完成开启/关闭、卡片状态同步、筛选与来源标签、非个股预览验收；测试告警已清理；后端回归 9 passed。真实公告 SSE toast 待下一次增量观察。详见 `docs/ai-assistant-p4-1b-cb-alerts-frontend.md`。
+>
+> 2026-12-16 P4-1b 补事件中心转债预览：事件表转债名称/代码可点，复用 `BondPreviewDialog` 打开日 K / 分时，支持按当前事件窗口左右切券并同步事件上下文；无快照时隐藏估值条，正股入口转 `StockPreviewDialog`。`npm run build` 通过并部署；`p0test` 账号已验证丰山转债打开、切到明新转债、note 随券更新和正股入口。详见 `docs/ai-assistant-p4-1b-cb-preview.md`。
 
 交付：
 

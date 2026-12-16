@@ -15,6 +15,8 @@ export interface BondPreviewProps {
   onNavigate: (row: CbDualLowRow) => void
   /** 点正股时跳个股预览（symbol 带后缀） */
   onOpenStock: (symbol: string, name?: string) => void
+  /** 可选上下文，例如从条款事件进入时显示事件与日期 */
+  note?: string
 }
 
 type BondView = 'daily' | 'intraday'
@@ -69,7 +71,7 @@ function Metric({ label, value, tone }: { label: string; value: string; tone?: '
   )
 }
 
-export function BondPreviewDialog({ row, navList, onClose, onNavigate, onOpenStock }: BondPreviewProps) {
+export function BondPreviewDialog({ row, navList, onClose, onNavigate, onOpenStock, note }: BondPreviewProps) {
   const [view, setView] = useState<BondView>('daily')
   const code = row?.code ?? null
 
@@ -128,6 +130,11 @@ export function BondPreviewDialog({ row, navList, onClose, onNavigate, onOpenSto
   const stockSymbol = row.stock_code ? withExchange(row.stock_code) : ''
   const canPrev = navIdx > 0
   const canNext = navIdx >= 0 && navIdx < navList.length - 1
+  const hasValuation = [
+    row.dblow, row.premium_rt, row.convert_value, row.convert_price, row.curr_iss_amt,
+    row.amount_est, row.stock_price, row.convert_dt, row.maturity_dt, row.redeem_dt,
+    row.adjust_count_days, row.rank,
+  ].some(v => v != null && v !== '' && v !== 0)
 
   return (
     <div
@@ -204,7 +211,14 @@ export function BondPreviewDialog({ row, navList, onClose, onNavigate, onOpenSto
           </div>
         </div>
 
-        {/* 条款与估值条 */}
+        {note && (
+          <div className="shrink-0 border-b border-border bg-base/20 px-4 py-1.5 text-[11px] text-secondary">
+            {note}
+          </div>
+        )}
+
+        {/* 条款与估值条：条款事件入口没有完整快照时隐藏，避免整行“—” */}
+        {hasValuation && (
         <div className="grid shrink-0 grid-cols-3 gap-x-4 gap-y-2 border-b border-border bg-base/30 px-4 py-2.5 sm:grid-cols-6">
           <Metric label="双低值" value={fmtNum(row.dblow, 2)} />
           <Metric label="溢价率" value={row.premium_rt == null ? '—' : `${row.premium_rt.toFixed(2)}%`} tone={row.premium_rt != null && row.premium_rt < 0 ? 'down' : undefined} />
@@ -219,6 +233,7 @@ export function BondPreviewDialog({ row, navList, onClose, onNavigate, onOpenSto
           <Metric label="下修计数" value={row.adjust_count_days == null ? '—' : `${row.adjust_count_days} 天`} />
           <Metric label="双低排名" value={row.rank ? `#${row.rank}` : '—'} />
         </div>
+        )}
 
         {/* 工具条：视图切换 + 正股入口 */}
         <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border/60 px-4 py-2">
