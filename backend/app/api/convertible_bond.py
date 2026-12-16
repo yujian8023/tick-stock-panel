@@ -211,6 +211,24 @@ def dual_low(
     )
 
 
+@router.get("/events")
+def clause_events(
+    days: int = Query(180, ge=1, le=3650, description="回看窗口（自然日）"),
+    tier: str = Query("all", pattern="^(all|risk|watch|opportunity)$", description="风险/观察/机会三档"),
+    type: str = Query("all", pattern="^(all|redeem|downward_actual|downward_proposal|put)$", description="事件类型"),
+):
+    """条款事件中心：强赎、下修实际、下修提议、回售 → 风险/观察/机会三档。
+
+    当前证据只支持风险提示与观察项；``opportunity`` 固定为空，不生成买入信号。
+    """
+    from app.services import convertible_bond_events as cb_events
+
+    try:
+        return cb_events.list_events(days=days, tier=tier, event_type=type)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/dual-low/backtest")
 def dual_low_backtest(
     n: int = Query(20, ge=1, le=100, description="取前 N 只"),

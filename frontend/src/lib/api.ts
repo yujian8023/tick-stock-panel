@@ -3171,6 +3171,47 @@ export type CbDualLowResponse = {
   error?: string
 }
 
+export type CbEventTier = 'risk' | 'watch' | 'opportunity'
+export type CbEventType = 'redeem' | 'downward_actual' | 'downward_proposal' | 'put'
+
+export type CbEventItem = {
+  code: string
+  name: string
+  stock_code: string
+  event_type: CbEventType
+  event_label: string
+  tier: CbEventTier
+  tier_label: string
+  event_date: string
+  notice_date: string
+  status: string
+  title: string
+  summary: string
+  action: string
+  evidence: string
+  metric_label: string | null
+  metric_value: string | null
+  change_pct: number | null
+  announcement_id: string | null
+  source_url: string | null
+}
+
+export type CbEventsResponse = {
+  generated_at: string
+  window: { start: string; end: string; days: number }
+  count: number
+  stats: {
+    total: number
+    risk: number
+    watch: number
+    opportunity: number
+    by_type: Record<CbEventType, number>
+  }
+  tier: 'all' | CbEventTier
+  event_type: 'all' | CbEventType
+  items: CbEventItem[]
+}
+
 export type CbKlineRow = {
   date: string
   open: number
@@ -3350,6 +3391,18 @@ export const api = {
     if (params.sensitivity) qs.set('sensitivity', 'true')
     const q = qs.toString()
     return request<CbBacktestResult | { window: string; scales: Record<string, CbBacktestMetrics> }>(`/api/convertible-bond/dual-low/backtest${q ? `?${q}` : ''}`)
+  },
+  cbEvents: (params: {
+    days?: number
+    tier?: 'all' | CbEventTier
+    type?: 'all' | CbEventType
+  } = {}) => {
+    const qs = new URLSearchParams()
+    if (params.days != null) qs.set('days', String(params.days))
+    if (params.tier && params.tier !== 'all') qs.set('tier', params.tier)
+    if (params.type && params.type !== 'all') qs.set('type', params.type)
+    const q = qs.toString()
+    return request<CbEventsResponse>(`/api/convertible-bond/events${q ? `?${q}` : ''}`)
   },
   cbKline: (code: string, days = 400) =>
     request<CbKlineResponse>(`/api/convertible-bond/kline?code=${encodeURIComponent(code)}&days=${days}`),

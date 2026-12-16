@@ -40,6 +40,7 @@ const PAGE_LABELS: Record<string, string> = {
   '/indices': '指数',
   '/convertible-bond/dual-low': '可转债双低榜单',
   '/convertible-bond/ipo': '可转债打新助手',
+  '/convertible-bond/events': '可转债条款事件中心',
   '/data': '数据',
   '/settings': '设置',
 }
