@@ -118,6 +118,15 @@ python3 scripts/fetch_main_business.py --only 688017.SH
 - 主数据迁入 `backend/app/configs/industry_chains/embodied.json`（镜像内发布），数据卷 `${DATA_DIR}/industry_chains/embodied.json` 可覆盖，季度更新不必重建镜像。
 - 新增 `backend/tests/test_industry_chain.py`：8 条用例，容器内 `pytest` 全绿。
 
+### 2026-12-17 页面 v5：全景链路改版
+
+- 原因：原「三层卡片网格」只表达并列环节，看不出零部件 → 本体 → 场景的链条方向。
+- 参考 `http://ainiusq.com/niuplus0/` 的全景图结构：三段色带 + 层内环节盒横排 + 盒内挂公司名单 + 层间箭头。
+- 新布局：概览卡（汇总 + 证据四级怎么读 / 本链口径 / 已知缺口）→ 14 个环节索引 chip → 三层轨道（上游 7 / 中游 3 / 下游 4，横向滚动，盒宽 262px）→ 公司池。
+- 环节盒内容：环节名 + 国产化标签 + 定位语 + 今日/20 日中位 + 有行情数 + 证据构成（真料/待验/概念/参考，圆点配色）+ 前 5 家公司（点开个股抽屉）+「共 N 家 · 看公司池」。
+- 跨层箭头只标真实供应关系条数（up→mid 6 条、mid→down 由 `edges` 统计），同层用 `›` 表示并列，避免把并列环节画成先后工序。
+- 保留原有交互：点环节切公司池并滚动到位、证据/排序筛选、分页、个股抽屉。
+
 ### 2026-12-17 页面验收修复
 
 - 线上 beta（`https://beta.lazhuzai.com/industry-chain/embodied`）验收：菜单入口、14 环节卡、公司池筛选（点卡→7 条）、排序（今日/20 日切换）、分页、个股抽屉（K 线 + 当日 OHLC 与表格一致）均正常。
