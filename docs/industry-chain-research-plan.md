@@ -220,7 +220,7 @@ configs/industry_chains/
 
 | # | 任务 | 产出 | 估时 | DoD |
 | --- | --- | --- | --- | --- |
-| S0-1 | 主数据 v0.1：14 环节、80–100 家、逐条证据 | `configs/industry_chains/embodied.json` | 2.5d | 证据覆盖率 ≥80%；抽样 20 家错配 ≤1 |
+| S0-1 | 主数据 v0.1：14 环节、首批 ≥80 个标的、逐条证据 | `configs/industry_chains/embodied.json` | 2.5d | 证据覆盖率 ≥80%；抽样 20 家错配 ≤1 |
 | S0-2 | 概念差集审计 | `scripts/audit_chain_gaps.py` + 未入池清单 | 0.5d | 输出「可能漏项」，人工判定留痕 |
 | S1-1 | 校验脚本 | `scripts/validate_industry_chain.py` | 1d | 七条规则全实现，失败信息可定位 |
 | S1-2 | 加载与聚合服务 | `services/industry_chain.py` | 1.5d | 加载 <300ms；环节中位数/证据分布正确 |
@@ -233,6 +233,18 @@ configs/industry_chains/
 里程碑：D3 主数据可用 → D5 服务与 API → D8 页面可用 → D10 验收。
 
 P0 不做：多链管理、用户自建链、评分与气泡、证伪雷达、更新日历、LLM 抽取、分享导出、拖拽。
+
+**实施进度**（2026-12-16）
+
+| 步骤 | 状态 | 说明 |
+| --- | --- | --- |
+| S0-1 主数据 v0.1 | 完成（v0.1.0） | 14 环节 / 19 条边 / 93 条记录（84 个去重标的）；A 股证据统一 `pending` |
+| S1-1 校验脚本 | 完成 | `scripts/validate_industry_chain.py`，8 类规则，纯标准库；标的表校验可降级 |
+| S0-1 主营核验 | 待做 | 抓东财 F10 `zygcfx`（按产品），回填占比并把达标者升 `solid` |
+| S0-2 概念差集 | 待做 | `scripts/audit_chain_gaps.py` |
+| S1-2 起 | 待做 | 服务 → API → 页面 → 验收 |
+
+口径与变更明细见 [`configs/industry_chains/embodied.notes.md`](../configs/industry_chains/embodied.notes.md)。
 
 ## 十一、P1 / P2
 
