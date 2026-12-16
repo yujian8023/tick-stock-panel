@@ -122,6 +122,7 @@ function NodeCard({
         </span>
         <span>待验 {node.evidence_counts.pending}</span>
         <span>概念 {node.evidence_counts.concept}</span>
+        {node.evidence_counts.reference > 0 && <span>参考 {node.evidence_counts.reference}</span>}
         {node.leaders.length > 0 && (
           <span className="ml-auto truncate">龙头 {node.leaders.slice(0, 2).join('、')}</span>
         )}
@@ -139,9 +140,9 @@ function CompanyTable({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[860px] border-collapse text-xs">
+      <table className="w-full min-w-[1040px] border-collapse text-xs">
         <thead>
-          <tr className="border-b border-border text-left text-[11px] text-muted">
+          <tr className="border-b border-border text-left text-[11px] text-muted [&>th]:whitespace-nowrap">
             <th className="py-1.5 pr-2 font-normal">名称 / 代码</th>
             <th className="py-1.5 pr-2 font-normal">环节</th>
             <th className="py-1.5 pr-2 font-normal">角色</th>
@@ -156,7 +157,10 @@ function CompanyTable({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={`${row.symbol}-${row.node_id}`} className="border-b border-border/50 hover:bg-surface/60">
+            <tr
+              key={`${row.symbol}-${row.node_id}`}
+              className="border-b border-border/50 hover:bg-surface/60 [&>td]:whitespace-nowrap"
+            >
               <td className="py-1.5 pr-2">
                 <button
                   type="button"

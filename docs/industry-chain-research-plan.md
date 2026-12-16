@@ -247,7 +247,7 @@ P0 不做：多链管理、用户自建链、评分与气泡、证伪雷达、�
 | S2-1 API | 完成 | `/api/industry-chain/{chain_id}/board|companies|company/{symbol}`，冒烟 200/404/422 正常 |
 | S3-1/S3-2 页面 | 完成 | `IndustryChainEmbodied.tsx`：三层环节卡 + 公司池 + 抽屉；菜单「产业链研究」在「行情分析」组 |
 | S2-2 笔记存储 | 待做 | 租户 JSON 自动保存 |
-| S4-1 联调验收 | 待做 | 重建镜像后抽查 20 家、首屏耗时、菜单入口 |
+| S4-1 联调验收 | 进行中 | 线上 beta 验收通过：菜单入口、14 环节卡、公司池筛选/排序/分页、个股抽屉均正常；已修列宽挤压与环节卡「参考」计数 |
 
 口径与变更明细见 [`configs/industry_chains/embodied.notes.md`](../configs/industry_chains/embodied.notes.md)。
 

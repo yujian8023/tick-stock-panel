@@ -118,6 +118,13 @@ python3 scripts/fetch_main_business.py --only 688017.SH
 - 主数据迁入 `backend/app/configs/industry_chains/embodied.json`（镜像内发布），数据卷 `${DATA_DIR}/industry_chains/embodied.json` 可覆盖，季度更新不必重建镜像。
 - 新增 `backend/tests/test_industry_chain.py`：8 条用例，容器内 `pytest` 全绿。
 
+### 2026-12-17 页面验收修复
+
+- 线上 beta（`https://beta.lazhuzai.com/industry-chain/embodied`）验收：菜单入口、14 环节卡、公司池筛选（点卡→7 条）、排序（今日/20 日切换）、分页、个股抽屉（K 线 + 当日 OHLC 与表格一致）均正常。
+- 修表格列宽挤压：「角色」「证据」在 1111px 视口被压成竖排两字，改为单元格 `nowrap` + 表宽 `min-w-[1040px]`，窄屏走横向滚动而非折字。
+- 修环节卡证据计数不自洽：原先只显示真料/待验/概念，参考标的不计入导致「2+3+0≠7」；有参考标的时补显示「参考 N」。
+- 遗留待评估：同一标的多环节会连续出现多行（如拓斯达 3 行），当前按「标的×环节」关系展示，未做去重聚合。
+
 ### 2026-12-17
 
 - 确认部署形态：蜡烛仔为单容器 Docker，新增模块随镜像 rebuild 生效，无需独立环境。
