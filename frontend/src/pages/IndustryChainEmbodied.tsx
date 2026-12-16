@@ -1,10 +1,13 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
+import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowDown, ArrowRight, ChevronRight, Layers3, RefreshCw } from 'lucide-react'
+import { ArrowDown, ArrowRight, ChevronRight, ClipboardCheck, Layers3, RefreshCw, Rows3 } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import {
   api,
+  type IndustryChainAuditBucket,
+  type IndustryChainBoard,
   type IndustryChainCompanyRow,
   type IndustryChainEvidence,
   type IndustryChainNodeRow,
@@ -58,6 +61,20 @@ const LOCAL_TEXT: Record<string, string> = {
   partial: '国产替代中',
   overseas: '海外主导',
   early: '早期',
+}
+
+const SUBSTITUTION_TEXT: Record<string, string> = {
+  done: '已完成替代',
+  partial: '部分替代',
+  early: '早期',
+  blocked: '被卡住',
+}
+
+const SUBSTITUTION_CLASS: Record<string, string> = {
+  done: 'border-bull/40 bg-bull/10 text-bull',
+  partial: 'border-amber-500/40 bg-amber-500/10 text-amber-500',
+  early: 'border-border bg-surface text-muted',
+  blocked: 'border-bear/40 bg-bear/10 text-bear',
 }
 
 const TIERS: { key: 'up' | 'mid' | 'down'; num: string; label: string; hint: string; flow?: string }[] = [
@@ -262,17 +279,149 @@ function CompanyTable({
   )
 }
 
+function BomView({
+  board,
+  nodeId,
+  onPick,
+  onOpenCompany,
+}: {
+  board: IndustryChainBoard
+  nodeId: string | null
+  onPick: (id: string) => void
+  onOpenCompany: (c: { symbol: string; name: string }) => void
+}) {
+  const byId = new Map(board.nodes.map((n) => [n.node_id, n]))
+  return (
+    <div className="space-y-1.5">
+      {board.bom_layers.map((layer, i) => {
+        const nodes = layer.node_ids.map((id) => byId.get(id)).filter((n): n is IndustryChainNodeRow => Boolean(n))
+        const companies = nodes.reduce((acc, n) => acc + n.company_count, 0)
+        const quoted = nodes.reduce((acc, n) => acc + n.stats.quoted_count, 0)
+        return (
+          <Fragment key={layer.no}>
+            <div className="rounded-lg border border-border bg-panel">
+              <div className="flex flex-wrap items-baseline gap-2 border-b border-border px-3 py-1.5">
+                <span className="rounded bg-surface px-1.5 py-0.5 text-[10px] leading-none text-muted">L{layer.no}</span>
+                <span className="text-[13px] font-medium">{layer.name}</span>
+                <span className="text-[11px] text-muted">{layer.note}</span>
+                <span className="ml-auto text-[10px] text-muted">
+                  {nodes.length} 个环节 · {companies} 条标的 · 有行情 {quoted}
+                </span>
+              </div>
+              <div className="flex gap-1 overflow-x-auto p-2">
+                {nodes.map((node, j) => (
+                  <Fragment key={node.node_id}>
+                    {j > 0 && (
+                      <div className="flex shrink-0 items-center px-0.5">
+                        <ChevronRight className="h-4 w-4 text-muted/40" />
+                      </div>
+                    )}
+                    <NodeBox
+                      node={node}
+                      active={node.node_id === nodeId}
+                      onPick={() => onPick(node.node_id)}
+                      onOpenCompany={onOpenCompany}
+                    />
+                  </Fragment>
+                ))}
+              </div>
+            </div>
+            {i < board.bom_layers.length - 1 && (
+              <div className="flex justify-center">
+                <ArrowDown className="h-3 w-3 text-border" />
+              </div>
+            )}
+          </Fragment>
+        )
+      })}
+    </div>
+  )
+}
+
+function AuditBar({
+  buckets,
+  activeKey,
+  onToggle,
+  onOpenCompany,
+}: {
+  buckets: IndustryChainAuditBucket[]
+  activeKey: string | null
+  onToggle: (key: string) => void
+  onOpenCompany: (c: { symbol: string; name: string }) => void
+}) {
+  const active = buckets.find((b) => b.key === activeKey)
+  return (
+    <section className="rounded-lg border border-border bg-panel">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-[11px]">
+        <ClipboardCheck className="h-3.5 w-3.5 text-muted" />
+        <span className="text-foreground">口径审计</span>
+        <span className="text-muted">点数字看是哪几条</span>
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          {buckets.map((b) => (
+            <button
+              key={b.key}
+              type="button"
+              onClick={() => onToggle(b.key)}
+              className={cn(
+                'rounded border px-1.5 py-0.5',
+                activeKey === b.key ? 'border-accent/60 bg-accent/10 text-accent' : 'border-border text-muted hover:text-foreground',
+                b.count === 0 && 'opacity-50',
+              )}
+            >
+              {b.label} <span className="tabular-nums">{b.count}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {active && (
+        <div className="border-t border-border px-3 py-2">
+          <p className="text-[11px] text-muted">{active.hint}</p>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {active.items.map((it) => (
+              <button
+                key={`${it.symbol}-${it.node_id}`}
+                type="button"
+                onClick={() => onOpenCompany(it)}
+                title={it.evidence_ref ?? ''}
+                className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-foreground/85 hover:border-accent/40"
+              >
+                {it.name}
+                <span className="text-muted">{it.node_name}</span>
+                <span className={cn('h-1 w-1 rounded-full', EVIDENCE_DOT[it.evidence])} />
+              </button>
+            ))}
+            {active.count > active.items.length && (
+              <span className="self-center text-[10px] text-muted">另有 {active.count - active.items.length} 条</span>
+            )}
+            {active.count === 0 && <span className="text-[10px] text-muted">这一类是空的</span>}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
 export function IndustryChainEmbodied() {
+  const route = useParams<{ chainId?: string }>()
+  const chainId = route.chainId ?? CHAIN_ID
   const [nodeId, setNodeId] = useState<string | null>(null)
   const [evidence, setEvidence] = useState<IndustryChainEvidence | undefined>(undefined)
   const [sort, setSort] = useState<'pct_chg' | 'pct_20d' | 'amount'>('pct_chg')
   const [page, setPage] = useState(1)
   const [preview, setPreview] = useState<{ symbol: string; name: string } | null>(null)
+  const [view, setView] = useState<'tier' | 'bom'>('tier')
+  const [auditKey, setAuditKey] = useState<string | null>(null)
   const poolRef = useRef<HTMLDivElement>(null)
 
   const board = useQuery({
-    queryKey: QK.industryChainBoard(CHAIN_ID),
-    queryFn: () => api.industryChainBoard(CHAIN_ID),
+    queryKey: QK.industryChainBoard(chainId),
+    queryFn: () => api.industryChainBoard(chainId),
+    staleTime: 60_000,
+  })
+
+  const audit = useQuery({
+    queryKey: QK.industryChainAudit(chainId),
+    queryFn: () => api.industryChainAudit(chainId),
     staleTime: 60_000,
   })
 
@@ -289,8 +438,8 @@ export function IndustryChainEmbodied() {
   )
 
   const list = useQuery({
-    queryKey: QK.industryChainCompanies(CHAIN_ID, JSON.stringify(params)),
-    queryFn: () => api.industryChainCompanies(params, CHAIN_ID),
+    queryKey: QK.industryChainCompanies(chainId, JSON.stringify(params)),
+    queryFn: () => api.industryChainCompanies(params, chainId),
     staleTime: 30_000,
   })
 
@@ -344,8 +493,8 @@ export function IndustryChainEmbodied() {
         title="产业链研究"
         subtitle={
           board.data
-            ? `具身智能 · 人工主数据 v${board.data.chain.version} · 数据日 ${board.data.as_of ?? '无行情'} · ${summary?.company_count ?? 0} 个标的`
-            : '具身智能产业链 · 加载中'
+            ? `${board.data.chain.name} · 人工主数据 v${board.data.chain.version} · 数据日 ${board.data.as_of ?? '无行情'} · ${summary?.company_count ?? 0} 个标的`
+            : '产业链研究 · 加载中'
         }
         right={
           <button
@@ -430,13 +579,51 @@ export function IndustryChainEmbodied() {
           </div>
         ))}
 
+        {audit.data && (
+          <AuditBar
+            buckets={audit.data.buckets}
+            activeKey={auditKey}
+            onToggle={(k) => setAuditKey((cur) => (cur === k ? null : k))}
+            onOpenCompany={(c) => setPreview({ symbol: c.symbol, name: c.name })}
+          />
+        )}
+
         {/* 全景链路 */}
         <section className="space-y-3 rounded-lg border border-border bg-panel/40 p-3">
-          <div>
-            <h2 className="text-sm font-medium text-foreground">具身智能全景链路</h2>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
-              从上到下三层 —— ①上游·核心零部件 → ②中游·本体与系统 → ③下游·应用场景。每个盒子是一个环节，盒内挂该环节的公司（圆点颜色=证据等级，点名字看个股）。同层为并行环节，箭头只表示跨层供给方向。
-            </p>
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-medium text-foreground">{board.data?.chain.name ?? '产业链'}全景链路</h2>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                {view === 'tier'
+                  ? '按工序分层 —— ①上游·核心零部件 → ②中游·本体与系统 → ③下游·应用场景。同层为并行环节，箭头只表示跨层供给方向。'
+                  : '按单机 BOM 分层 —— 同一批公司换「装在一台机器上的位置」来排：感知 → 末端执行 → 关节核心件 → 关节总成 → 控制与算力 → 整机 → 场景。'}
+                {' '}每个盒子是一个环节，盒内挂该环节的公司（圆点=证据等级，点名字看个股）。
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1 rounded border border-border p-0.5">
+              <button
+                type="button"
+                onClick={() => setView('tier')}
+                className={cn(
+                  'flex items-center gap-1 rounded px-2 py-1 text-[11px]',
+                  view === 'tier' ? 'bg-accent/10 text-accent' : 'text-muted hover:text-foreground',
+                )}
+              >
+                <Layers3 className="h-3.5 w-3.5" />
+                三层全景
+              </button>
+              <button
+                type="button"
+                onClick={() => setView('bom')}
+                className={cn(
+                  'flex items-center gap-1 rounded px-2 py-1 text-[11px]',
+                  view === 'bom' ? 'bg-accent/10 text-accent' : 'text-muted hover:text-foreground',
+                )}
+              >
+                <Rows3 className="h-3.5 w-3.5" />
+                单机 BOM
+              </button>
+            </div>
           </div>
 
           {/* 环节索引：快速切到要研究的环节 */}
@@ -467,6 +654,15 @@ export function IndustryChainEmbodied() {
             )}
           </div>
 
+          {view === 'bom' && board.data ? (
+            <BomView
+              board={board.data}
+              nodeId={nodeId}
+              onPick={(id) => pickNode(id, true)}
+              onOpenCompany={(c) => setPreview({ symbol: c.symbol, name: c.name })}
+            />
+          ) : (
+            <>
           {TIERS.map((tier, idx) => {
             const nodes = nodesByTier[tier.key]
             if (nodes.length === 0) return null
@@ -524,6 +720,8 @@ export function IndustryChainEmbodied() {
               </Fragment>
             )
           })}
+            </>
+          )}
         </section>
 
         {/* 公司池 */}
@@ -581,6 +779,45 @@ export function IndustryChainEmbodied() {
               ))}
             </div>
           </div>
+
+          {activeNode && (activeNode.moat || activeNode.substitution || activeNode.verify) && (
+            <div className="grid gap-2 border-b border-border bg-surface/30 px-3 py-2 text-[11px] md:grid-cols-3">
+              <div>
+                <div className="mb-0.5 flex items-center gap-1 text-[10px] text-muted">
+                  卡点
+                  {board.data?.chain.draft_fields?.includes('moat') && (
+                    <span className="rounded border border-amber-500/40 px-1 text-[9px] text-amber-500">待校</span>
+                  )}
+                </div>
+                <p className="leading-relaxed text-foreground/85">{activeNode.moat ?? '—'}</p>
+              </div>
+              <div>
+                <div className="mb-0.5 flex items-center gap-1 text-[10px] text-muted">
+                  替代阶段
+                  {activeNode.substitution && (
+                    <span
+                      className={cn(
+                        'rounded border px-1 text-[9px]',
+                        SUBSTITUTION_CLASS[activeNode.substitution.stage] ?? 'border-border text-muted',
+                      )}
+                    >
+                      {SUBSTITUTION_TEXT[activeNode.substitution.stage] ?? activeNode.substitution.stage}
+                    </span>
+                  )}
+                </div>
+                <p className="leading-relaxed text-foreground/85">{activeNode.substitution?.note ?? '—'}</p>
+              </div>
+              <div>
+                <div className="mb-0.5 flex items-center gap-1 text-[10px] text-muted">
+                  怎么验证
+                  {board.data?.chain.draft_fields?.includes('verify') && (
+                    <span className="rounded border border-amber-500/40 px-1 text-[9px] text-amber-500">待校</span>
+                  )}
+                </div>
+                <p className="leading-relaxed text-foreground/85">{activeNode.verify ?? '—'}</p>
+              </div>
+            </div>
+          )}
 
           {list.isLoading ? (
             <div className="py-10 text-center text-xs text-muted">加载中…</div>

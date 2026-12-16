@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import statistics
 import threading
 import time
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +27,12 @@ import polars as pl
 logger = logging.getLogger(__name__)
 
 CHAIN_ID = "embodied"
-CONFIG_NAME = "industry_chains/embodied.json"
-BUILTIN_CONFIG = Path(__file__).resolve().parents[1] / "configs" / "industry_chains" / "embodied.json"
+CONFIG_DIR_NAME = "industry_chains"
+BUILTIN_CONFIG_DIR = Path(__file__).resolve().parents[1] / "configs" / "industry_chains"
+CONFIG_NAME = f"{CONFIG_DIR_NAME}/{CHAIN_ID}.json"
+BUILTIN_CONFIG = BUILTIN_CONFIG_DIR / f"{CHAIN_ID}.json"
+
+CHAIN_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 
 # 行情窗口：61 根日线支撑 1/5/20/60 日涨幅
 _LOOKBACK_BARS = 61
@@ -44,17 +50,66 @@ _board_cache: dict[str, tuple[float, dict]] = {}
 # 主数据加载
 # ================================================================
 
-def chain_path(data_dir: Path | str | None = None) -> Path:
-    """数据卷覆盖优先，回退到镜像内配置。"""
+def chain_dir(data_dir: Path | str | None = None) -> Path:
+    """数据卷目录优先（可整体覆盖多链），回退到镜像内配置目录。"""
     if data_dir:
-        candidate = Path(data_dir) / CONFIG_NAME
-        if candidate.exists():
+        candidate = Path(data_dir) / CONFIG_DIR_NAME
+        if candidate.is_dir():
             return candidate
-    return BUILTIN_CONFIG
+    return BUILTIN_CONFIG_DIR
 
 
-def load_chain(data_dir: Path | str | None = None) -> dict[str, Any]:
-    path = chain_path(data_dir)
+def chain_path(data_dir: Path | str | None = None, chain_id: str = CHAIN_ID) -> Path:
+    """数据卷覆盖优先，回退到镜像内配置。"""
+    path = chain_dir(data_dir) / f"{chain_id}.json"
+    if path.exists():
+        return path
+    return BUILTIN_CONFIG_DIR / f"{chain_id}.json"
+
+
+def available_chains(data_dir: Path | str | None = None) -> list[dict[str, Any]]:
+    """扫描配置目录，返回链库卡片（只列出主数据文件 ``<chain_id>.json``）。"""
+    seen: dict[str, Path] = {}
+    for root in (BUILTIN_CONFIG_DIR, chain_dir(data_dir)):
+        if not root.is_dir():
+            continue
+        for f in sorted(root.glob("*.json")):
+            if not CHAIN_ID_PATTERN.match(f.stem):
+                continue
+            seen[f.stem] = f
+
+    cards: list[dict[str, Any]] = []
+    for cid, path in seen.items():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("产业链主数据读取失败 %s: %s", path, exc)
+            continue
+        nodes = payload.get("nodes", [])
+        companies = payload.get("companies", [])
+        counts = _evidence_counts(companies)
+        cards.append(
+            {
+                "chain_id": payload.get("chain_id") or cid,
+                "name": payload.get("name") or cid,
+                "version": payload.get("version"),
+                "status": payload.get("status"),
+                "chain_tier": payload.get("chain_tier", "main"),
+                "views": payload.get("views", ["tier"]),
+                "updated_at": payload.get("updated_at"),
+                "node_count": len(nodes),
+                "company_count": len({(c.get("symbol"), c.get("name")) for c in companies}),
+                "record_count": len(companies),
+                "quoted_count": sum(1 for c in companies if c.get("has_quote")),
+                "evidence_counts": counts,
+                "solid_ratio": round(counts.get("solid", 0) / max(len(companies), 1), 4),
+            }
+        )
+    return cards
+
+
+def load_chain(data_dir: Path | str | None = None, chain_id: str = CHAIN_ID) -> dict[str, Any]:
+    path = chain_path(data_dir, chain_id)
     try:
         mtime = path.stat().st_mtime
     except OSError:
@@ -67,8 +122,8 @@ def load_chain(data_dir: Path | str | None = None) -> dict[str, Any]:
             return cached[1]
 
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if payload.get("chain_id") != CHAIN_ID:
-        raise ValueError(f"主数据 chain_id 非法: {payload.get('chain_id')}")
+    if payload.get("chain_id") != chain_id:
+        raise ValueError(f"主数据 chain_id 非法: {payload.get('chain_id')}（期望 {chain_id}）")
     with _cache_lock:
         _chain_cache[key] = (mtime, payload)
     return payload
@@ -223,9 +278,15 @@ def _evidence_counts(rows: list[dict]) -> dict[str, int]:
     return counts
 
 
-def build_board(repo: Any, data_dir: Path | str | None = None, *, use_cache: bool = True) -> dict[str, Any]:
-    chain = load_chain(data_dir)
-    path = str(chain_path(data_dir))
+def build_board(
+    repo: Any,
+    data_dir: Path | str | None = None,
+    *,
+    chain_id: str = CHAIN_ID,
+    use_cache: bool = True,
+) -> dict[str, Any]:
+    chain = load_chain(data_dir, chain_id)
+    path = str(chain_path(data_dir, chain_id))
     cache_key = f"{path}:{chain.get('version')}"
 
     if use_cache:
@@ -235,6 +296,10 @@ def build_board(repo: Any, data_dir: Path | str | None = None, *, use_cache: boo
                 return cached[1]
 
     nodes, by_node = _index_chain(chain)
+    bom_map: dict[str, dict[str, Any]] = {}
+    for layer in chain.get("bom_layers", []):
+        for nid in layer.get("node_ids", []):
+            bom_map[nid] = {"no": layer.get("no"), "name": layer.get("name")}
     quoted_symbols = sorted({r["symbol"] for r in chain.get("companies", []) if r.get("has_quote")})
     quotes = {sym: _quote_stats(bars) for sym, bars in _fetch_bars(repo, quoted_symbols).items()}
 
@@ -254,6 +319,10 @@ def build_board(repo: Any, data_dir: Path | str | None = None, *, use_cache: boo
                 "positioning": node.get("positioning"),
                 "localization": node.get("localization"),
                 "moat_score": node.get("moat_score"),
+                "moat": node.get("moat"),
+                "substitution": node.get("substitution"),
+                "verify": node.get("verify"),
+                "bom_layer": bom_map.get(node["node_id"]),
                 "company_count": len(rows),
                 "evidence_counts": counts,
                 "leaders": leaders,
@@ -281,6 +350,9 @@ def build_board(repo: Any, data_dir: Path | str | None = None, *, use_cache: boo
             "version": chain.get("version"),
             "status": chain.get("status"),
             "updated_at": chain.get("updated_at"),
+            "chain_tier": chain.get("chain_tier", "main"),
+            "views": chain.get("views", ["tier"]),
+            "draft_fields": chain.get("draft_fields", []),
         },
         "as_of": as_of,
         "summary": {
@@ -294,6 +366,7 @@ def build_board(repo: Any, data_dir: Path | str | None = None, *, use_cache: boo
         },
         "nodes": node_rows,
         "edges": chain.get("edges", []),
+        "bom_layers": chain.get("bom_layers", []),
         "warning": warnings,
         "disclaimer": "环节划分为人工维护的研究框架，证据等级来自公开披露的主营构成；不构成投资建议。",
     }
@@ -325,8 +398,9 @@ def list_companies(
     order: str = "desc",
     page: int = 1,
     size: int = 50,
+    chain_id: str = CHAIN_ID,
 ) -> dict[str, Any]:
-    chain = load_chain(data_dir)
+    chain = load_chain(data_dir, chain_id)
     nodes, _ = _index_chain(chain)
     keyword = (q or "").strip().lower()
 
@@ -375,8 +449,14 @@ def list_companies(
     }
 
 
-def get_company(repo: Any, symbol: str, data_dir: Path | str | None = None) -> dict[str, Any] | None:
-    chain = load_chain(data_dir)
+def get_company(
+    repo: Any,
+    symbol: str,
+    data_dir: Path | str | None = None,
+    *,
+    chain_id: str = CHAIN_ID,
+) -> dict[str, Any] | None:
+    chain = load_chain(data_dir, chain_id)
     nodes, _ = _index_chain(chain)
     rows = [c for c in chain.get("companies", []) if c["symbol"].upper() == symbol.upper()]
     if not rows:
@@ -404,4 +484,81 @@ def get_company(repo: Any, symbol: str, data_dir: Path | str | None = None) -> d
         "memberships": memberships,
         **quotes.get(rows[0]["symbol"].upper(), _quote_stats([])),
         "disclaimer": "证据等级为人工复核结果，引用前请回看 evidence_ref 原始披露。",
+    }
+
+
+# ================================================================
+# 口径审计
+# ================================================================
+
+_AUDIT_ITEM_LIMIT = 8
+
+
+def _audit_item(row: dict, nodes: dict[str, dict]) -> dict[str, Any]:
+    node = nodes.get(row["node_id"], {})
+    return {
+        "symbol": row["symbol"],
+        "name": row["name"],
+        "node_id": row["node_id"],
+        "node_name": node.get("name"),
+        "evidence": row.get("evidence"),
+        "evidence_ref": row.get("evidence_ref"),
+        "report_date": row.get("report_date"),
+        "market": row.get("market"),
+    }
+
+
+def build_audit(data_dir: Path | str | None = None, *, chain_id: str = CHAIN_ID) -> dict[str, Any]:
+    """口径审计：把「这条数据还不足以支撑结论」的条目分桶列出来，供页面直接下钻。
+
+    只做事实分类，不做质量打分。四个桶：
+    - pending_no_business：待验且证据里看不到主营占比
+    - no_quote：没有行情（海外/未上市/退市），只能作为位置参考
+    - concept_only：概念级，主营里还没有对应业务
+    - stale_report：披露日期超过 180 天
+    """
+    chain = load_chain(data_dir, chain_id)
+    nodes, _ = _index_chain(chain)
+    today = date.today()
+    spec = [
+        ("pending_no_business", "待补主营", "有这块业务但未单独披露占比，需要等公告或调研补齐"),
+        ("no_quote", "无行情", "海外/未上市，只做产业链位置参考，不参与涨幅统计"),
+        ("concept_only", "概念级", "主题相关但主营里看不见，任何结论都要打折扣"),
+        ("stale_report", "披露过期", "证据引用日期超过 180 天，需要回看最新报告"),
+    ]
+    picked: dict[str, list[dict]] = {k: [] for k, _, _ in spec}
+
+    for row in chain.get("companies", []):
+        ref = str(row.get("evidence_ref") or "")
+        if row.get("evidence") == "pending" and "%" not in ref:
+            picked["pending_no_business"].append(_audit_item(row, nodes))
+        if not row.get("has_quote"):
+            picked["no_quote"].append(_audit_item(row, nodes))
+        if row.get("evidence") == "concept":
+            picked["concept_only"].append(_audit_item(row, nodes))
+        rd = row.get("report_date")
+        if rd:
+            try:
+                if (today - date.fromisoformat(rd)).days > 180:
+                    picked["stale_report"].append(_audit_item(row, nodes))
+            except ValueError:
+                pass
+
+    buckets = []
+    for key, label, hint in spec:
+        items = picked[key]
+        buckets.append(
+            {
+                "key": key,
+                "label": label,
+                "hint": hint,
+                "count": len(items),
+                "items": items[:_AUDIT_ITEM_LIMIT],
+            }
+        )
+    return {
+        "chain_id": chain.get("chain_id"),
+        "as_of": today.isoformat(),
+        "record_count": len(chain.get("companies", [])),
+        "buckets": buckets,
     }

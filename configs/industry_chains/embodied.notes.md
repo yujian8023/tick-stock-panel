@@ -3,12 +3,13 @@
 配套方案：[`docs/industry-chain-research-plan.md`](../industry-chain-research-plan.md)（v4）。
 主数据：[`embodied.json`](./embodied.json)。校验：`python3 scripts/validate_industry_chain.py`。
 
-## 一、当前状态（v0.2.0，2026-12-16）
+## 一、当前状态（v0.3.0，2026-12-17）
 
 - 环节 14 个（上游 7 / 中游 3 / 下游 4），供应链边 19 条。
 - 标的记录 93 条，去重后 84 个（A 股 67 / 港股 3 / 日股 6 / 欧股 3 / 美股 5 / 未上市 9）。
 - 证据：A 股 67 条已全部用东财 F10 主营构成核验，人工复核分级 **solid 32 / pending 27 / concept 8**（solid 占 48%）。
 - 校验结果：PASS（0 error）；6 条 2025 年报口径记录触发 180 天过期告警，属真实的"数据未更新"提示。
+- v0.3.0 新增：两种视图（`views: ["tier", "bom"]`）、7 层 BOM 分组（`bom_layers`）、每环节研究口径三字段（`moat` / `substitution` / `verify`，全部标记 `draft_fields` 待校）。
 
 ## 二、口径
 
@@ -117,6 +118,17 @@ python3 scripts/fetch_main_business.py --only 688017.SH
 - 新增 `backend/app/api/industry_chain.py` 并在 `main.py` 注册：`/{chain_id}/board`、`/{chain_id}/companies`、`/{chain_id}/company/{symbol}`。
 - 主数据迁入 `backend/app/configs/industry_chains/embodied.json`（镜像内发布），数据卷 `${DATA_DIR}/industry_chains/embodied.json` 可覆盖，季度更新不必重建镜像。
 - 新增 `backend/tests/test_industry_chain.py`：8 条用例，容器内 `pytest` 全绿。
+
+### 2026-12-17 v0.3.0：多链 + 双视图 + 口径审计
+
+- 主数据升 v0.3.0：新增文件级 `views: ["tier", "bom"]`、`chain_tier: "main"`、`draft_fields`；新增 `bom_layers` 7 层（L1 感知层 → L2 末端执行 → L3 关节核心件 → L4 关节总成与结构 → L5 控制与算力 → L6 整机 → L7 场景落地），14 个环节全部有归属、无重复。
+- 14 个环节各加三个研究口径字段：`moat`（卡点一句）、`substitution.stage`（partial / early / full）+ `note`、`verify`（怎么验证一句）。属助手起草的定性判断，标 `draft_fields`，前端显示「待校」角标，待用户过一遍再定稿。
+- 服务层改多链：`available_chains()` 只认 `<chain_id>.json` 且走 ID 白名单正则；`load_chain()` / `build_board(chain_id=)` / `list_companies` / `get_company` 全部带链 ID；主数据缺失时抛 `FileNotFoundError` 而不是静默回落。
+- 新增 `build_audit()`：四桶「待补主营 / 无行情 / 概念级 / 披露过期」，只做事实分类不打分；每桶明细限 8 条、计数取全量。
+- API 新增 `GET /api/industry-chain/chains`（链库）与 `GET /api/industry-chain/{chain_id}/audit`；`_check_chain` 由硬编码 `embodied` 改为「文件存在 + 正则白名单」。
+- 前端：视图切换「三层全景 / 单机 BOM」（BOM 复用同一份环节盒，按 `bom_layers` 纵向排）；审计条点数字展开前 8 条、点名字直接开个股抽屉；选中环节时公司池上方出现「卡点 / 替代阶段 / 怎么验证」三栏；路由拆成 `/industry-chain`（链库：已接入 + 规划中）与 `/industry-chain/:chainId`（看板），菜单入口指向链库。
+- 测试 8 → 13 条：新增视图与 BOM 透出、BOM 无行情仍分组、审计桶为事实分类、链库只列主数据、未知链报错。
+- 验收（beta）：链库页 1 张「已接入」卡 + 3 张「规划中」卡；具身智能看板三层全景、单机 BOM、审计条展开、环节选中后三栏口径均正常。
 
 ### 2026-12-17 页面 v5：全景链路改版
 - 原因：原「三层卡片网格」只表达并列环节，看不出零部件 → 本体 → 场景的链条方向。

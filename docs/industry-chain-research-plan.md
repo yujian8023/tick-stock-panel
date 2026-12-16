@@ -236,7 +236,7 @@ configs/industry_chains/
 
 里程碑：D3 主数据可用 → D5 服务与 API → D8 页面可用 → D10 验收。
 
-P0 不做：多链管理、用户自建链、评分与气泡、证伪雷达、更新日历、LLM 抽取、分享导出、拖拽。
+P0 不做：用户自建链、评分与气泡、证伪雷达、更新日历、LLM 抽取、分享导出、拖拽。（多链管理已提前落地：链库页 + `GET /chains` + 按 `<chain_id>.json` 装载，新增链只需放主数据文件。）
 
 **实施进度**（2026-12-16）
 
@@ -250,6 +250,10 @@ P0 不做：多链管理、用户自建链、评分与气泡、证伪雷达、�
 | S1-2 服务 | 完成 | `services/industry_chain.py`；board 89ms（直读 61 个日线分区，DuckDB 回退） |
 | S2-1 API | 完成 | `/api/industry-chain/{chain_id}/board|companies|company/{symbol}`，冒烟 200/404/422 正常 |
 | S3-1/S3-2 页面 | 完成 | `IndustryChainEmbodied.tsx`：v5 全景链路（三层轨道 + 环节盒挂公司 + 跨层供应箭头）+ 环节索引 + 公司池 + 抽屉；菜单「产业链研究」在「行情分析」组 |
+| S3-3 双视图 | 完成 | 「三层全景 / 单机 BOM」切换；BOM 复用同一份环节盒，按 `bom_layers` 7 层纵向排（感知 → 末端 → 关节核心件 → 关节总成 → 控制与算力 → 整机 → 场景） |
+| S3-4 环节研究口径 | 完成（待校） | 每环节 `moat / substitution / verify` 三字段，选中环节后显示在公司池上方；内容为助手起草，标 `draft_fields` 并带「待校」角标 |
+| S2-3 口径审计 | 完成 | `GET /api/industry-chain/{chain_id}/audit`：待补主营 / 无行情 / 概念级 / 披露过期 四桶，明细限 8 条、计数全量 |
+| S3-5 链库页 | 完成（P0 提前） | `IndustryChainList.tsx`：已接入卡片（环节数 / 去重标的 / 有行情比 / 证据构成 / 真料率）+ 规划中占位；路由 `/industry-chain`，看板走 `/industry-chain/:chainId` |
 | S2-2 笔记存储 | 待做 | 租户 JSON 自动保存 |
 | S4-1 联调验收 | 进行中 | 线上 beta 验收通过：菜单入口、14 环节卡、公司池筛选/排序/分页、个股抽屉均正常；已修列宽挤压与环节卡「参考」计数 |
 

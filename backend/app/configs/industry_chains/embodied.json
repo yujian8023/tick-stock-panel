@@ -1,10 +1,10 @@
 {
   "chain_id": "embodied",
   "name": "具身智能产业链",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "status": "ready_for_service",
-  "updated_at": "2026-12-16",
-  "notes": "v0.2.0：67 条 A 股记录已用东财 F10 主营构成核验并人工复核分级（solid 32 / pending 27 / concept 8），原始占比见 embodied.main_business.json，复核记录见 embodied.evidence.patch.json；海外与未上市公司仅作位置参考。",
+  "updated_at": "2026-12-17",
+  "notes": "v0.3.0：新增多视图支持（views/bom_layers）与环节研究口径三字段（moat/substitution/verify），三字段为人工撰写初稿，状态 draft 待校；v0.2.0：67 条 A 股记录已用东财 F10 主营构成核验并人工复核分级（solid 32 / pending 27 / concept 8）。",
   "nodes": [
     {
       "node_id": "up/reducer",
@@ -14,7 +14,13 @@
       "order": 1,
       "positioning": "关节精度与成本的核心，谐波/RV 双路线",
       "localization": "partial",
-      "moat_score": 78
+      "moat_score": 78,
+      "moat": "柔轮材料与齿形修形、RV 摆线轮磨齿设备，良率与一致性决定成本",
+      "substitution": {
+        "stage": "partial",
+        "note": "谐波已进入头部整机厂批量供货，RV 与高端谐波仍依赖纳博特斯克、哈默纳科"
+      },
+      "verify": "季度出货量与谐波减速器毛利率是否随整机放量同步抬升"
     },
     {
       "node_id": "up/ball_screw",
@@ -24,7 +30,13 @@
       "order": 2,
       "positioning": "直线关节与高承载部位，行星滚柱丝杠是增量",
       "localization": "partial",
-      "moat_score": 72
+      "moat_score": 72,
+      "moat": "行星滚柱丝杠的螺纹磨削与热处理，精度直接决定直线关节寿命",
+      "substitution": {
+        "stage": "partial",
+        "note": "行星滚柱丝杠仍以小批量送样为主，高精度磨床与滚柱材料靠进口"
+      },
+      "verify": "送样转定点的公告节奏，以及整机厂是否确认单机价值量口径"
     },
     {
       "node_id": "up/motor",
@@ -34,7 +46,13 @@
       "order": 3,
       "positioning": "无框力矩电机、伺服与驱动器，决定关节响应",
       "localization": "partial",
-      "moat_score": 70
+      "moat_score": 70,
+      "moat": "无框力矩电机的绕组与磁路设计；空心杯绕线设备是灵巧手的卡点",
+      "substitution": {
+        "stage": "partial",
+        "note": "无框力矩电机国产化较快，空心杯高端仍以 maxon、Faulhaber 为主"
+      },
+      "verify": "单机电机用量与单瓦成本变化，毛利率能否守住"
     },
     {
       "node_id": "up/sensor",
@@ -44,7 +62,13 @@
       "order": 4,
       "positioning": "力/力矩、触觉、3D 视觉与 IMU，决定「手感」",
       "localization": "partial",
-      "moat_score": 74
+      "moat_score": 74,
+      "moat": "高分辨率编码器与六维力传感器的一致性标定，触觉阵列良率",
+      "substitution": {
+        "stage": "partial",
+        "note": "编码器国产替代中，六维力与电子皮肤仍处早期"
+      },
+      "verify": "是否进入整机厂 BOM 定点名单，单机传感器数量是否上升"
     },
     {
       "node_id": "up/dexterous_hand",
@@ -54,7 +78,13 @@
       "order": 5,
       "positioning": "自由度与触觉集成，单机价值量高",
       "localization": "early",
-      "moat_score": 80
+      "moat_score": 80,
+      "moat": "自由度与触觉集成，微型丝杠/腱绳传动与指尖力控",
+      "substitution": {
+        "stage": "early",
+        "note": "整手方案未收敛，整机厂多为整手外购与自研并行"
+      },
+      "verify": "整机厂是否公开灵巧手供应商，以及单手价值量"
     },
     {
       "node_id": "up/joint_module",
@@ -64,7 +94,13 @@
       "order": 6,
       "positioning": "一体化关节、轻量化材料与精密压铸",
       "localization": "partial",
-      "moat_score": 66
+      "moat_score": 66,
+      "moat": "一体化关节的散热与装配精度，轻量化材料与精密压铸",
+      "substitution": {
+        "stage": "partial",
+        "note": "一体化关节多由整机厂自研，第三方模组靠成本与交付抢单"
+      },
+      "verify": "模组厂的客户集中度与单机价值量占比"
     },
     {
       "node_id": "up/chip",
@@ -74,7 +110,13 @@
       "order": 7,
       "positioning": "端侧 SoC、MCU 与 AI 芯片，决定本地推理能力",
       "localization": "partial",
-      "moat_score": 72
+      "moat_score": 72,
+      "moat": "端侧 SoC 的算力功耗比与工具链，MCU 的实时控制生态",
+      "substitution": {
+        "stage": "partial",
+        "note": "训练侧算力受出口管制，端侧 SoC 国产化推进中"
+      },
+      "verify": "整机厂是否采用国产端侧方案，以及单机芯片用量"
     },
     {
       "node_id": "mid/humanoid",
@@ -84,7 +126,13 @@
       "order": 1,
       "positioning": "整机设计、量产与供应链整合能力",
       "localization": "early",
-      "moat_score": 76
+      "moat_score": 76,
+      "moat": "整机设计、量产良率与供应链整合，直接决定成本曲线",
+      "substitution": {
+        "stage": "early",
+        "note": "国内整机厂已小批量交付，量产良率与外供比例仍低"
+      },
+      "verify": "交付台数、单机成本与自研件比例"
     },
     {
       "node_id": "mid/mobile",
@@ -94,7 +142,13 @@
       "order": 2,
       "positioning": "具身智能的相邻形态与落地载体",
       "localization": "partial",
-      "moat_score": 62
+      "moat_score": 62,
+      "moat": "既有产品的现金流与场景数据，能否反哺人形研发",
+      "substitution": {
+        "stage": "partial",
+        "note": "四足与协作已商业化，人形仍靠其现金流支撑"
+      },
+      "verify": "该业务收入增速与毛利率，是否在为人形输血"
     },
     {
       "node_id": "mid/control",
@@ -104,7 +158,13 @@
       "order": 3,
       "positioning": "算法、仿真与数据闭环，决定泛化能力",
       "localization": "early",
-      "moat_score": 82
+      "moat_score": 82,
+      "moat": "数据闭环与仿真训练，真机数据的采集成本",
+      "substitution": {
+        "stage": "early",
+        "note": "VLA 路线未收敛，多数厂商自研，第三方方案少"
+      },
+      "verify": "公开的真机数据规模与任务成功率"
     },
     {
       "node_id": "down/industrial",
@@ -114,7 +174,13 @@
       "order": 1,
       "positioning": "搬运、装配、质检等结构化场景",
       "localization": "full",
-      "moat_score": 55
+      "moat_score": 55,
+      "moat": "场景 know-how 与节拍要求，替代人工的 ROI 门槛",
+      "substitution": {
+        "stage": "full",
+        "note": "工业机器人已成熟，人形进入需先证明节拍与稳定性"
+      },
+      "verify": "单场景复购与投资回收期"
     },
     {
       "node_id": "down/logistics",
@@ -124,7 +190,13 @@
       "order": 2,
       "positioning": "分拣、搬运、装卸等高频场景",
       "localization": "full",
-      "moat_score": 50
+      "moat_score": 50,
+      "moat": "高并发分拣的稳定性与调度系统",
+      "substitution": {
+        "stage": "full",
+        "note": "AGV/AMR 已规模应用，人形是增量形态"
+      },
+      "verify": "仓储客户从试点转商用的数量"
     },
     {
       "node_id": "down/service",
@@ -134,7 +206,13 @@
       "order": 3,
       "positioning": "导览、清洁、陪伴等非结构化场景",
       "localization": "early",
-      "moat_score": 48
+      "moat_score": 48,
+      "moat": "非结构化环境的泛化能力与安全成本",
+      "substitution": {
+        "stage": "early",
+        "note": "商业化最早，但客单价与复购尚未验证"
+      },
+      "verify": "单机日均任务量与故障率"
     },
     {
       "node_id": "down/special",
@@ -144,7 +222,13 @@
       "order": 4,
       "positioning": "电力、安防、巡检与危险环境替代",
       "localization": "full",
-      "moat_score": 58
+      "moat_score": 58,
+      "moat": "危险环境的可靠性认证与客户准入",
+      "substitution": {
+        "stage": "full",
+        "note": "电力巡检、安防等已有成熟替代方案"
+      },
+      "verify": "行业准入资质与订单口径"
     }
   ],
   "edges": [
@@ -1360,6 +1444,81 @@
       "market": "A",
       "has_quote": true,
       "updated_at": "2026-12-16"
+    }
+  ],
+  "views": [
+    "tier",
+    "bom"
+  ],
+  "chain_tier": "main",
+  "draft_fields": [
+    "moat",
+    "substitution",
+    "verify"
+  ],
+  "bom_layers": [
+    {
+      "no": 1,
+      "name": "感知层",
+      "note": "力/力矩、触觉、视觉与编码器，决定「手感」与闭环精度",
+      "node_ids": [
+        "up/sensor"
+      ]
+    },
+    {
+      "no": 2,
+      "name": "末端执行",
+      "note": "灵巧手与夹爪，单机价值量最高、方案最不收敛",
+      "node_ids": [
+        "up/dexterous_hand"
+      ]
+    },
+    {
+      "no": 3,
+      "name": "关节核心件",
+      "note": "减速器、丝杠、电机与驱动，决定关节精度、寿命与成本",
+      "node_ids": [
+        "up/reducer",
+        "up/ball_screw",
+        "up/motor"
+      ]
+    },
+    {
+      "no": 4,
+      "name": "关节总成与结构",
+      "note": "一体化关节、轻量化材料与精密压铸",
+      "node_ids": [
+        "up/joint_module"
+      ]
+    },
+    {
+      "no": 5,
+      "name": "控制与算力",
+      "note": "端侧芯片做实时控制，大模型做泛化决策",
+      "node_ids": [
+        "up/chip",
+        "mid/control"
+      ]
+    },
+    {
+      "no": 6,
+      "name": "整机",
+      "note": "本体设计与量产良率，决定成本曲线",
+      "node_ids": [
+        "mid/humanoid",
+        "mid/mobile"
+      ]
+    },
+    {
+      "no": 7,
+      "name": "场景落地",
+      "note": "结构化到非结构化场景，决定谁先跑出单机经济性",
+      "node_ids": [
+        "down/industrial",
+        "down/logistics",
+        "down/service",
+        "down/special"
+      ]
     }
   ]
 }

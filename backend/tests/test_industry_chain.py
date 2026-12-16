@@ -117,3 +117,60 @@ def test_chain_path_falls_back_to_builtin(tmp_path):
     # 数据卷没有覆盖文件时必须回退到镜像内配置，而不是直接报错
     assert svc.chain_path(tmp_path) == svc.BUILTIN_CONFIG
     assert svc.chain_path(None) == svc.BUILTIN_CONFIG
+
+
+def test_board_exposes_views_and_bom(tmp_path):
+    """多视图：views/bom_layers 必须透出，且 BOM 覆盖全部环节（缺一个就是前端漏渲染）。"""
+    board = svc.build_board(_FakeRepo(tmp_path), tmp_path, use_cache=False)
+    assert board["chain"]["views"] == ["tier", "bom"]
+    assert board["chain"]["chain_tier"] == "main"
+    assert len(board["bom_layers"]) == 7
+
+    covered = [nid for layer in board["bom_layers"] for nid in layer["node_ids"]]
+    assert len(covered) == len(set(covered)) == 14
+    assert set(covered) == {n["node_id"] for n in board["nodes"]}
+
+    node = next(n for n in board["nodes"] if n["node_id"] == "up/reducer")
+    assert node["moat"] and node["verify"]
+    assert node["substitution"]["stage"] in {"done", "partial", "early", "blocked"}
+    assert node["bom_layer"] == {"no": 3, "name": "关节核心件"}
+
+
+def test_bom_without_quote_still_groups(tmp_path):
+    """无行情时 BOM 分组不能塌：每个环节都要出现在某一层里。"""
+    board = svc.build_board(_FakeRepo(tmp_path), tmp_path, use_cache=False)
+    by_id = {n["node_id"]: n for n in board["nodes"]}
+    for layer in board["bom_layers"]:
+        assert all(by_id[nid]["company_count"] >= 0 for nid in layer["node_ids"])
+
+
+def test_audit_buckets_are_facts(tmp_path):
+    """审计只做事实分类：无行情条目必须同时出现在 no_quote 桶里。"""
+    audit = svc.build_audit(tmp_path)
+    buckets = {b["key"]: b for b in audit["buckets"]}
+    assert set(buckets) == {"pending_no_business", "no_quote", "concept_only", "stale_report"}
+
+    chain = svc.load_chain()
+    no_quote = sum(1 for c in chain["companies"] if not c.get("has_quote"))
+    concept = sum(1 for c in chain["companies"] if c.get("evidence") == "concept")
+    assert buckets["no_quote"]["count"] == no_quote
+    assert buckets["concept_only"]["count"] == concept
+    # 明细最多 8 条，但计数是全量
+    assert len(buckets["no_quote"]["items"]) <= 8
+    assert audit["record_count"] == len(chain["companies"])
+
+
+def test_available_chains_lists_main_data(tmp_path):
+    """链库只认 <chain_id>.json：审计/补丁类的辅助文件不能被当成一条链。"""
+    cards = svc.available_chains(tmp_path)
+    ids = {c["chain_id"] for c in cards}
+    assert ids == {"embodied"}
+    card = cards[0]
+    assert card["node_count"] == 14
+    assert card["company_count"] >= 80
+    assert card["chain_tier"] == "main"
+
+
+def test_unknown_chain_raises(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        svc.load_chain(tmp_path, "not_exists")

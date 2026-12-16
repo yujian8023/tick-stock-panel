@@ -9,7 +9,9 @@
 
 export const QK = {
   // 产业链研究（具身智能看板）
+  industryChainChains: () => ['industry-chain-chains'] as const,
   industryChainBoard: (chainId: string) => ['industry-chain-board', chainId] as const,
+  industryChainAudit: (chainId: string) => ['industry-chain-audit', chainId] as const,
   industryChainCompanies: (chainId: string, params: string) =>
     ['industry-chain-companies', chainId, params] as const,
 

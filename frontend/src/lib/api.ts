@@ -5659,7 +5659,10 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // ===== 产业链研究（具身智能看板）=====
+  // ===== 产业链研究（多链：链库 / 看板 / 公司池 / 口径审计）=====
+  industryChainChains: () => request<{ items: IndustryChainCard[] }>('/api/industry-chain/chains'),
+  industryChainAudit: (chainId = 'embodied') =>
+    request<IndustryChainAudit>(`/api/industry-chain/${chainId}/audit`),
   industryChainBoard: (chainId = 'embodied') =>
     request<IndustryChainBoard>(`/api/industry-chain/${chainId}/board`),
   industryChainCompanies: (
@@ -5707,6 +5710,29 @@ export interface IndustryChainNodeStats {
   quoted_count: number
 }
 
+export interface IndustryChainCard {
+  chain_id: string
+  name: string
+  version: string | null
+  status: string | null
+  chain_tier: 'main' | 'future'
+  views: string[]
+  updated_at: string | null
+  node_count: number
+  company_count: number
+  record_count: number
+  quoted_count: number
+  evidence_counts: IndustryChainEvidenceCounts
+  solid_ratio: number
+}
+
+export interface IndustryChainBomLayer {
+  no: number
+  name: string
+  note: string
+  node_ids: string[]
+}
+
 export interface IndustryChainNodeRow {
   node_id: string
   name: string
@@ -5716,6 +5742,10 @@ export interface IndustryChainNodeRow {
   positioning: string
   localization: 'full' | 'partial' | 'overseas' | 'early'
   moat_score: number
+  moat?: string | null
+  substitution?: { stage: 'done' | 'partial' | 'early' | 'blocked'; note: string } | null
+  verify?: string | null
+  bom_layer?: { no: number; name: string } | null
   company_count: number
   evidence_counts: IndustryChainEvidenceCounts
   leaders: string[]
@@ -5724,7 +5754,16 @@ export interface IndustryChainNodeRow {
 }
 
 export interface IndustryChainBoard {
-  chain: { chain_id: string; name: string; version: string; status: string; updated_at: string }
+  chain: {
+    chain_id: string
+    name: string
+    version: string
+    status: string
+    updated_at: string
+    chain_tier: 'main' | 'future'
+    views: string[]
+    draft_fields: string[]
+  }
   as_of: string | null
   summary: {
     node_count: number
@@ -5737,8 +5776,33 @@ export interface IndustryChainBoard {
   }
   nodes: IndustryChainNodeRow[]
   edges: { src: string; dst: string; relation: string }[]
+  bom_layers: IndustryChainBomLayer[]
   warning: string[]
   disclaimer: string
+}
+
+export interface IndustryChainAuditBucket {
+  key: 'pending_no_business' | 'no_quote' | 'concept_only' | 'stale_report'
+  label: string
+  hint: string
+  count: number
+  items: {
+    symbol: string
+    name: string
+    node_id: string
+    node_name: string | null
+    evidence: IndustryChainEvidence
+    evidence_ref: string | null
+    report_date: string | null
+    market: string
+  }[]
+}
+
+export interface IndustryChainAudit {
+  chain_id: string
+  as_of: string
+  record_count: number
+  buckets: IndustryChainAuditBucket[]
 }
 
 export interface IndustryChainCompanyRow {
