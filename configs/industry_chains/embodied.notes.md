@@ -25,10 +25,12 @@
 
 | 文件 | 作用 | 是否手改 |
 | --- | --- | --- |
-| `embodied.json` | 主数据：环节、边、公司、证据等级 | 手改，改后必须过校验 |
+| `backend/app/configs/industry_chains/embodied.json` | 主数据：环节、边、公司、证据等级（随镜像发布） | 手改，改后必须过校验 |
 | `embodied.main_business.json` | 东财 F10 主营构成原始抓取结果（含经营范围、失败清单、抓取时间） | 否，脚本生成 |
 | `embodied.evidence.patch.json` | 机器建议 + 人工复核结论（`suggested_evidence`/`final_evidence`/`review_note`） | 复核时可改 `final_evidence` |
 | `embodied.notes.md` | 本文档：口径、规则、待办、变更记录 | 手改 |
+| `backend/app/services/industry_chain.py` | 看板服务：主数据加载、行情摘要、环节聚合、公司池 | 手改 |
+| `backend/app/api/industry_chain.py` | API：board / companies / company 三个端点 | 手改 |
 
 ## 四、部署与验证（与蜡烛仔同容器）
 
@@ -45,6 +47,15 @@ docker exec tsp sh -lc 'cd /tmp/chain && uv run --project /app python scripts/va
 ```
 
 2026-12-17 实测：PASS，67 条 A 股记录代码全部存在；仅保留 6 条报告期过期告警。
+
+接口冒烟（同镜像临时容器，不重启在跑的实例）：
+
+```bash
+docker run --rm -v "$PWD/backend/app:/app/app" -v /path/to/tsp-data:/app/data -e DATA_DIR=/app/data \
+  --entrypoint sh tsp-secondary:dev -c 'cd /app && uv run --with pytest pytest tests/test_industry_chain.py -q'
+```
+
+实测 8 passed；`/board` 89ms、`/companies` 69ms，14 个环节全部有行情聚合。
 
 ## 五、脚本
 
@@ -86,9 +97,19 @@ python3 scripts/fetch_main_business.py --only 688017.SH
 1. ~~代码存在性校验~~ 已完成（2026-12-17）：在部署容器 `tsp` 内跑 `--instruments`，67 条 A 股记录代码全部命中标的表。验证方式见下节。
 2. **季度刷新**：每季重跑 `fetch_main_business.py`，对比 `final_evidence`，主管业务变化时降级并留痕。
 3. **漏项审计**（S0-2）：概念快照 `ext_gn_em` 差集，输出"可能漏项"清单，人工判定。
-4. **加载与聚合服务**、**API**、**页面**：见方案第十节 S1-2 起。
+4. **前端页面**：`IndustryChainEmbodied.tsx` + 路由 + 菜单「产业链研究」（S3-1/S3-2）。
+5. **笔记存储**（S2-2）：租户 JSON，自动保存。
 
 ## 八、变更记录
+
+### 2026-12-17（服务与 API）
+
+- 新增 `backend/app/services/industry_chain.py`：主数据缓存、行情摘要（1/5/20/60 日）、环节中位数聚合、公司池筛选排序分页。
+- 行情读取改为直读最近 61 个 `kline_daily` 分区（polars）：board 7.1s → 89ms；DuckDB 视图保留为回退。
+- 修复排序：`reverse` 会把无行情记录翻到第一屏，改为「有值段先排、空值段固定尾部」。
+- 新增 `backend/app/api/industry_chain.py` 并在 `main.py` 注册：`/{chain_id}/board`、`/{chain_id}/companies`、`/{chain_id}/company/{symbol}`。
+- 主数据迁入 `backend/app/configs/industry_chains/embodied.json`（镜像内发布），数据卷 `${DATA_DIR}/industry_chains/embodied.json` 可覆盖，季度更新不必重建镜像。
+- 新增 `backend/tests/test_industry_chain.py`：8 条用例，容器内 `pytest` 全绿。
 
 ### 2026-12-17
 

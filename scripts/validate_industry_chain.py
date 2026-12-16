@@ -23,7 +23,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_FILE = ROOT / "configs" / "industry_chains" / "embodied.json"
+DEFAULT_FILE = ROOT / "backend" / "app" / "configs" / "industry_chains" / "embodied.json"
 DEFAULT_INSTRUMENTS = ROOT / "data" / "instruments" / "instruments.parquet"
 
 TIERS = {"up", "mid", "down"}

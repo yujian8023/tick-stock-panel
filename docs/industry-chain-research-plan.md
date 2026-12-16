@@ -243,7 +243,9 @@ P0 不做：多链管理、用户自建链、评分与气泡、证伪雷达、�
 | S0-1 主营核验 | 完成（v0.2.0） | 59 家 A 股抓东财 F10；人工复核后 solid 32 / pending 27 / concept 8 |
 | 代码存在性校验 | 完成 | 部署容器内 `--instruments` 校验，67 条 A 股记录全部命中标的表 |
 | S0-2 概念差集 | 待做 | `scripts/audit_chain_gaps.py` |
-| S1-2 起 | 待做 | 服务 → API → 页面 → 验收 |
+| S1-2 服务 | 完成 | `services/industry_chain.py`；board 89ms（直读 61 个日线分区，DuckDB 回退） |
+| S2-1 API | 完成 | `/api/industry-chain/{chain_id}/board|companies|company/{symbol}`，冒烟 200/404/422 正常 |
+| S3-1/S3-2 页面 | 待做 | `IndustryChainEmbodied.tsx` + 菜单「产业链研究」 |
 
 口径与变更明细见 [`configs/industry_chains/embodied.notes.md`](../configs/industry_chains/embodied.notes.md)。
 

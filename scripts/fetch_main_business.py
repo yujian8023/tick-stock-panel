@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CHAIN_FILE = ROOT / "configs" / "industry_chains" / "embodied.json"
+CHAIN_FILE = ROOT / "backend" / "app" / "configs" / "industry_chains" / "embodied.json"
 OUT_FILE = ROOT / "configs" / "industry_chains" / "embodied.main_business.json"
 PATCH_FILE = ROOT / "configs" / "industry_chains" / "embodied.evidence.patch.json"
 URL = "https://emweb.securities.eastmoney.com/PC_HSF10/BusinessAnalysis/PageAjax?code={code}"

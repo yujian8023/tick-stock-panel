@@ -1,0 +1,119 @@
+"""产业链服务测试：主数据口径、行情摘要、筛选排序、看板结构。
+
+不依赖 DuckDB/分区文件：用假 repo（execute_all 返回空）验证降级与纯计算逻辑，
+真实行情聚合在容器内冒烟（见 configs/industry_chains/embodied.notes.md）。
+"""
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pytest
+
+from app.services import industry_chain as svc
+
+
+class _FakeStore:
+    def __init__(self, data_dir: Path):
+        self.data_dir = data_dir
+
+
+class _FakeRepo:
+    """本地分区不存在，SQL 回退按 bars 造数：{symbol: 首日收盘} 每只给 61 根。"""
+
+    def __init__(self, data_dir: Path, bars: dict[str, float] | None = None):
+        self.store = _FakeStore(data_dir)
+        self.bars = bars or {}
+
+    def execute_all(self, sql, params=None):
+        rows = []
+        last = date(2026, 12, 16)
+        for sym, first_close in self.bars.items():
+            # rn 越大日期越早、收盘越低 -> 上涨 60 日
+            for rn in range(1, 62):
+                rows.append((sym, last - timedelta(days=rn - 1), first_close + (60 - rn), 1e8, rn))
+        return rows
+
+
+@pytest.fixture()
+def empty_repo(tmp_path):
+    return _FakeRepo(tmp_path)
+
+
+def test_load_chain_basics():
+    chain = svc.load_chain()
+    assert chain["chain_id"] == "embodied"
+    assert len(chain["nodes"]) == 14
+    assert len(chain["companies"]) >= 80
+    tiers = {n["tier"] for n in chain["nodes"]}
+    assert tiers == {"up", "mid", "down"}
+
+
+def test_quote_stats_windows():
+    bars = [(None, float(100 - i), 1000.0) for i in range(61)]
+    stats = svc._quote_stats(bars)
+    assert stats["close"] == 100.0
+    assert stats["pct_chg"] == pytest.approx(1.01, abs=0.02)  # 100/99-1
+    assert stats["pct_20d"] is not None
+    assert stats["amount_avg20"] == 1000.0
+
+
+def test_quote_stats_empty():
+    stats = svc._quote_stats([])
+    assert stats["close"] is None and stats["pct_chg"] is None
+
+
+def test_board_structure_without_quotes(empty_repo, tmp_path):
+    board = svc.build_board(empty_repo, tmp_path, use_cache=False)
+    assert board["as_of"] is None
+    assert board["summary"]["node_count"] == 14
+    assert board["summary"]["solid_count"] > 0
+    assert len(board["edges"]) >= 15
+    assert board["warning"]  # 无行情必须显式提示，不能给出 0% 的假信号
+    node = next(n for n in board["nodes"] if n["node_id"] == "up/reducer")
+    assert node["stats"]["pct_chg_median"] is None
+    assert node["stats"]["quoted_count"] == 0
+
+
+def test_list_filters_and_paging(empty_repo, tmp_path):
+    page = svc.list_companies(empty_repo, tmp_path, node_id="up/reducer", size=3)
+    assert page["total"] >= 3
+    assert all(item["node_id"] == "up/reducer" for item in page["items"])
+    assert len(page["items"]) == 3
+
+    solid = svc.list_companies(empty_repo, tmp_path, evidence="solid", size=200)
+    assert solid["total"] > 0
+    assert all(item["evidence"] == "solid" for item in solid["items"])
+
+    hit = svc.list_companies(empty_repo, tmp_path, q="绿的")
+    assert hit["total"] == 1
+    assert hit["items"][0]["symbol"] == "688017.SH"
+
+
+def test_list_sort_puts_blank_quotes_last(tmp_path):
+    repo = _FakeRepo(tmp_path, bars={"688017.SH": 100.0, "002472.SZ": 50.0})
+    desc = svc.list_companies(repo, tmp_path, sort="pct_chg", order="desc", size=200)["items"]
+    asc = svc.list_companies(repo, tmp_path, sort="pct_chg", order="asc", size=200)["items"]
+    # 有行情的两只必须占据两端，无行情记录始终在尾部。
+    # 造数：70 元起涨到 109 的 002472 日涨幅高于 100 元起涨到 159 的 688017
+    assert desc[0]["symbol"] == "002472.SZ"
+    assert desc[-1]["pct_chg"] is None
+    assert asc[0]["symbol"] == "688017.SH"
+    assert asc[-1]["pct_chg"] is None
+    assert len([r for r in desc if r["pct_chg"] is not None]) == 2
+
+
+def test_company_memberships_keeps_primary_and_related(empty_repo, tmp_path):
+    payload = svc.get_company(empty_repo, "002050.SZ", tmp_path)
+    assert payload["name"] == "三花智控"
+    roles = {m["node_id"]: m["role"] for m in payload["memberships"]}
+    assert roles["up/joint_module"] == "leader"
+    assert roles["up/dexterous_hand"] == "related"
+    assert svc.get_company(empty_repo, "000000.SZ", tmp_path) is None
+
+
+def test_chain_path_falls_back_to_builtin(tmp_path):
+    # 数据卷没有覆盖文件时必须回退到镜像内配置，而不是直接报错
+    assert svc.chain_path(tmp_path) == svc.BUILTIN_CONFIG
+    assert svc.chain_path(None) == svc.BUILTIN_CONFIG

@@ -28,6 +28,7 @@ from app.api import (
     factors,
     financials,
     indices,
+    industry_chain as industry_chain_api,
     intraday,
     kline,
     lots,
@@ -677,6 +678,7 @@ app.include_router(events.router)
 app.include_router(rps.router)
 app.include_router(sector_rotation.router)
 app.include_router(sector_lifecycle.router)
+app.include_router(industry_chain_api.router)
 
 # 二次开发路由与小粒度策略在所有核心路由后注册, 禁止覆盖核心路径。
 extension_registry, extension_load_errors = configure_backend_extensions(app)
