@@ -9,8 +9,8 @@
       不在这里重新判断公告真伪，也不补造未解析的回售价。
     - 当前 P3-1d/P3-1e 研究结论只有风险提示与观察项；``opportunity`` 固定为空。
       页面可以展示空机会卡，但不能把负边缘或选择偏差包装成买入信号。
-    - 一券连续多条强赎/回售提示只保留最新一条，避免同一事件刷屏；
-      下修实际按生效日逐条保留，下修提议按券保留最新一条。
+    - 强赎/回售/下修提议按券合并为一条：事件日取窗口内首次提示，
+      状态、标题和公告取最新一条；下修实际按生效日逐条保留。
     - 公告无法映射到 ``cb_instruments`` 时不进入事件流，避免把同名公告挂错券。
 """
 from __future__ import annotations
@@ -56,14 +56,23 @@ _EVENT_META: dict[str, dict[str, str]] = {
 }
 
 _TRIGGER_TOKENS = (
-    "预计触发", "预计满足", "可能触发", "触发可转债", "触发转股",
-    "满足转股", "触发向下",
+    "预计触发", "预计触及", "预计满足", "可能触发", "触发可转债", "触发转股",
+    "满足转股", "触发向下", "修正条件",
 )
 _PUT_NOISE = (
     "回售结果", "回售期满", "回售结束", "回售完成", "回售情况", "回售申报情况",
     "风险提示", "评级", "违约", "暂停转股", "停止交易", "更正", "核查意见", "关注",
 )
-_REDEEM_NOISE = ("赎回结果", "赎回完成", "赎回情况", "停止交易", "风险提示", "评级", "违约", "更正")
+_REDEEM_NOISE = ("赎回结果", "赎回完成", "赎回情况", "风险提示", "评级", "违约", "更正")
+
+
+_REPEATED_QUOTES = re.compile(r"'{2,}([^']+)'{2,}")
+
+
+def _clean_title(value: Any) -> str:
+    text = strip_html(str(value or ""))
+    text = text.replace("关于拟关于", "关于拟")
+    return _REPEATED_QUOTES.sub(lambda m: f"“{m.group(1)}”", text)
 
 
 def _clean_date(value: Any) -> str:
@@ -87,8 +96,8 @@ def _category(title: str | None) -> str:
         return "other"
     if any(token in text for token in ("不向下修正", "暂不向下修正")):
         return "downward_no"
-    if "向下修正" in text:
-        if "提议" in text:
+    if "向下修正" in text or "转股价格修正" in text:
+        if "提议" in text or "提出" in text or "拟" in text:
             return "downward_proposal"
         if any(token in text for token in _TRIGGER_TOKENS):
             return "downward_trigger"
@@ -260,11 +269,11 @@ def _downward_actual_events(
         after = _as_float(r.get("price_after"))
         change = (after / before - 1.0) * 100.0 if before and after else None
         eff = _clean_date(r.get("effective_date"))
-        title = strip_html(r.get("title")) or (
+        title = _clean_title(r.get("title")) or (
             f"{_instrument_name(inst) or code}转股价格由 {before:g} 元调整为 {after:g} 元"
             if before is not None and after is not None else "下修转股价实施"
         )
-        summary = "转股价已下修；P3-1d-1 显示下修后 10/20 日跑输，不追买。"
+        summary = "转股价已下修；P3-1d-1 显示下修后 10/20 日跑输。"
         items.append(_make_item(
             event_type="downward_actual",
             tier="risk",
@@ -309,8 +318,9 @@ def _announcement_events(
         (start, f"{end} 23:59:59"),
     ).fetchall()
 
-    # 一券一条“当前状态”：强赎/回售保留最新提示，下修提议保留最新提议。
-    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    # 一券一条“当前状态”：事件日取窗口内首次提示，标题/公告/状态取最新提示。
+    # rows 已按 publish_time 倒序，先写入 latest，再用更早的公告更新 first_date。
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
     for row in rows:
         r = dict(row)
         cat = _category(r.get("title"))
@@ -320,44 +330,57 @@ def _announcement_events(
         if not code:
             continue
         key = (code, cat)
-        # rows 已按 publish_time 倒序，第一次出现就是最新一条
-        latest.setdefault(key, {**r, "_code": code, "_category": cat})
+        day = _clean_date(r.get("publish_time"))
+        if key not in groups:
+            groups[key] = {
+                "latest": {**r, "_code": code, "_category": cat},
+                "first_date": day,
+                "latest_date": day,
+            }
+        else:
+            if day < groups[key]["first_date"]:
+                groups[key]["first_date"] = day
+            if day > groups[key]["latest_date"]:
+                groups[key]["latest_date"] = day
+                groups[key]["latest"] = {**r, "_code": code, "_category": cat}
 
     items: list[dict[str, Any]] = []
     today = str(cn_today())
-    for (code, cat), r in latest.items():
+    for (code, cat), group in groups.items():
+        r = group["latest"]
         inst = by_code.get(code)
-        day = _clean_date(r.get("publish_time"))
+        first_date = group["first_date"]
+        latest_date = group["latest_date"]
         if cat == "redeem":
             delist = _clean_date((inst or {}).get("delist_date"))
             status = "已退市" if delist and delist <= today else "强赎中"
             metric_label = "摘牌日"
             metric_value = delist or None
-            summary = "强赎公告已出；持仓需在最后交易日前卖出或转股，公告后不追买。"
+            summary = "强赎公告已出，进入最后交易/转股窗口。"
         elif cat == "downward_proposal":
             status = "提议"
             metric_label = None
             metric_value = None
-            summary = "下修提议已公告；是否实施看后续决议，历史仅作观察，不把提议当买入信号。"
+            summary = "下修提议已公告；是否实施看后续决议。"
         else:
             status = "回售公告"
             metric_label = None
             metric_value = None
-            summary = "回售公告已出；只观察申报期与折价，公告后没有稳定正向超额。"
+            summary = "回售公告已出；申报期与折价需查公告。"
         items.append(_make_item(
             event_type=cat,
             tier=_EVENT_META[cat]["tier"],
             code=code,
             inst=inst,
-            event_date=day,
-            title=strip_html(r.get("title")) or _EVENT_META[cat]["label"],
+            event_date=first_date,
+            title=_clean_title(r.get("title")) or _EVENT_META[cat]["label"],
             status=status,
             summary=summary,
             metric_label=metric_label,
             metric_value=metric_value,
             announcement_id=str(r.get("announcement_id") or "") or None,
             source_url=_source_url(r),
-            notice_date=day,
+            notice_date=latest_date,
         ))
     return items
 

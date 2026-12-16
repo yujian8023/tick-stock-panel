@@ -206,7 +206,7 @@ export function ConvertibleBondEvents() {
           <p>
             <b className="text-foreground">当前只上线风险提示与观察项。</b>
             强赎是退出/停牌风险，下修实施后历史跑输，下修提议和回售只做事件观察；
-            机会卡固定为空，避免把负边缘或 2024 单年样本写成买入信号。公告日期按巨潮发布时间，下修实施按转股价生效日。
+            机会卡固定为空，避免把负边缘或 2024 单年样本写成买入信号。强赎/回售/下修提议的事件日取窗口内首次提示，最新公告列为最新提示；下修实施按转股价生效日。
           </p>
         </div>
 
@@ -296,7 +296,7 @@ export function ConvertibleBondEvents() {
                     <th className="px-2 py-2 font-normal whitespace-nowrap">转债</th>
                     <th className="px-2 py-2 font-normal">事件与说明</th>
                     <th className="px-2 py-2 font-normal whitespace-nowrap">关键数据</th>
-                    <th className="px-3 py-2 font-normal whitespace-nowrap">公告</th>
+                    <th className="px-3 py-2 font-normal whitespace-nowrap">最新公告</th>
                   </tr>
                 </thead>
                 <tbody>

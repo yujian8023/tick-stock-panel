@@ -1,6 +1,7 @@
 """P3-2 条款事件中心：分类、映射、三档过滤与空机会卡。"""
 from __future__ import annotations
 
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -42,6 +43,12 @@ def test_category_edges() -> None:
     assert events._category("关于“某转债”回售结果的公告") == "put_noise"
     assert events._category("关于“某转债”不提前赎回的公告") == "redeem_no"
     assert events._category("关于提前赎回“某转债”的第十次提示性公告") == "redeem"
+    assert events._category("关于提前赎回“某转债”暨即将停止交易的重要提示性公告") == "redeem"
+    assert events._category("关于预计触及“某转债”转股价格向下修正条件的提示性公告") == "downward_trigger"
+    assert events._category("关于“某转债”预计满足转股价格修正条件的提示性公告") == "downward_trigger"
+    assert events._category("关于拟向下修正“某转债”转股价格的公告") == "downward_proposal"
+    assert events._category("关于董事会提出“某转债”转股价格向下修正方案的公告") == "downward_proposal"
+    assert events._clean_title("关于拟关于向下修正“某转债”转股价格的公告") == "关于拟向下修正“某转债”转股价格的公告"
 
 
 def test_event_payload_tiers_and_filters(tmp_db: Path) -> None:
@@ -63,6 +70,7 @@ def test_event_payload_tiers_and_filters(tmp_db: Path) -> None:
             VALUES (?,?,?,?,?,?,?)
             """,
             [
+                ("a0", None, "003816", "中国广核", "关于提前赎回“广核转债”的首次提示性公告", f"{date.fromisoformat(today) - timedelta(days=1)} 00:00:00", "https://example.com/a0.pdf"),
                 ("a1", None, "003816", "中国广核", "关于提前赎回“广核转债”的第十次提示性公告", f"{today} 00:00:00", "https://example.com/a1.pdf"),
                 ("a2", None, "600496", "精工钢构", "关于“精工转债”可选择回售的第六次提示性公告", f"{today} 00:00:00", "https://example.com/a2.pdf"),
                 ("a3", None, "603810", "丰山集团", "关于董事会提议向下修正“丰山转债”转股价格的公告", f"{today} 00:00:00", "https://example.com/a3.pdf"),
@@ -98,6 +106,9 @@ def test_event_payload_tiers_and_filters(tmp_db: Path) -> None:
     }
     by_type = {x["event_type"]: x for x in payload["items"]}
     assert by_type["redeem"]["name"] == "广核转债"
+    assert by_type["redeem"]["event_date"] == (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+    assert by_type["redeem"]["notice_date"] == today
+    assert by_type["redeem"]["title"].endswith("第十次提示性公告")
     assert by_type["downward_actual"]["name"] == "丰山转债"
     assert by_type["downward_actual"]["change_pct"] == -0.37
     assert by_type["put"]["name"] == "精工转债"
