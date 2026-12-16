@@ -122,7 +122,7 @@ def test_chain_path_falls_back_to_builtin(tmp_path):
 def test_board_exposes_views_and_bom(tmp_path):
     """多视图：views/bom_layers 必须透出，且 BOM 覆盖全部环节（缺一个就是前端漏渲染）。"""
     board = svc.build_board(_FakeRepo(tmp_path), tmp_path, use_cache=False)
-    assert board["chain"]["views"] == ["tier", "bom"]
+    assert {"tier", "bom"} <= set(board["chain"]["views"])
     assert board["chain"]["chain_tier"] == "main"
     assert len(board["bom_layers"]) == 7
 
@@ -174,3 +174,31 @@ def test_available_chains_lists_main_data(tmp_path):
 def test_unknown_chain_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         svc.load_chain(tmp_path, "not_exists")
+
+
+def test_sangao_grade_thresholds():
+    """三高只按三项事实分档，缺数据不填 0。"""
+    from app.services import industry_sangao as sg
+
+    assert sg.grade({"gross_margin": 60, "net_margin": 30, "revenue_yoy": 40, "period": "2026-06-30"})["tier"] == "true3"
+    assert sg.grade({"gross_margin": 40, "net_margin": 30, "revenue_yoy": 40})["tier"] == "quasi2"
+    assert sg.grade({"gross_margin": 40, "net_margin": 10, "revenue_yoy": 40})["tier"] == "single1"
+    assert sg.grade({"gross_margin": 40, "net_margin": 10, "revenue_yoy": 5})["tier"] == "fail0"
+    assert sg.grade(None)["tier"] == "none"
+    # 缺项要能说清缺什么
+    gaps = sg.grade({"gross_margin": 60, "net_margin": None, "revenue_yoy": 5})["gaps"]
+    assert any("净利无数据" in g for g in gaps)
+    assert any("增速5%低于20%" in g for g in gaps)
+
+
+def test_board_exposes_sangao_and_body_parts(tmp_path):
+    """看板要透出三高口径与部位映射；无财务文件时全部落 none，不报错。"""
+    board = svc.build_board(_FakeRepo(tmp_path), tmp_path, use_cache=False)
+    assert set(board["sangao_thresholds"]) == {"gross_margin", "net_margin", "revenue_yoy"}
+    assert len(board["body_parts"]) == 10
+    assert all(p["node_ids"] for p in board["body_parts"])
+    for node in board["nodes"]:
+        assert "sangao" in node
+        assert node["sangao"]["with_financials"] <= node["company_count"]
+    # 无财务数据时不应产生档位
+    assert board["summary"]["sangao"]["with_financials"] == 0

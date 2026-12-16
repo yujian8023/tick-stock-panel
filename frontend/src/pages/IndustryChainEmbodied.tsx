@@ -8,9 +8,11 @@ import {
   api,
   type IndustryChainAuditBucket,
   type IndustryChainBoard,
+  type IndustryChainBodyPart,
   type IndustryChainCompanyRow,
   type IndustryChainEvidence,
   type IndustryChainNodeRow,
+  type IndustryChainSangaoTier,
 } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { cn } from '@/lib/cn'
@@ -89,11 +91,51 @@ const TIER_STYLE: Record<string, { text: string; bar: string; rail: string }> = 
   down: { text: 'text-emerald-400', bar: 'bg-emerald-500/80', rail: 'border-emerald-500/25' },
 }
 
+const SANGAO_TEXT: Record<IndustryChainSangaoTier, string> = {
+  true3: '真三高',
+  quasi2: '准三高',
+  single1: '单项',
+  fail0: '不及格',
+  none: '无财务',
+}
+
+const SANGAO_CLASS: Record<IndustryChainSangaoTier, string> = {
+  true3: 'border-bull/50 bg-bull/10 text-bull',
+  quasi2: 'border-amber-500/40 bg-amber-500/10 text-amber-500',
+  single1: 'border-sky-500/40 bg-sky-500/10 text-sky-400',
+  fail0: 'border-border bg-surface text-muted',
+  none: 'border-dashed border-border/70 text-muted/70',
+}
+
+const SANGAO_DOT: Record<IndustryChainSangaoTier, string> = {
+  true3: 'bg-bull',
+  quasi2: 'bg-amber-500',
+  single1: 'bg-sky-500',
+  fail0: 'bg-muted-foreground/50',
+  none: 'bg-border',
+}
+
+const SANGAO_INK: Record<IndustryChainSangaoTier, string> = {
+  true3: 'text-bull',
+  quasi2: 'text-amber-500',
+  single1: 'text-sky-400',
+  fail0: 'text-muted-foreground',
+  none: 'text-border',
+}
+
 const SORTS = [
+  { key: 'sangao' as const, label: '三高' },
+  { key: 'gross_margin' as const, label: '毛利' },
+  { key: 'revenue_yoy' as const, label: '增速' },
+]
+
+const QUOTE_SORTS = [
   { key: 'pct_chg' as const, label: '今日' },
   { key: 'pct_20d' as const, label: '20日' },
   { key: 'amount' as const, label: '成交额' },
 ]
+
+type SortKey = (typeof SORTS)[number]['key'] | (typeof QUOTE_SORTS)[number]['key']
 
 function pctText(v: number | null) {
   if (v == null || Number.isNaN(v)) return '—'
@@ -119,7 +161,6 @@ function NodeBox({
   onPick: () => void
   onOpenCompany: (c: { symbol: string; name: string }) => void
 }) {
-  const stat = node.stats
   const counts = node.evidence_counts
   return (
     <div
@@ -140,22 +181,18 @@ function NodeBox({
 
       <div className="mt-2 grid grid-cols-3 gap-1 rounded bg-surface/60 px-1.5 py-1 text-center">
         <div>
-          <div className={cn('text-xs font-semibold tabular-nums', priceColorClass(stat.pct_chg_median))}>
-            {pctText(stat.pct_chg_median)}
-          </div>
-          <div className="text-[9px] text-muted">今日中位</div>
+          <div className="text-xs font-semibold tabular-nums text-bull">{node.sangao.tiers.true3}</div>
+          <div className="text-[9px] text-muted">真三高</div>
         </div>
         <div>
-          <div className={cn('text-xs font-semibold tabular-nums', priceColorClass(stat.pct_20d_median))}>
-            {pctText(stat.pct_20d_median)}
-          </div>
-          <div className="text-[9px] text-muted">20日中位</div>
+          <div className="text-xs font-semibold tabular-nums text-amber-500">{node.sangao.tiers.quasi2}</div>
+          <div className="text-[9px] text-muted">准三高</div>
         </div>
         <div>
           <div className="text-xs font-semibold tabular-nums text-foreground">
-            {stat.quoted_count}/{node.company_count}
+            {node.sangao.with_financials}/{node.company_count}
           </div>
-          <div className="text-[9px] text-muted">有行情</div>
+          <div className="text-[9px] text-muted">有财务</div>
         </div>
       </div>
 
@@ -202,73 +239,109 @@ function NodeBox({
 function CompanyTable({
   rows,
   onOpen,
+  showQuote,
 }: {
   rows: IndustryChainCompanyRow[]
   onOpen: (row: IndustryChainCompanyRow) => void
+  showQuote: boolean
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[1040px] border-collapse text-xs">
+      <table className="w-full min-w-[860px] border-collapse text-xs">
         <thead>
           <tr className="border-b border-border text-left text-[11px] text-muted [&>th]:whitespace-nowrap">
             <th className="py-1.5 pr-2 font-normal">名称 / 代码</th>
             <th className="py-1.5 pr-2 font-normal">环节</th>
             <th className="py-1.5 pr-2 font-normal">角色</th>
             <th className="py-1.5 pr-2 font-normal">证据</th>
-            <th className="py-1.5 pr-2 text-right font-normal">收盘</th>
-            <th className="py-1.5 pr-2 text-right font-normal">今日</th>
-            <th className="py-1.5 pr-2 text-right font-normal">5日</th>
-            <th className="py-1.5 pr-2 text-right font-normal">20日</th>
-            <th className="py-1.5 pr-2 text-right font-normal">20日均额</th>
+            <th className="py-1.5 pr-2 font-normal">三高</th>
+            {showQuote && (
+              <>
+                <th className="py-1.5 pr-2 text-right font-normal">收盘</th>
+                <th className="py-1.5 pr-2 text-right font-normal">今日</th>
+                <th className="py-1.5 pr-2 text-right font-normal">5日</th>
+                <th className="py-1.5 pr-2 text-right font-normal">20日</th>
+                <th className="py-1.5 pr-2 text-right font-normal">20日均额</th>
+              </>
+            )}
             <th className="py-1.5 font-normal">证据来源</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr
-              key={`${row.symbol}-${row.node_id}`}
-              className="border-b border-border/50 hover:bg-surface/60 [&>td]:whitespace-nowrap"
-            >
-              <td className="py-1.5 pr-2">
-                <button
-                  type="button"
-                  className="text-left text-accent hover:underline"
-                  onClick={() => onOpen(row)}
-                >
-                  {row.name}
-                </button>
-                <span className="ml-2 text-[11px] text-muted">{row.symbol}</span>
-              </td>
-              <td className="py-1.5 pr-2 text-muted">{row.node_name}</td>
-              <td className="py-1.5 pr-2">
-                <span className={cn('text-[11px]', row.role === 'leader' ? 'text-foreground' : 'text-muted')}>
-                  {ROLE_TEXT[row.role] ?? row.role}
-                </span>
-              </td>
-              <td className="py-1.5 pr-2">
-                <EvidenceBadge level={row.evidence} />
-              </td>
-              <td className={cn('py-1.5 pr-2 text-right tabular-nums', priceColorClass(row.pct_chg))}>
-                {row.close == null ? '—' : row.close.toFixed(2)}
-              </td>
-              <td className={cn('py-1.5 pr-2 text-right tabular-nums', priceColorClass(row.pct_chg))}>
-                {pctText(row.pct_chg)}
-              </td>
-              <td className={cn('py-1.5 pr-2 text-right tabular-nums', priceColorClass(row.pct_5d))}>
-                {pctText(row.pct_5d)}
-              </td>
-              <td className={cn('py-1.5 pr-2 text-right tabular-nums', priceColorClass(row.pct_20d))}>
-                {pctText(row.pct_20d)}
-              </td>
-              <td className="py-1.5 pr-2 text-right tabular-nums text-muted">{fmtBigNum(row.amount_avg20)}</td>
-              <td className="max-w-[300px] truncate py-1.5 text-[11px] text-muted" title={row.evidence_ref}>
-                {row.evidence_ref}
-              </td>
-            </tr>
-          ))}
+          {rows.map((row) => {
+            const sg = row.sangao
+            const sgTitle = sg
+              ? [
+                  `毛利 ${sg.metrics.gross_margin ?? '—'}%`,
+                  `净利 ${sg.metrics.net_margin ?? '—'}%`,
+                  `增速 ${sg.metrics.revenue_yoy ?? '—'}%`,
+                  sg.period ? `报告期 ${sg.period}` : '',
+                  sg.gaps.length ? `缺口：${sg.gaps.join('、')}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : undefined
+            return (
+              <tr
+                key={`${row.symbol}-${row.node_id}`}
+                className="border-b border-border/50 hover:bg-surface/60 [&>td]:whitespace-nowrap"
+              >
+                <td className="py-1.5 pr-2">
+                  <button
+                    type="button"
+                    className="text-left text-accent hover:underline"
+                    onClick={() => onOpen(row)}
+                  >
+                    {row.name}
+                  </button>
+                  <span className="ml-2 text-[11px] text-muted">{row.symbol}</span>
+                </td>
+                <td className="py-1.5 pr-2 text-muted">{row.node_name}</td>
+                <td className="py-1.5 pr-2">
+                  <span className={cn('text-[11px]', row.role === 'leader' ? 'text-foreground' : 'text-muted')}>
+                    {ROLE_TEXT[row.role] ?? row.role}
+                  </span>
+                </td>
+                <td className="py-1.5 pr-2">
+                  <EvidenceBadge level={row.evidence} />
+                </td>
+                <td className="py-1.5 pr-2">
+                  <span
+                    className={cn(
+                      'rounded border px-1 py-0.5 text-[10px]',
+                      SANGAO_CLASS[(sg?.tier ?? 'none') as IndustryChainSangaoTier],
+                    )}
+                    title={sgTitle}
+                  >
+                    {sg?.label ?? '无财务'}
+                  </span>
+                </td>
+                {showQuote && (
+                  <>
+                    <td className={cn('py-1.5 pr-2 text-right tabular-nums', priceColorClass(row.pct_chg))}>
+                      {row.close == null ? '—' : row.close.toFixed(2)}
+                    </td>
+                    <td className={cn('py-1.5 pr-2 text-right tabular-nums', priceColorClass(row.pct_chg))}>
+                      {pctText(row.pct_chg)}
+                    </td>
+                    <td className={cn('py-1.5 pr-2 text-right tabular-nums', priceColorClass(row.pct_5d))}>
+                      {pctText(row.pct_5d)}
+                    </td>
+                    <td className={cn('py-1.5 pr-2 text-right tabular-nums', priceColorClass(row.pct_20d))}>
+                      {pctText(row.pct_20d)}
+                    </td>
+                    <td className="py-1.5 pr-2 text-right tabular-nums text-muted">{fmtBigNum(row.amount_avg20)}</td>
+                  </>
+                )}
+                <td className="max-w-[300px] truncate py-1.5 text-[11px] text-muted" title={row.evidence_ref}>
+                  {row.evidence_ref}
+                </td>
+              </tr>
+            )
+          })}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={10} className="py-8 text-center text-muted">
+              <td colSpan={showQuote ? 11 : 6} className="py-8 text-center text-muted">
                 没有匹配的标的，换个环节或证据等级试试
               </td>
             </tr>
@@ -334,6 +407,263 @@ function BomView({
           </Fragment>
         )
       })}
+    </div>
+  )
+}
+
+function SangaoTable({
+  nodes,
+  onPick,
+}: {
+  nodes: IndustryChainNodeRow[]
+  onPick: (id: string) => void
+}) {
+  const rows = [...nodes].sort(
+    (a, b) =>
+      b.sangao.tiers.true3 - a.sangao.tiers.true3 ||
+      b.sangao.tiers.quasi2 - a.sangao.tiers.quasi2 ||
+      b.sangao.with_financials - a.sangao.with_financials,
+  )
+  return (
+    <section className="rounded-lg border border-border bg-panel">
+      <div className="flex flex-wrap items-baseline gap-2 border-b border-border px-3 py-2">
+        <span className="text-xs font-medium text-foreground">环节三高排序</span>
+        <span className="text-[10px] text-muted">
+          毛利 ≥50% · 净利 ≥25% · 营收增速 ≥20%（最新报告期）；只统计有财务数据的标的
+        </span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[620px] border-collapse text-[11px]">
+          <thead>
+            <tr className="border-b border-border text-left text-[10px] text-muted [&>th]:whitespace-nowrap">
+              <th className="py-1.5 pl-3 pr-2 font-normal">环节</th>
+              <th className="py-1.5 pr-2 text-right font-normal">真三高</th>
+              <th className="py-1.5 pr-2 text-right font-normal">准三高</th>
+              <th className="py-1.5 pr-2 text-right font-normal">毛利过线</th>
+              <th className="py-1.5 pr-2 text-right font-normal">净利过线</th>
+              <th className="py-1.5 pr-2 text-right font-normal">增速过线</th>
+              <th className="py-1.5 pr-3 text-right font-normal">有财务 / 全部</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((node) => (
+              <tr key={node.node_id} className="border-b border-border/40 hover:bg-surface/60">
+                <td className="py-1.5 pl-3 pr-2">
+                  <button
+                    type="button"
+                    className="text-accent hover:underline"
+                    onClick={() => onPick(node.node_id)}
+                  >
+                    {node.name}
+                  </button>
+                </td>
+                <td className="py-1.5 pr-2 text-right tabular-nums">
+                  {node.sangao.tiers.true3 > 0 ? (
+                    <span className="text-bull">{node.sangao.tiers.true3}</span>
+                  ) : (
+                    <span className="text-muted/60">0</span>
+                  )}
+                </td>
+                <td className="py-1.5 pr-2 text-right tabular-nums text-amber-500">
+                  {node.sangao.tiers.quasi2 || <span className="text-muted/60">0</span>}
+                </td>
+                <td className="py-1.5 pr-2 text-right tabular-nums text-muted">{node.sangao.pass_counts.gross_margin}</td>
+                <td className="py-1.5 pr-2 text-right tabular-nums text-muted">{node.sangao.pass_counts.net_margin}</td>
+                <td className="py-1.5 pr-2 text-right tabular-nums text-muted">{node.sangao.pass_counts.revenue_yoy}</td>
+                <td className="py-1.5 pr-3 text-right tabular-nums text-muted">
+                  {node.sangao.with_financials} / {node.company_count}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+function BodyView({
+  board,
+  nodeId,
+  onPick,
+}: {
+  board: IndustryChainBoard
+  nodeId: string | null
+  onPick: (id: string) => void
+}) {
+  const byId = new Map(board.nodes.map((n) => [n.node_id, n]))
+  const parts: IndustryChainBodyPart[] = board.body_parts ?? []
+  if (parts.length === 0) {
+    return <p className="px-1 py-3 text-[11px] text-muted">主数据还没有配置部位映射。</p>
+  }
+  return (
+    <div className="grid gap-3 md:grid-cols-[210px_1fr]">
+      <div className="rounded border border-border bg-surface/20 p-2">
+        <svg viewBox="0 0 200 400" className="h-[330px] w-full">
+          <g className="text-muted/50" stroke="currentColor" strokeWidth="1.2" fill="none">
+            <circle cx="100" cy="30" r="17" />
+            <path d="M100 47V150" />
+            <path d="M100 150 L86 250 L82 350" />
+            <path d="M100 150 L114 250 L118 350" />
+            <path d="M100 66 L60 130 L52 190" />
+            <path d="M100 66 L140 130 L148 190" />
+          </g>
+          {parts.map((p) => {
+            const active = p.node_ids.some((id) => id === nodeId)
+            return (
+              <g
+                key={p.no}
+                className={cn('cursor-pointer', active ? 'text-accent' : 'text-sky-400/80')}
+                onClick={() => onPick(p.node_ids[0])}
+              >
+                <circle cx={p.x * 2} cy={p.y * 4} r={active ? 9 : 7} fill="currentColor" fillOpacity={0.18} stroke="currentColor" strokeWidth="1.2" />
+                <text x={p.x * 2} y={p.y * 4 + 3} textAnchor="middle" fontSize="8" fill="currentColor" stroke="none">
+                  {p.no}
+                </text>
+              </g>
+            )
+          })}
+        </svg>
+      </div>
+      <div className="grid gap-1.5 sm:grid-cols-2">
+        {parts.map((p) => {
+          const nodes = p.node_ids.map((id) => byId.get(id)).filter((n): n is IndustryChainNodeRow => Boolean(n))
+          const companies = nodes.reduce((acc, n) => acc + n.company_count, 0)
+          const true3 = nodes.reduce((acc, n) => acc + n.sangao.tiers.true3, 0)
+          const active = p.node_ids.some((id) => id === nodeId)
+          return (
+            <button
+              key={p.no}
+              type="button"
+              onClick={() => onPick(p.node_ids[0])}
+              className={cn(
+                'rounded border px-2 py-1.5 text-left transition',
+                active ? 'border-accent/60 bg-accent/10' : 'border-border hover:border-accent/40',
+              )}
+            >
+              <div className="flex items-baseline gap-1.5">
+                <span
+                  className={cn(
+                    'flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold',
+                    active ? 'bg-accent text-background' : 'bg-surface text-muted',
+                  )}
+                >
+                  {p.no}
+                </span>
+                <span className="text-[11px] font-medium text-foreground">{p.name}</span>
+                <span className="ml-auto text-[10px] tabular-nums text-muted">{companies} 条</span>
+                {true3 > 0 && <span className="text-[10px] text-bull">真三高 {true3}</span>}
+              </div>
+              <p className="mt-0.5 line-clamp-2 text-[10px] leading-relaxed text-muted">{p.hint}</p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {nodes.map((n) => (
+                  <span key={n.node_id} className="rounded bg-surface px-1 text-[10px] text-muted">
+                    {n.name}
+                  </span>
+                ))}
+              </div>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function BubbleView({
+  rows,
+  onOpen,
+}: {
+  rows: IndustryChainCompanyRow[]
+  onOpen: (c: { symbol: string; name: string }) => void
+}) {
+  const W = 720
+  const H = 320
+  const pad = { l: 46, r: 16, t: 14, b: 30 }
+  const points = rows.filter(
+    (r) => r.sangao && r.sangao.tier !== 'none' && r.sangao.metrics.net_margin != null && r.moat_score != null,
+  )
+  const yMin = -10
+  const yMax = 70
+  const sx = (v: number) => pad.l + (W - pad.l - pad.r) * (Math.min(100, Math.max(0, v)) / 100)
+  const sy = (v: number) =>
+    H - pad.b - (H - pad.t - pad.b) * ((Math.min(yMax, Math.max(yMin, v)) - yMin) / (yMax - yMin))
+  const radius = (g: number | null) => Math.min(14, 4 + Math.sqrt(Math.max(0, g ?? 0)) * 1.6)
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-3 text-[10px] text-muted">
+        {(['true3', 'quasi2', 'single1', 'fail0'] as IndustryChainSangaoTier[]).map((t) => (
+          <span key={t} className="flex items-center gap-1">
+            <span className={cn('h-2 w-2 rounded-full', SANGAO_DOT[t])} />
+            {SANGAO_TEXT[t]}
+          </span>
+        ))}
+        <span className="ml-auto">横轴=壁垒分 · 纵轴=净利率 · 气泡=营收增速 · 点开看公司</span>
+      </div>
+      <div className="overflow-x-auto">
+        <svg viewBox={`0 0 ${W} ${H}`} className="h-[320px] w-[720px]">
+          <g className="text-muted/40" stroke="currentColor" strokeWidth="0.8">
+            {[0, 25, 50, 75, 100].map((x) => (
+              <line key={`x${x}`} x1={sx(x)} y1={pad.t} x2={sx(x)} y2={H - pad.b} />
+            ))}
+            {[0, 25, 50].map((y) => (
+              <line key={`y${y}`} x1={pad.l} y1={sy(y)} x2={W - pad.r} y2={sy(y)} />
+            ))}
+          </g>
+          <g className="text-muted" fill="currentColor" fontSize="9">
+            {[0, 25, 50, 75, 100].map((x) => (
+              <text key={`tx${x}`} x={sx(x)} y={H - pad.b + 12} textAnchor="middle">
+                {x}
+              </text>
+            ))}
+            {[0, 25, 50].map((y) => (
+              <text key={`ty${y}`} x={pad.l - 6} y={sy(y) + 3} textAnchor="end">
+                {y}%
+              </text>
+            ))}
+            <text x={pad.l} y={pad.t - 2}>
+              净利率
+            </text>
+            <text x={W - pad.r} y={H - 4} textAnchor="end">
+              壁垒分
+            </text>
+          </g>
+          <line
+            x1={pad.l}
+            y1={sy(25)}
+            x2={W - pad.r}
+            y2={sy(25)}
+            stroke="currentColor"
+            strokeDasharray="3 3"
+            className="text-amber-500/60"
+          />
+          {points.map((r) => {
+            const tier = (r.sangao?.tier ?? 'none') as IndustryChainSangaoTier
+            return (
+              <g
+                key={`${r.symbol}-${r.node_id}`}
+                className={cn('cursor-pointer', SANGAO_INK[tier])}
+                onClick={() => onOpen({ symbol: r.symbol, name: r.name })}
+              >
+                <circle
+                  cx={sx(r.moat_score ?? 0)}
+                  cy={sy(r.sangao?.metrics.net_margin ?? 0)}
+                  r={radius(r.sangao?.metrics.revenue_yoy ?? null)}
+                  fill="currentColor"
+                  fillOpacity={0.5}
+                  stroke="currentColor"
+                  strokeWidth="1"
+                >
+                  <title>{`${r.name} · ${r.node_name} · ${SANGAO_TEXT[tier]} · 毛利 ${r.sangao?.metrics.gross_margin ?? '—'}% 净利 ${r.sangao?.metrics.net_margin ?? '—'}% 增速 ${r.sangao?.metrics.revenue_yoy ?? '—'}%`}</title>
+                </circle>
+              </g>
+            )
+          })}
+        </svg>
+      </div>
+      <p className="text-[10px] text-muted">
+        共 {points.length} 家可画（有财务且有壁垒分）；无财务或无行情的标的不入图，见公司池。
+      </p>
     </div>
   )
 }
@@ -406,10 +736,11 @@ export function IndustryChainEmbodied() {
   const chainId = route.chainId ?? CHAIN_ID
   const [nodeId, setNodeId] = useState<string | null>(null)
   const [evidence, setEvidence] = useState<IndustryChainEvidence | undefined>(undefined)
-  const [sort, setSort] = useState<'pct_chg' | 'pct_20d' | 'amount'>('pct_chg')
+  const [sort, setSort] = useState<SortKey>('sangao')
   const [page, setPage] = useState(1)
   const [preview, setPreview] = useState<{ symbol: string; name: string } | null>(null)
-  const [view, setView] = useState<'tier' | 'bom'>('tier')
+  const [view, setView] = useState<'tier' | 'bom' | 'body' | 'bubble'>('tier')
+  const [showQuote, setShowQuote] = useState(false)
   const [auditKey, setAuditKey] = useState<string | null>(null)
   const poolRef = useRef<HTMLDivElement>(null)
 
@@ -441,6 +772,14 @@ export function IndustryChainEmbodied() {
     queryKey: QK.industryChainCompanies(chainId, JSON.stringify(params)),
     queryFn: () => api.industryChainCompanies(params, chainId),
     staleTime: 30_000,
+  })
+
+  const bubbleParams = useMemo(() => ({ sort: 'sangao' as const, order: 'desc' as const, size: 200, page: 1 }), [])
+  const allList = useQuery({
+    queryKey: QK.industryChainCompanies(chainId, JSON.stringify(bubbleParams)),
+    queryFn: () => api.industryChainCompanies(bubbleParams, chainId),
+    enabled: view === 'bubble',
+    staleTime: 60_000,
   })
 
   const summary = board.data?.summary
@@ -533,6 +872,16 @@ export function IndustryChainEmbodied() {
             <span>待验 {summary?.evidence_counts.pending ?? 0}</span>
             <span>概念 {summary?.evidence_counts.concept ?? 0}</span>
             <span>参考 {summary?.evidence_counts.reference ?? 0}</span>
+            {summary?.sangao && (
+              <>
+                <span className="h-3 w-px bg-border" />
+                <span className="text-bull">真三高 {summary.sangao.tiers.true3}</span>
+                <span className="text-amber-500">准三高 {summary.sangao.tiers.quasi2}</span>
+                <span>
+                  有财务 {summary.sangao.with_financials}/{summary.listed_count}
+                </span>
+              </>
+            )}
             <span className="ml-auto hidden text-[11px] sm:inline">
               7 类零部件 → 3 类本体系统 → 4 类落地场景
             </span>
@@ -556,7 +905,8 @@ export function IndustryChainEmbodied() {
               <div className="mb-1 text-xs font-medium text-foreground">本链口径</div>
               <p>
                 环节与公司全部人工定义，不从市场概念板块取数；概念只用来查漏项。A 股逐条核过东财 F10
-                主营构成，看得到对应业务才升真料。行情只取本地日线，海外与未上市实体不给涨幅。
+                主营构成，看得到对应业务才升真料。三高只按最新报告期的毛利/净利/增速三项事实分档（≥50% /
+                ≥25% / ≥20%），不做预测；行情默认收起，需要对照价格时再打开。
               </p>
             </div>
             <div>
@@ -592,37 +942,49 @@ export function IndustryChainEmbodied() {
         <section className="space-y-3 rounded-lg border border-border bg-panel/40 p-3">
           <div className="flex flex-wrap items-start gap-2">
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-medium text-foreground">{board.data?.chain.name ?? '产业链'}全景链路</h2>
+              <h2 className="text-sm font-medium text-foreground">
+                {board.data?.chain.name ?? '产业链'}
+                {view === 'tier'
+                  ? '全景链路'
+                  : view === 'bom'
+                    ? '单机 BOM'
+                    : view === 'body'
+                      ? '身体部位'
+                      : '公司三高坐标'}
+              </h2>
               <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
                 {view === 'tier'
                   ? '按工序分层 —— ①上游·核心零部件 → ②中游·本体与系统 → ③下游·应用场景。同层为并行环节，箭头只表示跨层供给方向。'
-                  : '按单机 BOM 分层 —— 同一批公司换「装在一台机器上的位置」来排：感知 → 末端执行 → 关节核心件 → 关节总成 → 控制与算力 → 整机 → 场景。'}
-                {' '}每个盒子是一个环节，盒内挂该环节的公司（圆点=证据等级，点名字看个股）。
+                  : view === 'bom'
+                    ? '按单机 BOM 分层 —— 同一批公司换「装在一台机器上的位置」来排：感知 → 末端执行 → 关节核心件 → 关节总成 → 控制与算力 → 整机 → 场景。'
+                    : view === 'body'
+                      ? '按身体部位看 —— 10 个部位对应到环节，回答「这台机器身上哪一块用了谁的东西」；点任一部位切到它的公司池。'
+                      : '公司三高坐标 —— 横轴壁垒分（证据 + 替代阶段 + 龙头标记），纵轴净利率，气泡是营收增速；看谁在高壁垒高利润区。'}
+                {view === 'tier' || view === 'bom' ? ' 每个盒子是一个环节，盒内挂该环节的公司（圆点=证据等级，点名字看个股）。' : ''}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1 rounded border border-border p-0.5">
-              <button
-                type="button"
-                onClick={() => setView('tier')}
-                className={cn(
-                  'flex items-center gap-1 rounded px-2 py-1 text-[11px]',
-                  view === 'tier' ? 'bg-accent/10 text-accent' : 'text-muted hover:text-foreground',
-                )}
-              >
-                <Layers3 className="h-3.5 w-3.5" />
-                三层全景
-              </button>
-              <button
-                type="button"
-                onClick={() => setView('bom')}
-                className={cn(
-                  'flex items-center gap-1 rounded px-2 py-1 text-[11px]',
-                  view === 'bom' ? 'bg-accent/10 text-accent' : 'text-muted hover:text-foreground',
-                )}
-              >
-                <Rows3 className="h-3.5 w-3.5" />
-                单机 BOM
-              </button>
+              {(
+                [
+                  { key: 'tier' as const, label: '三层全景', icon: <Layers3 className="h-3.5 w-3.5" /> },
+                  { key: 'bom' as const, label: '单机 BOM', icon: <Rows3 className="h-3.5 w-3.5" /> },
+                  { key: 'body' as const, label: '部位图', icon: <span className="text-[10px]">🦿</span> },
+                  { key: 'bubble' as const, label: '三高气泡', icon: <span className="text-[10px]">🎯</span> },
+                ]
+              ).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setView(item.key)}
+                  className={cn(
+                    'flex items-center gap-1 rounded px-2 py-1 text-[11px]',
+                    view === item.key ? 'bg-accent/10 text-accent' : 'text-muted hover:text-foreground',
+                  )}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -645,9 +1007,11 @@ export function IndustryChainEmbodied() {
                   >
                     <span className={cn('h-1 w-1 rounded-full', TIER_STYLE[tier].bar)} />
                     {n.name}
-                    <span className={cn('tabular-nums', priceColorClass(n.stats.pct_chg_median))}>
-                      {pctText(n.stats.pct_chg_median)}
-                    </span>
+                    {n.sangao.tiers.true3 > 0 ? (
+                      <span className="text-bull">真三高 {n.sangao.tiers.true3}</span>
+                    ) : (
+                      <span className="text-muted/70">{n.company_count} 家</span>
+                    )}
                   </button>
                 )
               }),
@@ -660,6 +1024,13 @@ export function IndustryChainEmbodied() {
               nodeId={nodeId}
               onPick={(id) => pickNode(id, true)}
               onOpenCompany={(c) => setPreview({ symbol: c.symbol, name: c.name })}
+            />
+          ) : view === 'body' && board.data ? (
+            <BodyView board={board.data} nodeId={nodeId} onPick={(id) => pickNode(id, true)} />
+          ) : view === 'bubble' ? (
+            <BubbleView
+              rows={allList.data?.items ?? []}
+              onOpen={(c) => setPreview({ symbol: c.symbol, name: c.name })}
             />
           ) : (
             <>
@@ -724,6 +1095,10 @@ export function IndustryChainEmbodied() {
           )}
         </section>
 
+        {board.data && view !== 'bubble' && (
+          <SangaoTable nodes={board.data.nodes} onPick={(id) => pickNode(id, true)} />
+        )}
+
         {/* 公司池 */}
         <section ref={poolRef} className="scroll-mt-2 rounded-lg border border-border bg-panel">
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
@@ -761,7 +1136,7 @@ export function IndustryChainEmbodied() {
                 </button>
               ))}
               <span className="mx-1 h-3 w-px bg-border" />
-              {SORTS.map((s) => (
+              {[...SORTS, ...(showQuote ? QUOTE_SORTS : [])].map((s) => (
                 <button
                   key={s.key}
                   type="button"
@@ -777,6 +1152,23 @@ export function IndustryChainEmbodied() {
                   {s.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowQuote((v) => {
+                    const next = !v
+                    if (!next && (sort === 'pct_chg' || sort === 'pct_20d' || sort === 'amount')) setSort('sangao')
+                    return next
+                  })
+                }}
+                className={cn(
+                  'rounded border px-1.5 py-0.5 text-[10px]',
+                  showQuote ? 'border-border text-muted' : 'border-border/60 text-muted/70 hover:text-foreground',
+                )}
+                title="产业研究默认不按涨跌组织，需要对照价格时再打开"
+              >
+                {showQuote ? '隐藏行情' : '显示行情'}
+              </button>
             </div>
           </div>
 
@@ -822,7 +1214,11 @@ export function IndustryChainEmbodied() {
           {list.isLoading ? (
             <div className="py-10 text-center text-xs text-muted">加载中…</div>
           ) : (
-            <CompanyTable rows={list.data?.items ?? []} onOpen={(row) => setPreview({ symbol: row.symbol, name: row.name })} />
+            <CompanyTable
+              rows={list.data?.items ?? []}
+              showQuote={showQuote}
+              onOpen={(row) => setPreview({ symbol: row.symbol, name: row.name })}
+            />
           )}
 
           <div className="flex items-center justify-between border-t border-border px-3 py-2 text-[11px] text-muted">

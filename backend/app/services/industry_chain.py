@@ -24,6 +24,8 @@ from typing import Any
 
 import polars as pl
 
+from app.services import industry_sangao
+
 logger = logging.getLogger(__name__)
 
 CHAIN_ID = "embodied"
@@ -287,7 +289,9 @@ def build_board(
 ) -> dict[str, Any]:
     chain = load_chain(data_dir, chain_id)
     path = str(chain_path(data_dir, chain_id))
-    cache_key = f"{path}:{chain.get('version')}"
+    metrics_file = Path(data_dir) / "financials" / "metrics" / "part.parquet" if data_dir else None
+    metrics_stamp = metrics_file.stat().st_mtime_ns if metrics_file is not None and metrics_file.exists() else 0
+    cache_key = f"{path}:{chain.get('version')}:{metrics_stamp}"
 
     if use_cache:
         with _cache_lock:
@@ -296,6 +300,9 @@ def build_board(
                 return cached[1]
 
     nodes, by_node = _index_chain(chain)
+    metrics = industry_sangao.load_latest_metrics(data_dir)
+    companies_all = chain.get("companies", [])
+    industry_sangao.attach(companies_all, metrics)
     bom_map: dict[str, dict[str, Any]] = {}
     for layer in chain.get("bom_layers", []):
         for nid in layer.get("node_ids", []):
@@ -327,10 +334,18 @@ def build_board(
                 "evidence_counts": counts,
                 "leaders": leaders,
                 "top_companies": [
-                    {"symbol": r["symbol"], "name": r["name"], "role": r.get("role"), "evidence": r.get("evidence")}
+                    {
+                        "symbol": r["symbol"],
+                        "name": r["name"],
+                        "role": r.get("role"),
+                        "evidence": r.get("evidence"),
+                        "sangao": (r.get("sangao") or {}).get("tier"),
+                        "sangao_label": (r.get("sangao") or {}).get("label"),
+                    }
                     for r in sorted(rows, key=lambda x: ({"leader": 0, "member": 1, "related": 2, "reference": 3}.get(x.get("role"), 9), x["symbol"]))[:5]
                 ],
                 "stats": _aggregate_node(rows, quotes),
+                "sangao": industry_sangao.summarize(rows),
             }
         )
 
@@ -363,10 +378,13 @@ def build_board(
             "solid_count": solid,
             "solid_ratio": round(solid / listed, 4) if listed else 0.0,
             "evidence_counts": _evidence_counts(companies),
+            "sangao": industry_sangao.summarize(companies),
         },
+        "sangao_thresholds": industry_sangao.SANGAO_THRESHOLDS,
         "nodes": node_rows,
         "edges": chain.get("edges", []),
         "bom_layers": chain.get("bom_layers", []),
+        "body_parts": chain.get("body_parts", []),
         "warning": warnings,
         "disclaimer": "环节划分为人工维护的研究框架，证据等级来自公开披露的主营构成；不构成投资建议。",
     }
@@ -381,8 +399,29 @@ def build_board(
 # 公司池
 # ================================================================
 
-_SORTABLE = {"pct_chg", "pct_5d", "pct_20d", "pct_60d", "amount", "moat_score", "symbol"}
+_SORTABLE = {
+    "pct_chg",
+    "pct_5d",
+    "pct_20d",
+    "pct_60d",
+    "amount",
+    "moat_score",
+    "symbol",
+    "sangao",
+    "gross_margin",
+    "net_margin",
+    "revenue_yoy",
+}
 _ROLE_ORDER = {"leader": 0, "member": 1, "related": 2, "reference": 3}
+
+
+def _sort_value(row: dict[str, Any], key: str) -> Any:
+    """三高相关排序键从 sangao 结构里取，其余直接取行字段。"""
+    if key == "sangao":
+        return (row.get("sangao") or {}).get("pass_count")
+    if key in industry_sangao.SANGAO_THRESHOLDS:
+        return ((row.get("sangao") or {}).get("metrics") or {}).get(key)
+    return row.get(key)
 
 
 def list_companies(
@@ -423,16 +462,19 @@ def list_companies(
     quotes = {sym: _quote_stats(bars) for sym, bars in _fetch_bars(repo, quoted).items()}
     for r in rows:
         r.update(quotes.get(r["symbol"], _quote_stats([])))
+    industry_sangao.attach(rows, industry_sangao.load_latest_metrics(data_dir))
 
     sort_key = sort if sort in _SORTABLE else "pct_chg"
     reverse = (order or "desc").lower() != "asc"
     # 无行情的记录始终排最后：先分段再反转，否则 reverse 会把 None 段翻到最前
-    valued = [r for r in rows if r.get(sort_key) is not None]
-    blank = [r for r in rows if r.get(sort_key) is None]
+    valued = [r for r in rows if _sort_value(r, sort_key) is not None]
+    blank = [r for r in rows if _sort_value(r, sort_key) is None]
     if sort_key == "symbol":
         valued.sort(key=lambda r: r["symbol"], reverse=reverse)
     else:
-        valued.sort(key=lambda r: (r[sort_key], _ROLE_ORDER.get(r.get("role"), 9)), reverse=reverse)
+        # 稳定排序：先按角色，再按主键，保证主键相同时 leader 在前
+        valued.sort(key=lambda r: _ROLE_ORDER.get(r.get("role"), 9))
+        valued.sort(key=lambda r: _sort_value(r, sort_key), reverse=reverse)
     rows = valued + blank
 
     total = len(rows)
@@ -483,6 +525,9 @@ def get_company(
         "has_quote": rows[0].get("has_quote"),
         "memberships": memberships,
         **quotes.get(rows[0]["symbol"].upper(), _quote_stats([])),
+        "sangao": industry_sangao.grade(
+            (industry_sangao.load_latest_metrics(data_dir) or {}).get(rows[0]["symbol"].upper())
+        ),
         "disclaimer": "证据等级为人工复核结果，引用前请回看 evidence_ref 原始披露。",
     }
 

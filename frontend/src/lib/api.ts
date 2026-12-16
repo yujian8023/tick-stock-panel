@@ -5672,7 +5672,17 @@ export const api = {
       evidence?: IndustryChainEvidence
       role?: IndustryChainRole
       q?: string
-      sort?: 'pct_chg' | 'pct_5d' | 'pct_20d' | 'pct_60d' | 'amount' | 'symbol'
+      sort?:
+        | 'pct_chg'
+        | 'pct_5d'
+        | 'pct_20d'
+        | 'pct_60d'
+        | 'amount'
+        | 'symbol'
+        | 'sangao'
+        | 'gross_margin'
+        | 'net_margin'
+        | 'revenue_yoy'
       order?: 'asc' | 'desc'
       page?: number
       size?: number
@@ -5708,6 +5718,37 @@ export interface IndustryChainNodeStats {
   up_count: number
   down_count: number
   quoted_count: number
+}
+
+export type IndustryChainSangaoTier = 'true3' | 'quasi2' | 'single1' | 'fail0' | 'none'
+
+export interface IndustryChainSangao {
+  tier: IndustryChainSangaoTier
+  label: string
+  pass_count: number
+  passes: Partial<Record<'gross_margin' | 'net_margin' | 'revenue_yoy', boolean>>
+  gaps: string[]
+  period: string | null
+  metrics: {
+    gross_margin: number | null
+    net_margin: number | null
+    revenue_yoy: number | null
+  }
+}
+
+export interface IndustryChainSangaoSummary {
+  tiers: Record<IndustryChainSangaoTier, number>
+  pass_counts: { gross_margin: number; net_margin: number; revenue_yoy: number }
+  with_financials: number
+}
+
+export interface IndustryChainBodyPart {
+  no: number
+  name: string
+  hint: string
+  node_ids: string[]
+  x: number
+  y: number
 }
 
 export interface IndustryChainCard {
@@ -5749,8 +5790,16 @@ export interface IndustryChainNodeRow {
   company_count: number
   evidence_counts: IndustryChainEvidenceCounts
   leaders: string[]
-  top_companies: { symbol: string; name: string; role: IndustryChainRole; evidence: IndustryChainEvidence }[]
+  top_companies: {
+    symbol: string
+    name: string
+    role: IndustryChainRole
+    evidence: IndustryChainEvidence
+    sangao?: IndustryChainSangaoTier
+    sangao_label?: string
+  }[]
   stats: IndustryChainNodeStats
+  sangao: IndustryChainSangaoSummary
 }
 
 export interface IndustryChainBoard {
@@ -5773,10 +5822,13 @@ export interface IndustryChainBoard {
     solid_count: number
     solid_ratio: number
     evidence_counts: IndustryChainEvidenceCounts
+    sangao: IndustryChainSangaoSummary
   }
+  sangao_thresholds: { gross_margin: number; net_margin: number; revenue_yoy: number }
   nodes: IndustryChainNodeRow[]
   edges: { src: string; dst: string; relation: string }[]
   bom_layers: IndustryChainBomLayer[]
+  body_parts: IndustryChainBodyPart[]
   warning: string[]
   disclaimer: string
 }
@@ -5826,6 +5878,7 @@ export interface IndustryChainCompanyRow {
   pct_60d: number | null
   amount: number | null
   amount_avg20: number | null
+  sangao?: IndustryChainSangao
 }
 
 export interface IndustryChainCompaniesPage {

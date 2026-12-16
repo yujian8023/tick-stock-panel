@@ -1,7 +1,7 @@
 {
   "chain_id": "embodied",
   "name": "具身智能产业链",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "status": "ready_for_service",
   "updated_at": "2026-12-17",
   "notes": "v0.3.0：新增多视图支持（views/bom_layers）与环节研究口径三字段（moat/substitution/verify），三字段为人工撰写初稿，状态 draft 待校；v0.2.0：67 条 A 股记录已用东财 F10 主营构成核验并人工复核分级（solid 32 / pending 27 / concept 8）。",
@@ -1448,7 +1448,8 @@
   ],
   "views": [
     "tier",
-    "bom"
+    "bom",
+    "body"
   ],
   "chain_tier": "main",
   "draft_fields": [
@@ -1519,6 +1520,110 @@
         "down/service",
         "down/special"
       ]
+    }
+  ],
+  "body_parts": [
+    {
+      "no": 1,
+      "name": "头部总成",
+      "hint": "视觉、语音、IMU 与头部结构件",
+      "node_ids": [
+        "up/sensor",
+        "up/chip"
+      ],
+      "x": 50,
+      "y": 7
+    },
+    {
+      "no": 2,
+      "name": "关节电机与控制",
+      "hint": "无框力矩电机 + 驱动 + 编码器闭环",
+      "node_ids": [
+        "up/motor",
+        "mid/control"
+      ],
+      "x": 26,
+      "y": 25
+    },
+    {
+      "no": 3,
+      "name": "执行器（旋转/直线）",
+      "hint": "电机、减速器、编码器、驱动的模组化总成",
+      "node_ids": [
+        "up/joint_module"
+      ],
+      "x": 74,
+      "y": 30
+    },
+    {
+      "no": 4,
+      "name": "结构件",
+      "hint": "骨架、关节壳体、连接件与一体化压铸",
+      "node_ids": [
+        "up/joint_module"
+      ],
+      "x": 50,
+      "y": 40
+    },
+    {
+      "no": 5,
+      "name": "灵巧手",
+      "hint": "多指、腱绳、触觉与微型执行器",
+      "node_ids": [
+        "up/dexterous_hand"
+      ],
+      "x": 16,
+      "y": 52
+    },
+    {
+      "no": 6,
+      "name": "传感器",
+      "hint": "力矩、触觉、视觉、编码器",
+      "node_ids": [
+        "up/sensor"
+      ],
+      "x": 84,
+      "y": 52
+    },
+    {
+      "no": 7,
+      "name": "减速器",
+      "hint": "谐波 / RV / 行星，决定精度与成本",
+      "node_ids": [
+        "up/reducer"
+      ],
+      "x": 37,
+      "y": 58
+    },
+    {
+      "no": 8,
+      "name": "轻量化",
+      "hint": "镁铝合金、PEEK、碳纤维",
+      "node_ids": [
+        "up/joint_module"
+      ],
+      "x": 63,
+      "y": 66
+    },
+    {
+      "no": 9,
+      "name": "丝杠",
+      "hint": "行星滚柱丝杠、梯形丝杠与磨床",
+      "node_ids": [
+        "up/ball_screw"
+      ],
+      "x": 44,
+      "y": 79
+    },
+    {
+      "no": 10,
+      "name": "轴承",
+      "hint": "交叉滚子、薄壁、谐波专用轴承",
+      "node_ids": [
+        "up/ball_screw"
+      ],
+      "x": 57,
+      "y": 90
     }
   ]
 }
