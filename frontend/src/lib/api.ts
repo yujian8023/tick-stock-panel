@@ -5658,6 +5658,144 @@ export const api = {
       timeoutMs: null,
       body: JSON.stringify(payload),
     }),
+
+  // ===== 产业链研究（具身智能看板）=====
+  industryChainBoard: (chainId = 'embodied') =>
+    request<IndustryChainBoard>(`/api/industry-chain/${chainId}/board`),
+  industryChainCompanies: (
+    params: {
+      node_id?: string
+      tier?: 'up' | 'mid' | 'down'
+      evidence?: IndustryChainEvidence
+      role?: IndustryChainRole
+      q?: string
+      sort?: 'pct_chg' | 'pct_5d' | 'pct_20d' | 'pct_60d' | 'amount' | 'symbol'
+      order?: 'asc' | 'desc'
+      page?: number
+      size?: number
+    },
+    chainId = 'embodied',
+  ) => {
+    const qs = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
+    })
+    return request<IndustryChainCompaniesPage>(`/api/industry-chain/${chainId}/companies?${qs.toString()}`)
+  },
+  industryChainCompany: (symbol: string, chainId = 'embodied') =>
+    request<IndustryChainCompanyDetail>(`/api/industry-chain/${chainId}/company/${encodeURIComponent(symbol)}`),
+}
+
+// ===== 产业链研究类型 =====
+
+export type IndustryChainEvidence = 'solid' | 'pending' | 'concept' | 'reference'
+export type IndustryChainRole = 'leader' | 'member' | 'related' | 'reference'
+
+export interface IndustryChainEvidenceCounts {
+  solid: number
+  pending: number
+  concept: number
+  reference: number
+}
+
+export interface IndustryChainNodeStats {
+  pct_chg_median: number | null
+  pct_20d_median: number | null
+  amount_sum: number | null
+  up_count: number
+  down_count: number
+  quoted_count: number
+}
+
+export interface IndustryChainNodeRow {
+  node_id: string
+  name: string
+  tier: 'up' | 'mid' | 'down'
+  level: number
+  order: number
+  positioning: string
+  localization: 'full' | 'partial' | 'overseas' | 'early'
+  moat_score: number
+  company_count: number
+  evidence_counts: IndustryChainEvidenceCounts
+  leaders: string[]
+  top_companies: { symbol: string; name: string; role: IndustryChainRole; evidence: IndustryChainEvidence }[]
+  stats: IndustryChainNodeStats
+}
+
+export interface IndustryChainBoard {
+  chain: { chain_id: string; name: string; version: string; status: string; updated_at: string }
+  as_of: string | null
+  summary: {
+    node_count: number
+    record_count: number
+    company_count: number
+    listed_count: number
+    solid_count: number
+    solid_ratio: number
+    evidence_counts: IndustryChainEvidenceCounts
+  }
+  nodes: IndustryChainNodeRow[]
+  edges: { src: string; dst: string; relation: string }[]
+  warning: string[]
+  disclaimer: string
+}
+
+export interface IndustryChainCompanyRow {
+  symbol: string
+  name: string
+  node_id: string
+  node_name: string | null
+  tier: string
+  role: IndustryChainRole
+  evidence: IndustryChainEvidence
+  evidence_ref: string
+  report_date: string | null
+  market: string
+  has_quote: boolean
+  moat_score: number | null
+  trade_date: string | null
+  close: number | null
+  pct_chg: number | null
+  pct_5d: number | null
+  pct_20d: number | null
+  pct_60d: number | null
+  amount: number | null
+  amount_avg20: number | null
+}
+
+export interface IndustryChainCompaniesPage {
+  total: number
+  page: number
+  size: number
+  sort: string
+  order: 'asc' | 'desc'
+  items: IndustryChainCompanyRow[]
+}
+
+export interface IndustryChainCompanyDetail {
+  symbol: string
+  name: string
+  market: string
+  has_quote: boolean
+  memberships: {
+    node_id: string
+    node_name: string | null
+    tier: string
+    role: IndustryChainRole
+    evidence: IndustryChainEvidence
+    evidence_ref: string
+    report_date: string | null
+  }[]
+  trade_date: string | null
+  close: number | null
+  pct_chg: number | null
+  pct_5d: number | null
+  pct_20d: number | null
+  pct_60d: number | null
+  amount: number | null
+  amount_avg20: number | null
+  disclaimer: string
 }
 
 // ===== Pipeline =====

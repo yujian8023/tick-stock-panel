@@ -245,7 +245,9 @@ P0 不做：多链管理、用户自建链、评分与气泡、证伪雷达、�
 | S0-2 概念差集 | 待做 | `scripts/audit_chain_gaps.py` |
 | S1-2 服务 | 完成 | `services/industry_chain.py`；board 89ms（直读 61 个日线分区，DuckDB 回退） |
 | S2-1 API | 完成 | `/api/industry-chain/{chain_id}/board|companies|company/{symbol}`，冒烟 200/404/422 正常 |
-| S3-1/S3-2 页面 | 待做 | `IndustryChainEmbodied.tsx` + 菜单「产业链研究」 |
+| S3-1/S3-2 页面 | 完成 | `IndustryChainEmbodied.tsx`：三层环节卡 + 公司池 + 抽屉；菜单「产业链研究」在「行情分析」组 |
+| S2-2 笔记存储 | 待做 | 租户 JSON 自动保存 |
+| S4-1 联调验收 | 待做 | 重建镜像后抽查 20 家、首屏耗时、菜单入口 |
 
 口径与变更明细见 [`configs/industry_chains/embodied.notes.md`](../configs/industry_chains/embodied.notes.md)。
 

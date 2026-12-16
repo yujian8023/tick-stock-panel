@@ -30,6 +30,9 @@ const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m
 const AnalysisDetail = lazy(() => import('./pages/AnalysisDetail').then(m => ({ default: m.AnalysisDetail })))
 const ConceptAnalysis = lazy(() => import('./pages/ConceptAnalysis').then(m => ({ default: m.ConceptAnalysis })))
 const IndustryAnalysis = lazy(() => import('./pages/IndustryAnalysis').then(m => ({ default: m.IndustryAnalysis })))
+const IndustryChainEmbodied = lazy(() =>
+  import('./pages/IndustryChainEmbodied').then(m => ({ default: m.IndustryChainEmbodied })),
+)
 const StockAnalysis = lazy(() => import('./pages/StockAnalysis').then(m => ({ default: m.StockAnalysis })))
 const Signals = lazy(() => import('./pages/Signals').then(m => ({ default: m.Signals })))
 const Review = lazy(() => import('./pages/Review').then(m => ({ default: m.Review })))
@@ -61,6 +64,7 @@ const CORE_ROUTE_PATHS = new Set([
   '/analysis/:menuId',
   '/concept-analysis',
   '/industry-analysis',
+  '/industry-chain/embodied',
   '/stock-analysis',
   '/review',
   '/watchlist',
@@ -280,6 +284,7 @@ export const router = createBrowserRouter([
       { path: 'analysis/:menuId', element: <AnalysisDetail /> },
       { path: 'concept-analysis', element: <ConceptAnalysis /> },
       { path: 'industry-analysis', element: <IndustryAnalysis /> },
+      { path: 'industry-chain/embodied', element: <IndustryChainEmbodied /> },
       { path: 'stock-analysis', element: <StockAnalysis /> },
       { path: 'review', element: <Review /> },
       { path: 'watchlist', element: <Watchlist /> },

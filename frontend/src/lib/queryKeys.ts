@@ -8,6 +8,11 @@
 // ===== Query Key 工厂 =====
 
 export const QK = {
+  // 产业链研究（具身智能看板）
+  industryChainBoard: (chainId: string) => ['industry-chain-board', chainId] as const,
+  industryChainCompanies: (chainId: string, params: string) =>
+    ['industry-chain-companies', chainId, params] as const,
+
   // 全局 / 共享 (Layout 预取)
   capabilities:   ['capabilities'] as const,
   settings:       ['settings'] as const,

@@ -31,6 +31,7 @@
 | `embodied.notes.md` | 本文档：口径、规则、待办、变更记录 | 手改 |
 | `backend/app/services/industry_chain.py` | 看板服务：主数据加载、行情摘要、环节聚合、公司池 | 手改 |
 | `backend/app/api/industry_chain.py` | API：board / companies / company 三个端点 | 手改 |
+| `frontend/src/pages/IndustryChainEmbodied.tsx` | 看板页：三层环节卡 + 公司池表格 + 抽屉 | 手改 |
 
 ## 四、部署与验证（与蜡烛仔同容器）
 
@@ -97,10 +98,16 @@ python3 scripts/fetch_main_business.py --only 688017.SH
 1. ~~代码存在性校验~~ 已完成（2026-12-17）：在部署容器 `tsp` 内跑 `--instruments`，67 条 A 股记录代码全部命中标的表。验证方式见下节。
 2. **季度刷新**：每季重跑 `fetch_main_business.py`，对比 `final_evidence`，主管业务变化时降级并留痕。
 3. **漏项审计**（S0-2）：概念快照 `ext_gn_em` 差集，输出"可能漏项"清单，人工判定。
-4. **前端页面**：`IndustryChainEmbodied.tsx` + 路由 + 菜单「产业链研究」（S3-1/S3-2）。
-5. **笔记存储**（S2-2）：租户 JSON，自动保存。
+4. **笔记存储**（S2-2）：租户 JSON，自动保存；当前页面只读，不支持写备注。
+5. **联调验收**（S4-1）：重新构建镜像后抽查 20 家环节归属、首屏耗时、菜单入口。
 
 ## 八、变更记录
+
+### 2026-12-17（页面）
+
+- 新增 `frontend/src/pages/IndustryChainEmbodied.tsx`：上游/中游/下游三层环节卡（今日与 20 日中位、真料/待验/概念计数）、公司池表格（证据来源可悬停）、证据与排序筛选、分页、点击名称打开 `StockPreviewDialog`。
+- 菜单「产业链研究」落在「行情分析」组，路由 `/industry-chain/embodied`；`api.ts` 增加三个方法与类型，`queryKeys.ts` 增加两个 key。
+- `npx tsc -b` 通过；`vite build` 13.45s 成功（仅既有 chunk 体积警告）。
 
 ### 2026-12-17（服务与 API）
 
