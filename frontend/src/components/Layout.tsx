@@ -111,7 +111,7 @@ const nav = [
   { to: '/stock-analysis',   label: '个股分析', icon: IconStockFocus, group: '行情分析' as NavGroup },
   { to: '/concept-analysis', label: '概念分析', icon: IconConcept,   group: '行情分析' as NavGroup },
   { to: '/industry-analysis', label: '行业分析', icon: IconIndustry, group: '行情分析' as NavGroup },
-  { to: '/industry-chain', label: '产业链研究', icon: Layers3, group: '行情分析' as NavGroup },
+  { to: '/industry-chain', label: '产业研究', icon: Layers3, group: '行情分析' as NavGroup },
   { to: '/financials',       label: '财务分析', icon: IconFinancials, group: '行情分析' as NavGroup },
   { to: '/limit-ladder',     label: '连板梯队', icon: IconLadder,    group: '行情分析' as NavGroup },
   { to: '/cycle',            label: '周期定位', icon: Activity,      group: '行情分析' as NavGroup },

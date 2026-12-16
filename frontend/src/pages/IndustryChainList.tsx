@@ -55,7 +55,7 @@ export function IndustryChainList() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="产业链研究" subtitle="一条链一个工作台：环节人工定义、公司挂证据、行情自动刷新" />
+      <PageHeader title="产业研究" subtitle="一条链一个工作台：环节人工定义、公司挂证据、行情自动刷新" />
       <div className="flex-1 space-y-4 overflow-auto px-5 py-4">
         <section className="space-y-2">
           <h2 className="text-sm font-medium">已接入</h2>

@@ -5659,7 +5659,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // ===== 产业链研究（多链：链库 / 看板 / 公司池 / 口径审计）=====
+  // ===== 产业研究（多链：链库 / 看板 / 公司池 / 口径审计）=====
   industryChainChains: () => request<{ items: IndustryChainCard[] }>('/api/industry-chain/chains'),
   industryChainAudit: (chainId = 'embodied') =>
     request<IndustryChainAudit>(`/api/industry-chain/${chainId}/audit`),
@@ -5689,7 +5689,7 @@ export const api = {
     request<IndustryChainCompanyDetail>(`/api/industry-chain/${chainId}/company/${encodeURIComponent(symbol)}`),
 }
 
-// ===== 产业链研究类型 =====
+// ===== 产业研究类型 =====
 
 export type IndustryChainEvidence = 'solid' | 'pending' | 'concept' | 'reference'
 export type IndustryChainRole = 'leader' | 'member' | 'related' | 'reference'
