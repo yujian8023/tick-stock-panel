@@ -3,36 +3,45 @@
 配套方案：[`docs/industry-chain-research-plan.md`](../industry-chain-research-plan.md)（v4）。
 主数据：[`embodied.json`](./embodied.json)。校验：`python3 scripts/validate_industry_chain.py`。
 
-## 一、当前状态（v0.1.0，2026-12-16）
+## 一、当前状态（v0.2.0，2026-12-16）
 
 - 环节 14 个（上游 7 / 中游 3 / 下游 4），供应链边 19 条。
 - 标的记录 93 条，去重后 84 个（A 股 67 / 港股 3 / 日股 6 / 欧股 3 / 美股 5 / 未上市 9）。
-- 证据：A 股 67 条全部为 `pending`，`solid` 0 条——**这是有意的**：在主营构成脚本跑通前，不把"看起来像"写成"真料"。
-- 校验结果：PASS（0 error），2 类 warning 属预期：无 polars 跳过标的表存在性校验、部分环节无 A 股标的。
+- 证据：A 股 67 条已全部用东财 F10 主营构成核验，人工复核分级 **solid 32 / pending 27 / concept 8**（solid 占 48%）。
+- 校验结果：PASS（0 error）；6 条 2025 年报口径记录触发 180 天过期告警，属真实的"数据未更新"提示。
 
 ## 二、口径
 
 | 项 | 口径 |
 | --- | --- |
 | 环节归属 | 人工定义，一家公司只能有一个主环节（`role != related`）；跨环节用 `role=related` |
-| 证据等级 | `solid` 主营占比 ≥10% 且可指认；`pending` 有公告/研报线索待核；`concept` 仅题材关联；`reference` 海外/未上市参考 |
+| 证据等级 | `solid` 主营首位即本环节且占比可指认；`pending` 有业务/公告线索但主营未单独披露或口径未细分；`concept` 仅题材关联；`reference` 海外/未上市参考 |
 | 行情范围 | 只有 A 股 `has_quote=true`；港股、海外、未上市一律 `false`，不参与任何聚合评分 |
 | 代码格式 | A 股 `600519.SH`、港股 `09880.HK`；海外/未上市用 `NAME.MARKET` 可读 ID，不做代码校验 |
 | 环节分数 | `moat_score` 为人工草案（0–100），仅用于卡片排序，P0 不对外称"评分" |
 | 概念板块 | 只用于漏项召回，**不**作为公司池或归类依据 |
 
-## 三、校验规则（`scripts/validate_industry_chain.py`）
+## 三、文件
 
-纯标准库实现，不引入新依赖；标的表校验为可选降级。
+| 文件 | 作用 | 是否手改 |
+| --- | --- | --- |
+| `embodied.json` | 主数据：环节、边、公司、证据等级 | 手改，改后必须过校验 |
+| `embodied.main_business.json` | 东财 F10 主营构成原始抓取结果（含经营范围、失败清单、抓取时间） | 否，脚本生成 |
+| `embodied.evidence.patch.json` | 机器建议 + 人工复核结论（`suggested_evidence`/`final_evidence`/`review_note`） | 复核时可改 `final_evidence` |
+| `embodied.notes.md` | 本文档：口径、规则、待办、变更记录 | 手改 |
+
+## 四、脚本
+
+**校验** `scripts/validate_industry_chain.py`（纯标准库，标的不依赖后端环境）
 
 1. 顶层字段齐全，`node_id` 唯一，边两端节点存在，边不重复。
 2. 节点 `tier`/`localization` 枚举合法，`moat_score` 0–100，`order`/`level` 为整数。
 3. 公司必填 `symbol/name/node_id/role/evidence/evidence_ref/market`，枚举合法。
 4. 代码格式：A 股 6 位 + `.SH/.SZ/.BJ`，港股 5 位 + `.HK`。
-5. `has_quote`：A 股必须为 true，非 A/HK 必须为 false。
+5. `has_quote`：A 股必须 true，非 A/HK 必须 false。
 6. 主环节唯一：同一标的多条非 `related` 记录即报错；同一标的同一环节不得重复。
 7. `report_date` 超过 180 天告警；A 股证据来源覆盖率 <80% 告警；环节无 A 股标的告警。
-8. 可选：传 `--instruments` 时核对代码是否在标的表；缺 polars 或文件不存在则跳过并告警。
+8. 可选：`--instruments` 核对代码是否在标的表；缺 polars 或文件不存在则跳过并告警。
 
 ```bash
 python3 scripts/validate_industry_chain.py
@@ -40,18 +49,41 @@ python3 scripts/validate_industry_chain.py --instruments ../tsp-data/instruments
 python3 scripts/validate_industry_chain.py --json
 ```
 
-## 四、待办（按 P0 顺序）
+**取证** `scripts/fetch_main_business.py`（东财 F10，按产品口径优先，失败重试 2 次）
 
-1. **代码存在性校验**：在有 polars 的环境（项目 `uv` 环境）跑一次 `--instruments`，清除退市/写错代码。
-2. **主营构成抓取**（S0-1 后半）：东财 F10 `BusinessAnalysis/PageAjax?code=SH600519`（需 gzip），落 `zygcfx` 的 `MAINOP_TYPE=2` 行；按主营占比给 `solid/pending` 升降级，并回填 `evidence_ref` 与 `report_date`。
-3. **漏项审计**（S0-2）：概念快照 `ext_gn_em` 差集，输出"可能漏项"清单，人工判定留痕。
+```bash
+python3 scripts/fetch_main_business.py                 # 全量 A 股，约 40s
+python3 scripts/fetch_main_business.py --only 688017.SH
+```
+
+机器建议只作参考：关键词命中会漏掉"减速机/齿轴/丝杠副"等同义口径，也会把主营不相关的题材股误判为 solid，所以 `suggested_evidence` 必须人工复核后才写入 `embodied.json`。
+
+## 五、复核要点（本轮踩到的）
+
+- 名称对不上：国茂股份主营是"减速机"（通用工业减速机），机器按"减速器"匹配不到；人工定为 `pending`，因机器人用谐波/RV 不是其主营。
+- 口径太粗：晶晨"销售商品 99.9%"、寒武纪"云端产品线 100%"，无法指认到本环节，定 `pending`。
+- 题材与主营分离：三花/拓普主营仍是制冷件与内饰件，机器人执行器未单独披露 → `pending`（有公告线索，不是 solid）；九号公司首位是电动两轮车 → `concept`。
+- 环节同名不等于相关：埃斯顿、拓斯达主营是工业机器人，归 `mid/humanoid` 只能 `pending`，`down/industrial` 才是 `solid`。
+
+## 六、待办（按 P0 顺序）
+
+1. **代码存在性校验**：在有 polars 的环境跑一次 `--instruments`，清除退市/写错代码。
+2. **季度刷新**：每季重跑 `fetch_main_business.py`，对比 `final_evidence`，主管业务变化时降级并留痕。
+3. **漏项审计**（S0-2）：概念快照 `ext_gn_em` 差集，输出"可能漏项"清单，人工判定。
 4. **加载与聚合服务**、**API**、**页面**：见方案第十节 S1-2 起。
 
-## 五、变更记录
+## 七、变更记录
+
+### 2026-12-16 v0.2.0
+
+- 新增 `scripts/fetch_main_business.py`：抓 59 家 A 股（67 条记录）东财 F10 主营构成，0 失败。
+- 新增 `embodied.main_business.json`（原始数据）与 `embodied.evidence.patch.json`（机器建议 + 人工复核）。
+- 主数据回填：`evidence` 由全 `pending` 变为 solid 32 / pending 27 / concept 8；`evidence_ref` 改为带报告期与占比的可核对文案。
+- 校验仍 PASS；新增 6 条 180 天过期告警（仅 2025 年报口径的公司），属预期。
 
 ### 2026-12-16 v0.1.0
 
 - 新建主数据：14 环节、19 条供应链边、93 条标的记录（84 个去重标的）。
 - 新建 `scripts/validate_industry_chain.py`：8 类规则，纯标准库，标的表校验可降级。
-- 口径决定：A 股证据统一 `pending`，待主营脚本核验后再升 `solid`；海外/未上市只作位置参考，无行情。
+- 口径决定：A 股证据先统一 `pending`，不把"看起来像"写成"真料"；海外/未上市只作位置参考，无行情。
 - 已知差异：方案文档写"80–100 家"，本版为 84 个；缺口集中在需要公告核实的二线公司，不拿题材沾边标的凑数。

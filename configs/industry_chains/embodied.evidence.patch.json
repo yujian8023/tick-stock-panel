@@ -1,0 +1,815 @@
+{
+ "688017.SH": {
+  "up/reducer": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8267,
+   "hits": [
+    "谐波减速器及金属部件 82.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "002472.SZ": {
+  "up/reducer": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0966,
+   "hits": [
+    "减速器及其他 9.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "002896.SZ": {
+  "up/reducer": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2239,
+   "hits": [
+    "精密减速器 22.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "603915.SH": {
+  "up/reducer": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "300258.SZ": {
+  "up/reducer": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "601100.SH": {
+  "up/ball_screw": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "300580.SZ": {
+  "up/ball_screw": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "603667.SH": {
+  "up/ball_screw": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5525,
+   "hits": [
+    "轴承产品 55.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "603009.SH": {
+  "up/ball_screw": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "000837.SZ": {
+  "up/ball_screw": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "300718.SZ": {
+  "up/ball_screw": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "300124.SZ": {
+  "up/motor": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "603728.SH": {
+  "up/motor": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8815,
+   "hits": [
+    "控制电机及其驱动系统 88.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  },
+  "up/dexterous_hand": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "concept",
+   "review_note": "人工复核：仅题材关联"
+  }
+ },
+ "002979.SZ": {
+  "up/motor": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5302,
+   "hits": [
+    "伺服系统类 53.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688160.SH": {
+  "up/motor": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7269,
+   "hits": [
+    "驱动系统 72.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688320.SH": {
+  "up/motor": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688698.SH": {
+  "up/motor": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3571,
+   "hits": [
+    "伺服系统及控制系统 35.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "002892.SZ": {
+  "up/motor": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "300660.SZ": {
+  "up/motor": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7528,
+   "hits": [
+    "MA-电机及组件 28.4%",
+    "步进电机 26.8%",
+    "直流电机 14.9%",
+    "排水电机 5.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688322.SH": {
+  "up/sensor": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4729,
+   "hits": [
+    "传感器 47.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "603662.SH": {
+  "up/sensor": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5232,
+   "hits": [
+    "力学传感器及仪表系列 39.8%",
+    "其他物理量传感器系列-温度 5.9%",
+    "其他物理量传感器系列-光电 4.4%",
+    "其他物理量传感器系列-水质 2.2%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "300007.SZ": {
+  "up/sensor": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2212,
+   "hits": [
+    "传感器 22.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688400.SH": {
+  "up/sensor": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.792,
+   "hits": [
+    "智能视觉装备 40.9%",
+    "视觉系统 25.3%",
+    "视觉器件 13.0%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "603501.SH": {
+  "up/sensor": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688071.SH": {
+  "up/sensor": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "688052.SH": {
+  "up/sensor": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.253,
+   "hits": [
+    "传感器产品 25.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "003021.SZ": {
+  "up/dexterous_hand": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "002050.SZ": {
+  "up/dexterous_hand": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "concept",
+   "review_note": "人工复核：仅题材关联"
+  },
+  "up/joint_module": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "601689.SH": {
+  "up/dexterous_hand": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "concept",
+   "review_note": "人工复核：仅题材关联"
+  },
+  "up/joint_module": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "300100.SZ": {
+  "up/joint_module": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "603305.SH": {
+  "up/joint_module": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "600933.SH": {
+  "up/joint_module": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "301000.SZ": {
+  "up/joint_module": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "002965.SZ": {
+  "up/joint_module": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9814,
+   "hits": [
+    "新能源汽车精密冲压模具和金属结构件 61.7%",
+    "储能设备精密冲压模具和金属结构件 15.4%",
+    "燃油汽车精密冲压模具和金属结构件 13.1%",
+    "通信设备及其他精密冲压模具和金属结构件 8.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "603893.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9914,
+   "hits": [
+    "智能应用处理器芯片 90.4%",
+    "数模混合芯片 7.5%",
+    "其他芯片 1.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688099.SH": {
+  "up/chip": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "300458.SZ": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8689,
+   "hits": [
+    "智能终端应用处理器芯片 86.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688256.SH": {
+  "up/chip": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "603986.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8497,
+   "hits": [
+    "存储芯片 85.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "002747.SZ": {
+  "mid/humanoid": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8296,
+   "hits": [
+    "工业机器人及智能制造系统 83.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  },
+  "mid/mobile": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8296,
+   "hits": [
+    "工业机器人及智能制造系统 83.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "concept",
+   "review_note": "人工复核：仅题材关联"
+  },
+  "down/industrial": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.0,
+   "hits": [
+    "工业机器人及智能制造系统 83.0%",
+    "自动化核心部件及运动控制系统 17.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "002527.SZ": {
+  "mid/humanoid": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2431,
+   "hits": [
+    "机器人产品及系统 24.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "300024.SZ": {
+  "mid/humanoid": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4167,
+   "hits": [
+    "工业机器人 41.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "688165.SH": {
+  "mid/humanoid": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7053,
+   "hits": [
+    "智能机器人 70.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "002698.SZ": {
+  "mid/humanoid": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0352,
+   "hits": [
+    "机器人+ 3.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "concept",
+   "review_note": "人工复核：仅题材关联"
+  },
+  "down/industrial": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0939,
+   "hits": [
+    "环保工艺技术及成套装备 5.9%",
+    "机器人+ 3.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "300607.SZ": {
+  "mid/humanoid": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.549,
+   "hits": [
+    "工业机器人及自动化应用系统 54.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "concept",
+   "review_note": "人工复核：仅题材关联"
+  },
+  "mid/mobile": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.549,
+   "hits": [
+    "工业机器人及自动化应用系统 54.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "concept",
+   "review_note": "人工复核：仅题材关联"
+  },
+  "down/industrial": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.549,
+   "hits": [
+    "工业机器人及自动化应用系统 54.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "002230.SZ": {
+  "mid/control": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "300496.SZ": {
+  "mid/control": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3518,
+   "hits": [
+    "软件开发 33.4%",
+    "软件许可 1.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "688088.SH": {
+  "mid/control": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7866,
+   "hits": [
+    "移动智能终端视觉解决方案 78.7%"
+   ],
+   "report_date": "2026-09-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688343.SH": {
+  "mid/control": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": true,
+   "final_evidence": "pending",
+   "review_note": "人工复核：有业务/公告线索，主营未单独披露或口径未细分"
+  }
+ },
+ "688090.SH": {
+  "down/industrial": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9995,
+   "hits": [
+    "机器人自动化生产线 85.3%",
+    "机器人工作站 9.7%",
+    "机器人配件销售及其他 5.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "300532.SZ": {
+  "down/logistics": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688557.SH": {
+  "down/logistics": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9575,
+   "hits": [
+    "机器人智慧物流系统 95.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "603611.SH": {
+  "down/logistics": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3669,
+   "hits": [
+    "智慧物流业务 36.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "603066.SH": {
+  "down/logistics": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "603486.SH": {
+  "down/service": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5994,
+   "hits": [
+    "服务机器人 59.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "688169.SH": {
+  "down/service": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9992,
+   "hits": [
+    "智能清洁产品及配件 99.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "689009.SH": {
+  "down/service": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1781,
+   "hits": [
+    "服务机器人及配件 17.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "concept",
+   "review_note": "人工复核：仅题材关联"
+  }
+ },
+ "603666.SH": {
+  "down/special": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ },
+ "300853.SZ": {
+  "down/special": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true,
+   "final_evidence": "solid",
+   "review_note": "人工复核：主营首位即本环节"
+  }
+ }
+}
