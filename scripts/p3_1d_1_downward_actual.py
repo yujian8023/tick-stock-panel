@@ -236,6 +236,8 @@ def _summary(rows: list[dict[str, Any]], h: int, cost: float, t0: bool = False) 
         [row[f"{bench_prefix}{h}"] for row in rows if row.get(f"{bench_prefix}{h}") is not None],
         dtype=float,
     )
+    moms = [row["mom20"] for row in rows if row.get("mom20") is not None]
+    revs = [row["rev_abs"] for row in rows if row.get("rev_abs") is not None]
     return {
         "n": int(len(excess)),
         "n_dates": int(len(daily_mean)),
@@ -250,8 +252,8 @@ def _summary(rows: list[dict[str, Any]], h: int, cost: float, t0: bool = False) 
         "mean_bond_ret": float(bond_ret.mean()) if len(bond_ret) else None,
         "mean_bench_ret": float(bench_ret.mean()) if len(bench_ret) else None,
         "mean_event_price": float(np.mean([row["price"] for row in rows])),
-        "mean_event_mom20": float(np.mean([row["mom20"] for row in rows if row.get("mom20") is not None])),
-        "mean_rev_abs": float(np.mean([row["rev_abs"] for row in rows if row.get("rev_abs") is not None])),
+        "mean_event_mom20": float(np.mean(moms)) if moms else None,
+        "mean_rev_abs": float(np.mean(revs)) if revs else None,
     }
 
 
