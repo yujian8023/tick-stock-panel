@@ -695,33 +695,45 @@ function BodyView({
     return <p className="px-1 py-3 text-[11px] text-muted">主数据还没有配置部位映射。</p>
   }
   return (
-    <div className="grid gap-3 md:grid-cols-[210px_1fr]">
-      <div className="rounded border border-border bg-surface/20 p-2">
-        <svg viewBox="0 0 200 400" className="h-[330px] w-full">
-          <g className="text-muted/50" stroke="currentColor" strokeWidth="1.2" fill="none">
-            <circle cx="100" cy="30" r="17" />
-            <path d="M100 47V150" />
-            <path d="M100 150 L86 250 L82 350" />
-            <path d="M100 150 L114 250 L118 350" />
-            <path d="M100 66 L60 130 L52 190" />
-            <path d="M100 66 L140 130 L148 190" />
-          </g>
+    <div className="grid gap-3 md:grid-cols-[320px_1fr]">
+      <div className="mx-auto w-full max-w-[320px]">
+        <div className="relative aspect-[2/3] overflow-hidden rounded-lg border border-border bg-black">
+          <img
+            src="/embodied/body.png"
+            alt="人形机器人部位示意"
+            className="h-full w-full object-cover"
+            draggable={false}
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/70 to-transparent" />
           {parts.map((p) => {
             const active = p.node_ids.some((id) => id === nodeId)
             return (
-              <g
+              <button
                 key={p.no}
-                className={cn('cursor-pointer', active ? 'text-accent' : 'text-sky-400/80')}
+                type="button"
                 onClick={() => onPick(p.node_ids[0])}
+                title={`${p.no}. ${p.name} —— ${p.hint}`}
+                style={{ left: `${p.x}%`, top: `${p.y}%` }}
+                className={cn(
+                  'absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[10px] font-semibold tabular-nums backdrop-blur transition',
+                  active
+                    ? 'border-accent bg-accent text-background shadow-[0_0_0_4px_rgba(59,130,246,0.28)]'
+                    : 'border-sky-300/70 bg-black/70 text-sky-200 hover:scale-110 hover:border-sky-200 hover:text-white',
+                )}
               >
-                <circle cx={p.x * 2} cy={p.y * 4} r={active ? 9 : 7} fill="currentColor" fillOpacity={0.18} stroke="currentColor" strokeWidth="1.2" />
-                <text x={p.x * 2} y={p.y * 4 + 3} textAnchor="middle" fontSize="8" fill="currentColor" stroke="none">
-                  {p.no}
-                </text>
-              </g>
+                {p.no}
+                {active && (
+                  <span className="pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded bg-accent px-1 py-0.5 text-[9px] font-normal text-background">
+                    {p.name}
+                  </span>
+                )}
+              </button>
             )
           })}
-        </svg>
+          <span className="pointer-events-none absolute bottom-1 left-2 text-[9px] text-white/35">
+            人形机器人示意 · 点位对应右侧编号
+          </span>
+        </div>
       </div>
       <div className="grid gap-1.5 sm:grid-cols-2">
         {parts.map((p) => {

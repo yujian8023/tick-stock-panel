@@ -1,7 +1,7 @@
 {
   "chain_id": "embodied",
   "name": "具身智能产业链",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "status": "ready_for_service",
   "updated_at": "2026-12-17",
   "notes": "v0.3.0：新增多视图支持（views/bom_layers）与环节研究口径三字段（moat/substitution/verify），三字段为人工撰写初稿，状态 draft 待校；v0.2.0：67 条 A 股记录已用东财 F10 主营构成核验并人工复核分级（solid 32 / pending 27 / concept 8）。",
@@ -1531,7 +1531,7 @@
         "up/sensor",
         "up/chip"
       ],
-      "x": 50,
+      "x": 48,
       "y": 7
     },
     {
@@ -1542,8 +1542,8 @@
         "up/motor",
         "mid/control"
       ],
-      "x": 26,
-      "y": 25
+      "x": 41.5,
+      "y": 23.5
     },
     {
       "no": 3,
@@ -1552,8 +1552,8 @@
       "node_ids": [
         "up/joint_module"
       ],
-      "x": 74,
-      "y": 30
+      "x": 51,
+      "y": 28
     },
     {
       "no": 4,
@@ -1562,8 +1562,8 @@
       "node_ids": [
         "up/joint_module"
       ],
-      "x": 50,
-      "y": 40
+      "x": 51,
+      "y": 45
     },
     {
       "no": 5,
@@ -1572,8 +1572,8 @@
       "node_ids": [
         "up/dexterous_hand"
       ],
-      "x": 16,
-      "y": 52
+      "x": 76,
+      "y": 58
     },
     {
       "no": 6,
@@ -1582,8 +1582,8 @@
       "node_ids": [
         "up/sensor"
       ],
-      "x": 84,
-      "y": 52
+      "x": 55,
+      "y": 12.5
     },
     {
       "no": 7,
@@ -1592,8 +1592,8 @@
       "node_ids": [
         "up/reducer"
       ],
-      "x": 37,
-      "y": 58
+      "x": 45.5,
+      "y": 60.5
     },
     {
       "no": 8,
@@ -1602,8 +1602,8 @@
       "node_ids": [
         "up/joint_module"
       ],
-      "x": 63,
-      "y": 66
+      "x": 59.5,
+      "y": 50
     },
     {
       "no": 9,
@@ -1612,8 +1612,8 @@
       "node_ids": [
         "up/ball_screw"
       ],
-      "x": 44,
-      "y": 79
+      "x": 58,
+      "y": 72
     },
     {
       "no": 10,
@@ -1622,8 +1622,8 @@
       "node_ids": [
         "up/ball_screw"
       ],
-      "x": 57,
-      "y": 90
+      "x": 46.5,
+      "y": 79
     }
   ]
 }
