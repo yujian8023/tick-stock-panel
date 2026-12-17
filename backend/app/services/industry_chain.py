@@ -104,7 +104,12 @@ def available_chains(data_dir: Path | str | None = None) -> list[dict[str, Any]]
                 "record_count": len(companies),
                 "quoted_count": sum(1 for c in companies if c.get("has_quote")),
                 "evidence_counts": counts,
-                "solid_ratio": round(counts.get("solid", 0) / max(len(companies), 1), 4),
+                # 分母排除「参考」（海外/未上市，不参与取证），与看板口径一致
+                "solid_ratio": round(
+                    counts.get("solid", 0)
+                    / max(len(companies) - counts.get("reference", 0), 1),
+                    4,
+                ),
             }
         )
     return cards
