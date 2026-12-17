@@ -278,8 +278,37 @@ function PoolDrawer({
   onClearNode: () => void
 }) {
   const [showCaliber, setShowCaliber] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
   if (!open) return null
   const hasCaliber = Boolean(activeNode && (activeNode.moat || activeNode.substitution || activeNode.verify))
+  if (collapsed) {
+    return (
+      <button
+        type="button"
+        onClick={() => setCollapsed(false)}
+        title="展开公司池"
+        aria-label="展开公司池"
+        className="fixed right-3 top-14 z-30 flex w-11 flex-col items-center gap-1.5 rounded-xl border border-border bg-surface px-1 py-2 shadow-2xl transition hover:border-accent/60 hover:bg-accent/5"
+      >
+        <ChevronRight className="h-3.5 w-3.5 rotate-180 text-muted" />
+        <span
+          className="mt-0.5 text-[10px] leading-none tracking-[0.08em] text-muted"
+          style={{ writingMode: 'vertical-rl' }}
+        >
+          公司池
+        </span>
+        <span className="text-[11px] font-semibold leading-none text-accent tabular-nums">{total}</span>
+        {activeNode && (
+          <span
+            className="mt-1 max-h-[180px] overflow-hidden text-[10px] leading-relaxed text-muted/80"
+            style={{ writingMode: 'vertical-rl' }}
+          >
+            {activeNode.name}
+          </span>
+        )}
+      </button>
+    )
+  }
   return (
     <aside className="fixed bottom-3 right-3 top-14 z-30 flex w-[452px] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2">
@@ -299,8 +328,17 @@ function PoolDrawer({
         )}
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => setCollapsed(true)}
           className="ml-auto shrink-0 rounded border border-border p-0.5 text-muted hover:text-foreground"
+          aria-label="收起公司池"
+          title="收起为窄条，方便看全页表格"
+        >
+          <ChevronRight className="h-3 w-3" />
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="shrink-0 rounded border border-border p-0.5 text-muted hover:text-foreground"
           aria-label="关闭公司池"
         >
           <X className="h-3 w-3" />
