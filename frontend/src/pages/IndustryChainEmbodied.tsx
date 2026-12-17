@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowDown, ArrowRight, ChevronRight, ClipboardCheck, Layers3, RefreshCw, Rows3 } from 'lucide-react'
+import { ArrowDown, ArrowRight, ChevronRight, ClipboardCheck, Filter, Layers3, RefreshCw, Rows3, X } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import {
@@ -154,11 +154,13 @@ function NodeBox({
   node,
   active,
   onPick,
+  onShowPool,
   onOpenCompany,
 }: {
   node: IndustryChainNodeRow
   active: boolean
   onPick: () => void
+  onShowPool: () => void
   onOpenCompany: (c: { symbol: string; name: string }) => void
 }) {
   const counts = node.evidence_counts
@@ -226,7 +228,7 @@ function NodeBox({
 
       <button
         type="button"
-        onClick={onPick}
+        onClick={onShowPool}
         className="mt-1.5 flex items-center justify-between border-t border-border/60 pt-1.5 text-[10px] text-muted hover:text-accent"
       >
         <span>共 {node.company_count} 家 · 看公司池</span>
@@ -246,10 +248,10 @@ function CompanyTable({
   showQuote: boolean
 }) {
   return (
-    <div className="overflow-x-auto">
+    <div className="max-h-[320px] overflow-auto">
       <table className="w-full min-w-[860px] border-collapse text-xs">
         <thead>
-          <tr className="border-b border-border text-left text-[11px] text-muted [&>th]:whitespace-nowrap">
+          <tr className="sticky top-0 z-10 border-b border-border bg-surface text-left text-[11px] text-muted [&>th]:whitespace-nowrap">
             <th className="py-1.5 pr-2 font-normal">名称 / 代码</th>
             <th className="py-1.5 pr-2 font-normal">环节</th>
             <th className="py-1.5 pr-2 font-normal">角色</th>
@@ -356,11 +358,13 @@ function BomView({
   board,
   nodeId,
   onPick,
+  onShowPool,
   onOpenCompany,
 }: {
   board: IndustryChainBoard
   nodeId: string | null
   onPick: (id: string) => void
+  onShowPool: (id: string) => void
   onOpenCompany: (c: { symbol: string; name: string }) => void
 }) {
   const byId = new Map(board.nodes.map((n) => [n.node_id, n]))
@@ -393,6 +397,7 @@ function BomView({
                       node={node}
                       active={node.node_id === nodeId}
                       onPick={() => onPick(node.node_id)}
+                      onShowPool={() => onShowPool(node.node_id)}
                       onOpenCompany={onOpenCompany}
                     />
                   </Fragment>
@@ -818,12 +823,25 @@ export function IndustryChainEmbodied() {
     }
   }
 
+  // 滚动用 center：公司池上下都留出上下文，不再把全景整片顶出屏幕
+  const gotoPool = () => {
+    requestAnimationFrame(() =>
+      poolRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    )
+  }
+
+  // 选环节只改筛选，不搬动页面；要看公司池时由调用方显式指定 scroll
   const pickNode = (id: string, scroll = false) => {
     setNodeId((cur) => (cur === id ? null : id))
     setPage(1)
-    if (scroll) {
-      requestAnimationFrame(() => poolRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-    }
+    if (scroll) gotoPool()
+  }
+
+  // 明确要看「这一环的公司」：保证筛到该环节（不 toggle），再滚到池子
+  const selectAndPool = (id: string) => {
+    setNodeId(id)
+    setPage(1)
+    gotoPool()
   }
 
   return (
@@ -997,7 +1015,7 @@ export function IndustryChainEmbodied() {
                   <button
                     key={n.node_id}
                     type="button"
-                    onClick={() => pickNode(n.node_id, true)}
+                    onClick={() => pickNode(n.node_id)}
                     className={cn(
                       'flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] transition',
                       active
@@ -1018,15 +1036,43 @@ export function IndustryChainEmbodied() {
             )}
           </div>
 
+          {/* 选中环节后的筛选回执：不跳页也能确认筛了谁、多少条；想看明细再点右下角 */}
+          {activeNode && (
+            <div className="flex flex-wrap items-center gap-2 rounded border border-accent/30 bg-accent/5 px-2 py-1 text-[11px]">
+              <Filter className="h-3 w-3 text-accent" />
+              <span className="text-foreground">已筛 {activeNode.name}</span>
+              <span className="text-muted">
+                {total} 条 · 真三高 {activeNode.sangao.tiers.true3} · 准三高 {activeNode.sangao.tiers.quasi2}
+              </span>
+              <button
+                type="button"
+                onClick={() => pickNode(activeNode.node_id)}
+                className="flex items-center gap-0.5 rounded border border-border px-1 text-[10px] text-muted hover:text-foreground"
+              >
+                <X className="h-2.5 w-2.5" />
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={gotoPool}
+                className="ml-auto flex items-center gap-0.5 text-accent hover:underline"
+              >
+                看公司池
+                <ArrowDown className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+
           {view === 'bom' && board.data ? (
             <BomView
               board={board.data}
               nodeId={nodeId}
-              onPick={(id) => pickNode(id, true)}
+              onPick={(id) => pickNode(id)}
+              onShowPool={selectAndPool}
               onOpenCompany={(c) => setPreview({ symbol: c.symbol, name: c.name })}
             />
           ) : view === 'body' && board.data ? (
-            <BodyView board={board.data} nodeId={nodeId} onPick={(id) => pickNode(id, true)} />
+            <BodyView board={board.data} nodeId={nodeId} onPick={(id) => pickNode(id)} />
           ) : view === 'bubble' ? (
             <BubbleView
               rows={allList.data?.items ?? []}
@@ -1071,7 +1117,8 @@ export function IndustryChainEmbodied() {
                         <NodeBox
                           node={node}
                           active={node.node_id === nodeId}
-                          onPick={() => pickNode(node.node_id, true)}
+                          onPick={() => pickNode(node.node_id)}
+                          onShowPool={() => selectAndPool(node.node_id)}
                           onOpenCompany={(c) => setPreview({ symbol: c.symbol, name: c.name })}
                         />
                       </Fragment>
@@ -1096,7 +1143,7 @@ export function IndustryChainEmbodied() {
         </section>
 
         {board.data && view !== 'bubble' && (
-          <SangaoTable nodes={board.data.nodes} onPick={(id) => pickNode(id, true)} />
+          <SangaoTable nodes={board.data.nodes} onPick={(id) => pickNode(id)} />
         )}
 
         {/* 公司池 */}
