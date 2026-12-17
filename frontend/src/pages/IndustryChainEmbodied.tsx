@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowRight, ChevronRight, ClipboardCheck, Filter, Layers3, RefreshCw, Rows3, X } from 'lucide-react'
@@ -238,22 +238,213 @@ function NodeBox({
   )
 }
 
+function PoolDrawer({
+  open,
+  onClose,
+  activeNode,
+  draftFields,
+  rows,
+  loading,
+  total,
+  page,
+  maxPage,
+  onPage,
+  evidence,
+  onEvidence,
+  sort,
+  onSort,
+  showQuote,
+  onShowQuote,
+  onOpenCompany,
+  onClearNode,
+}: {
+  open: boolean
+  onClose: () => void
+  activeNode?: IndustryChainNodeRow
+  draftFields?: string[]
+  rows: IndustryChainCompanyRow[]
+  loading: boolean
+  total: number
+  page: number
+  maxPage: number
+  onPage: (next: number) => void
+  evidence?: IndustryChainEvidence
+  onEvidence: (level: IndustryChainEvidence) => void
+  sort: SortKey
+  onSort: (key: SortKey) => void
+  showQuote: boolean
+  onShowQuote: () => void
+  onOpenCompany: (c: { symbol: string; name: string }) => void
+  onClearNode: () => void
+}) {
+  const [showCaliber, setShowCaliber] = useState(false)
+  if (!open) return null
+  const hasCaliber = Boolean(activeNode && (activeNode.moat || activeNode.substitution || activeNode.verify))
+  return (
+    <aside className="fixed bottom-3 right-3 top-14 z-30 flex w-[452px] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
+      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+        <Layers3 className="h-3.5 w-3.5 text-accent" />
+        <span className="truncate text-xs font-medium">
+          {activeNode ? `${activeNode.name} · 公司池` : '全部公司池'}
+        </span>
+        <span className="shrink-0 text-[11px] text-muted">共 {total} 条</span>
+        {activeNode && (
+          <button
+            type="button"
+            onClick={onClearNode}
+            className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted hover:text-foreground"
+          >
+            看全链
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className="ml-auto shrink-0 rounded border border-border p-0.5 text-muted hover:text-foreground"
+          aria-label="关闭公司池"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-1.5">
+        {(['solid', 'pending', 'concept'] as const).map((level) => (
+          <button
+            key={level}
+            type="button"
+            onClick={() => onEvidence(level)}
+            className={cn(
+              'rounded border px-1.5 py-0.5 text-[10px]',
+              evidence === level ? EVIDENCE_CLASS[level] : 'border-border text-muted hover:text-foreground',
+            )}
+          >
+            {EVIDENCE_TEXT[level]}
+          </button>
+        ))}
+        <span className="mx-0.5 h-3 w-px bg-border" />
+        {[...SORTS, ...(showQuote ? QUOTE_SORTS : [])].map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            onClick={() => onSort(s.key)}
+            className={cn(
+              'rounded border px-1.5 py-0.5 text-[10px]',
+              sort === s.key ? 'border-accent/60 bg-accent/10 text-accent' : 'border-border text-muted hover:text-foreground',
+            )}
+          >
+            {s.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={onShowQuote}
+          className={cn(
+            'rounded border px-1.5 py-0.5 text-[10px]',
+            showQuote ? 'border-border text-muted' : 'border-border/60 text-muted/70 hover:text-foreground',
+          )}
+          title="产业研究默认不按涨跌组织，需要对照价格时再打开"
+        >
+          {showQuote ? '隐藏行情' : '显示行情'}
+        </button>
+        {hasCaliber && (
+          <button
+            type="button"
+            onClick={() => setShowCaliber((v) => !v)}
+            className="ml-auto rounded border border-border px-1.5 py-0.5 text-[10px] text-muted hover:text-foreground"
+          >
+            研究口径 {showCaliber ? '▲' : '▼'}
+          </button>
+        )}
+      </div>
+
+      {showCaliber && activeNode && (
+        <div className="space-y-1.5 border-b border-border bg-base/40 px-3 py-2 text-[10px] leading-relaxed">
+          <div>
+            <span className="mr-1 text-muted">卡点</span>
+            {draftFields?.includes('moat') && <span className="mr-1 text-amber-500">待校</span>}
+            <span className="text-foreground/85">{activeNode.moat ?? '—'}</span>
+          </div>
+          <div>
+            <span className="mr-1 text-muted">替代阶段</span>
+            {activeNode.substitution && (
+              <span
+                className={cn(
+                  'mr-1 rounded border px-1 text-[9px]',
+                  SUBSTITUTION_CLASS[activeNode.substitution.stage] ?? 'border-border text-muted',
+                )}
+              >
+                {SUBSTITUTION_TEXT[activeNode.substitution.stage] ?? activeNode.substitution.stage}
+              </span>
+            )}
+            <span className="text-foreground/85">{activeNode.substitution?.note ?? '—'}</span>
+          </div>
+          <div>
+            <span className="mr-1 text-muted">怎么验证</span>
+            {draftFields?.includes('verify') && <span className="mr-1 text-amber-500">待校</span>}
+            <span className="text-foreground/85">{activeNode.verify ?? '—'}</span>
+          </div>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex-1 py-10 text-center text-xs text-muted">加载中…</div>
+      ) : (
+        <CompanyTable
+          rows={rows}
+          showQuote={showQuote}
+          compact
+          showNode={!activeNode}
+          onOpen={(row) => onOpenCompany({ symbol: row.symbol, name: row.name })}
+        />
+      )}
+
+      <div className="flex items-center justify-between border-t border-border px-3 py-1.5 text-[11px] text-muted">
+        <span>
+          第 {page}/{maxPage} 页
+        </span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => onPage(Math.max(1, page - 1))}
+            className="rounded border border-border px-2 py-0.5 disabled:opacity-40"
+          >
+            上一页
+          </button>
+          <button
+            type="button"
+            disabled={page >= maxPage}
+            onClick={() => onPage(Math.min(maxPage, page + 1))}
+            className="rounded border border-border px-2 py-0.5 disabled:opacity-40"
+          >
+            下一页
+          </button>
+        </div>
+      </div>
+    </aside>
+  )
+}
+
 function CompanyTable({
   rows,
   onOpen,
   showQuote,
+  showNode = true,
+  compact = false,
 }: {
   rows: IndustryChainCompanyRow[]
   onOpen: (row: IndustryChainCompanyRow) => void
   showQuote: boolean
+  showNode?: boolean
+  compact?: boolean
 }) {
   return (
-    <div className="max-h-[320px] overflow-auto">
-      <table className="w-full min-w-[860px] border-collapse text-xs">
+    <div className={cn('overflow-auto', compact ? 'flex-1' : 'max-h-[320px]')}>
+      <table className={cn('w-full border-collapse text-xs', compact ? 'min-w-[430px]' : 'min-w-[860px]')}>
         <thead>
           <tr className="sticky top-0 z-10 border-b border-border bg-surface text-left text-[11px] text-muted [&>th]:whitespace-nowrap">
             <th className="py-1.5 pr-2 font-normal">名称 / 代码</th>
-            <th className="py-1.5 pr-2 font-normal">环节</th>
+            {showNode && <th className="py-1.5 pr-2 font-normal">环节</th>}
             <th className="py-1.5 pr-2 font-normal">角色</th>
             <th className="py-1.5 pr-2 font-normal">证据</th>
             <th className="py-1.5 pr-2 font-normal">三高</th>
@@ -266,7 +457,7 @@ function CompanyTable({
                 <th className="py-1.5 pr-2 text-right font-normal">20日均额</th>
               </>
             )}
-            <th className="py-1.5 font-normal">证据来源</th>
+            {!compact && <th className="py-1.5 font-normal">证据来源</th>}
           </tr>
         </thead>
         <tbody>
@@ -298,7 +489,7 @@ function CompanyTable({
                   </button>
                   <span className="ml-2 text-[11px] text-muted">{row.symbol}</span>
                 </td>
-                <td className="py-1.5 pr-2 text-muted">{row.node_name}</td>
+                {showNode && <td className="py-1.5 pr-2 text-muted">{row.node_name}</td>}
                 <td className="py-1.5 pr-2">
                   <span className={cn('text-[11px]', row.role === 'leader' ? 'text-foreground' : 'text-muted')}>
                     {ROLE_TEXT[row.role] ?? row.role}
@@ -335,15 +526,17 @@ function CompanyTable({
                     <td className="py-1.5 pr-2 text-right tabular-nums text-muted">{fmtBigNum(row.amount_avg20)}</td>
                   </>
                 )}
-                <td className="max-w-[300px] truncate py-1.5 text-[11px] text-muted" title={row.evidence_ref}>
-                  {row.evidence_ref}
-                </td>
+                {!compact && (
+                  <td className="max-w-[300px] truncate py-1.5 text-[11px] text-muted" title={row.evidence_ref}>
+                    {row.evidence_ref}
+                  </td>
+                )}
               </tr>
             )
           })}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={showQuote ? 11 : 6} className="py-8 text-center text-muted">
+              <td colSpan={(showNode ? 1 : 0) + (compact ? 4 : 5) + (showQuote ? 5 : 0)} className="py-8 text-center text-muted">
                 没有匹配的标的，换个环节或证据等级试试
               </td>
             </tr>
@@ -747,7 +940,7 @@ export function IndustryChainEmbodied() {
   const [view, setView] = useState<'tier' | 'bom' | 'body' | 'bubble'>('tier')
   const [showQuote, setShowQuote] = useState(false)
   const [auditKey, setAuditKey] = useState<string | null>(null)
-  const poolRef = useRef<HTMLDivElement>(null)
+  const [poolOpen, setPoolOpen] = useState(false)
 
   const board = useQuery({
     queryKey: QK.industryChainBoard(chainId),
@@ -823,25 +1016,19 @@ export function IndustryChainEmbodied() {
     }
   }
 
-  // 滚动用 center：公司池上下都留出上下文，不再把全景整片顶出屏幕
-  const gotoPool = () => {
-    requestAnimationFrame(() =>
-      poolRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
-    )
-  }
-
-  // 选环节只改筛选，不搬动页面；要看公司池时由调用方显式指定 scroll
-  const pickNode = (id: string, scroll = false) => {
+  // 只切高亮，页面完全不动
+  const toggleNode = (id: string) => {
     setNodeId((cur) => (cur === id ? null : id))
     setPage(1)
-    if (scroll) gotoPool()
   }
 
-  // 明确要看「这一环的公司」：保证筛到该环节（不 toggle），再滚到池子
-  const selectAndPool = (id: string) => {
-    setNodeId(id)
-    setPage(1)
-    gotoPool()
+  // 要看名单：筛到该环节并在右侧抽屉里展开，不改变页面滚动位置
+  const openPool = (id?: string | null) => {
+    if (id !== undefined) {
+      setNodeId(id)
+      setPage(1)
+    }
+    setPoolOpen(true)
   }
 
   return (
@@ -854,17 +1041,30 @@ export function IndustryChainEmbodied() {
             : '产业研究 · 加载中'
         }
         right={
-          <button
-            type="button"
-            onClick={() => {
-              void board.refetch()
-              void list.refetch()
-            }}
-            className="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', (board.isFetching || list.isFetching) && 'animate-spin')} />
-            刷新
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openPool()}
+              className={cn(
+                'flex items-center gap-1 rounded border px-2 py-1 text-xs',
+                poolOpen ? 'border-accent/60 bg-accent/10 text-accent' : 'border-border text-muted hover:text-foreground',
+              )}
+            >
+              <Rows3 className="h-3.5 w-3.5" />
+              公司池 {total}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void board.refetch()
+                void list.refetch()
+              }}
+              className="flex items-center gap-1 rounded border border-border px-2 py-1 text-xs text-muted hover:text-foreground"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', (board.isFetching || list.isFetching) && 'animate-spin')} />
+              刷新
+            </button>
+          </div>
         }
       />
 
@@ -1015,7 +1215,7 @@ export function IndustryChainEmbodied() {
                   <button
                     key={n.node_id}
                     type="button"
-                    onClick={() => pickNode(n.node_id)}
+                    onClick={() => openPool(n.node_id)}
                     className={cn(
                       'flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] transition',
                       active
@@ -1046,20 +1246,22 @@ export function IndustryChainEmbodied() {
               </span>
               <button
                 type="button"
-                onClick={() => pickNode(activeNode.node_id)}
+                onClick={() => toggleNode(activeNode.node_id)}
                 className="flex items-center gap-0.5 rounded border border-border px-1 text-[10px] text-muted hover:text-foreground"
               >
                 <X className="h-2.5 w-2.5" />
                 取消
               </button>
-              <button
-                type="button"
-                onClick={gotoPool}
-                className="ml-auto flex items-center gap-0.5 text-accent hover:underline"
-              >
-                看公司池
-                <ArrowDown className="h-3 w-3" />
-              </button>
+              {!poolOpen && (
+                <button
+                  type="button"
+                  onClick={() => openPool()}
+                  className="ml-auto flex items-center gap-0.5 text-accent hover:underline"
+                >
+                  看名单
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              )}
             </div>
           )}
 
@@ -1067,12 +1269,12 @@ export function IndustryChainEmbodied() {
             <BomView
               board={board.data}
               nodeId={nodeId}
-              onPick={(id) => pickNode(id)}
-              onShowPool={selectAndPool}
+              onPick={(id) => openPool(id)}
+              onShowPool={(id) => openPool(id)}
               onOpenCompany={(c) => setPreview({ symbol: c.symbol, name: c.name })}
             />
           ) : view === 'body' && board.data ? (
-            <BodyView board={board.data} nodeId={nodeId} onPick={(id) => pickNode(id)} />
+            <BodyView board={board.data} nodeId={nodeId} onPick={(id) => openPool(id)} />
           ) : view === 'bubble' ? (
             <BubbleView
               rows={allList.data?.items ?? []}
@@ -1117,8 +1319,8 @@ export function IndustryChainEmbodied() {
                         <NodeBox
                           node={node}
                           active={node.node_id === nodeId}
-                          onPick={() => pickNode(node.node_id)}
-                          onShowPool={() => selectAndPool(node.node_id)}
+                          onPick={() => toggleNode(node.node_id)}
+                          onShowPool={() => openPool(node.node_id)}
                           onOpenCompany={(c) => setPreview({ symbol: c.symbol, name: c.name })}
                         />
                       </Fragment>
@@ -1143,161 +1345,51 @@ export function IndustryChainEmbodied() {
         </section>
 
         {board.data && view !== 'bubble' && (
-          <SangaoTable nodes={board.data.nodes} onPick={(id) => pickNode(id)} />
+          <SangaoTable nodes={board.data.nodes} onPick={(id) => openPool(id)} />
         )}
 
-        {/* 公司池 */}
-        <section ref={poolRef} className="scroll-mt-2 rounded-lg border border-border bg-panel">
-          <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-            <span className="text-xs font-medium">
-              {activeNode ? `${activeNode.name} · 公司池` : '全部公司池'}
-            </span>
-            <span className="text-[11px] text-muted">共 {total} 条</span>
-            {nodeId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setNodeId(null)
-                  setPage(1)
-                }}
-                className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted hover:text-foreground"
-              >
-                清除环节筛选
-              </button>
-            )}
-            <div className="ml-auto flex items-center gap-1">
-              {(['solid', 'pending', 'concept'] as const).map((level) => (
-                <button
-                  key={level}
-                  type="button"
-                  onClick={() => {
-                    setEvidence((cur) => (cur === level ? undefined : level))
-                    setPage(1)
-                  }}
-                  className={cn(
-                    'rounded border px-1.5 py-0.5 text-[10px]',
-                    evidence === level ? EVIDENCE_CLASS[level] : 'border-border text-muted hover:text-foreground',
-                  )}
-                >
-                  {EVIDENCE_TEXT[level]}
-                </button>
-              ))}
-              <span className="mx-1 h-3 w-px bg-border" />
-              {[...SORTS, ...(showQuote ? QUOTE_SORTS : [])].map((s) => (
-                <button
-                  key={s.key}
-                  type="button"
-                  onClick={() => {
-                    setSort(s.key)
-                    setPage(1)
-                  }}
-                  className={cn(
-                    'rounded border px-1.5 py-0.5 text-[10px]',
-                    sort === s.key ? 'border-accent/60 bg-accent/10 text-accent' : 'border-border text-muted hover:text-foreground',
-                  )}
-                >
-                  {s.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowQuote((v) => {
-                    const next = !v
-                    if (!next && (sort === 'pct_chg' || sort === 'pct_20d' || sort === 'amount')) setSort('sangao')
-                    return next
-                  })
-                }}
-                className={cn(
-                  'rounded border px-1.5 py-0.5 text-[10px]',
-                  showQuote ? 'border-border text-muted' : 'border-border/60 text-muted/70 hover:text-foreground',
-                )}
-                title="产业研究默认不按涨跌组织，需要对照价格时再打开"
-              >
-                {showQuote ? '隐藏行情' : '显示行情'}
-              </button>
-            </div>
-          </div>
-
-          {activeNode && (activeNode.moat || activeNode.substitution || activeNode.verify) && (
-            <div className="grid gap-2 border-b border-border bg-surface/30 px-3 py-2 text-[11px] md:grid-cols-3">
-              <div>
-                <div className="mb-0.5 flex items-center gap-1 text-[10px] text-muted">
-                  卡点
-                  {board.data?.chain.draft_fields?.includes('moat') && (
-                    <span className="rounded border border-amber-500/40 px-1 text-[9px] text-amber-500">待校</span>
-                  )}
-                </div>
-                <p className="leading-relaxed text-foreground/85">{activeNode.moat ?? '—'}</p>
-              </div>
-              <div>
-                <div className="mb-0.5 flex items-center gap-1 text-[10px] text-muted">
-                  替代阶段
-                  {activeNode.substitution && (
-                    <span
-                      className={cn(
-                        'rounded border px-1 text-[9px]',
-                        SUBSTITUTION_CLASS[activeNode.substitution.stage] ?? 'border-border text-muted',
-                      )}
-                    >
-                      {SUBSTITUTION_TEXT[activeNode.substitution.stage] ?? activeNode.substitution.stage}
-                    </span>
-                  )}
-                </div>
-                <p className="leading-relaxed text-foreground/85">{activeNode.substitution?.note ?? '—'}</p>
-              </div>
-              <div>
-                <div className="mb-0.5 flex items-center gap-1 text-[10px] text-muted">
-                  怎么验证
-                  {board.data?.chain.draft_fields?.includes('verify') && (
-                    <span className="rounded border border-amber-500/40 px-1 text-[9px] text-amber-500">待校</span>
-                  )}
-                </div>
-                <p className="leading-relaxed text-foreground/85">{activeNode.verify ?? '—'}</p>
-              </div>
-            </div>
-          )}
-
-          {list.isLoading ? (
-            <div className="py-10 text-center text-xs text-muted">加载中…</div>
-          ) : (
-            <CompanyTable
-              rows={list.data?.items ?? []}
-              showQuote={showQuote}
-              onOpen={(row) => setPreview({ symbol: row.symbol, name: row.name })}
-            />
-          )}
-
-          <div className="flex items-center justify-between border-t border-border px-3 py-2 text-[11px] text-muted">
-            <span>
-              第 {page}/{maxPage} 页
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="rounded border border-border px-2 py-0.5 disabled:opacity-40"
-              >
-                上一页
-              </button>
-              <button
-                type="button"
-                disabled={page >= maxPage}
-                onClick={() => setPage((p) => Math.min(maxPage, p + 1))}
-                className="rounded border border-border px-2 py-0.5 disabled:opacity-40"
-              >
-                下一页
-              </button>
-            </div>
-          </div>
-        </section>
 
         <p className="pb-2 text-[10px] leading-relaxed text-muted">
           {board.data?.disclaimer ??
             '环节划分为人工维护的研究框架，证据等级来自公开披露的主营构成；不构成投资建议。'}
         </p>
       </div>
+
+      <PoolDrawer
+        open={poolOpen}
+        onClose={() => setPoolOpen(false)}
+        activeNode={activeNode}
+        draftFields={board.data?.chain.draft_fields}
+        rows={list.data?.items ?? []}
+        loading={list.isLoading}
+        total={total}
+        page={page}
+        maxPage={maxPage}
+        onPage={setPage}
+        evidence={evidence}
+        onEvidence={(level) => {
+          setEvidence((cur) => (cur === level ? undefined : level))
+          setPage(1)
+        }}
+        sort={sort}
+        onSort={(key) => {
+          setSort(key)
+          setPage(1)
+        }}
+        showQuote={showQuote}
+        onShowQuote={() => {
+          setShowQuote((v) => {
+            const next = !v
+            if (!next && (sort === 'pct_chg' || sort === 'pct_20d' || sort === 'amount')) setSort('sangao')
+            return next
+          })
+        }}
+        onOpenCompany={(c) => setPreview(c)}
+        onClearNode={() => {
+          setNodeId(null)
+          setPage(1)
+        }}
+      />
 
       <StockPreviewDialog
         symbol={preview?.symbol ?? null}
