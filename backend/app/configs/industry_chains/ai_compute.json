@@ -1,10 +1,10 @@
 {
  "chain_id": "ai_compute",
  "name": "AI 算力产业链",
- "version": "0.2.0",
+ "version": "0.2.1",
  "status": "draft",
  "updated_at": "2026-12-17",
- "notes": "12 环节由参考站 528 个 segment 归并而来；证据先统一 pending，逐家跑东财 F10 主营构成后升级。 2026-12-17 补入长鑫科技（688825.SH，7 月科创板上市，DRAM 原厂）。 2026-12-17 新增 band 视图（权重迁移带，五档，环节内可分化）。",
+ "notes": "12 环节由参考站 528 个 segment 归并而来；证据先统一 pending，逐家跑东财 F10 主营构成后升级。 2026-12-17 补入长鑫科技（688825.SH，7 月科创板上市，DRAM 原厂）。 2026-12-17 新增 band 视图（权重迁移带，五档，环节内可分化）。 2026-12-17 补入海外参考 Lumentum（LITE.US）。",
  "nodes": [
   {
    "node_id": "up/chip",
@@ -1800,6 +1800,18 @@
    "role": "reference",
    "evidence": "reference",
    "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+   "report_date": null,
+   "market": "US",
+   "has_quote": false,
+   "updated_at": "2026-12-17"
+  },
+  {
+   "symbol": "LITE.US",
+   "name": "Lumentum",
+   "node_id": "mid/optical",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "海外/未在 A 股上市，仅作位置参考（EML 光芯片与数据中心光互联），无行情与财务",
    "report_date": null,
    "market": "US",
    "has_quote": false,
