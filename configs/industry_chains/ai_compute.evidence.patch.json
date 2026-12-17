@@ -3661,5 +3661,56 @@
    "report_date": null,
    "reviewed": false
   }
+ },
+ "000070.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002008.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600171.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9934,
+   "hits": [
+    "集成电路销售 99.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688181.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9813,
+   "hits": [
+    "显示材料 93.6%",
+    "有机合成材料 3.2%",
+    "半导体材料 1.2%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688291.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
  }
 }

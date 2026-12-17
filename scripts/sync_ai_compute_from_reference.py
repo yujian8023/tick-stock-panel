@@ -26,6 +26,7 @@ REF_FILE = ROOT.parent / "reference/ainiusq/ai_levels_feed.js"
 CHAIN_KEYWORDS = [
     "AI算力", "AI基建", "英伟达链", "昇腾链", "海力士", "三星链",
     "长江存储链", "长鑫存储链", "康宁玻璃基板", "AI核电", "先进封装/HBM",
+    "科技扩库",
 ]
 
 # 排除项：语义上不属于 AI 算力 12 环节（归「全球电力」「资源材料」「具身」等链）
@@ -63,7 +64,7 @@ RULES: list[tuple[list[str], str]] = [
     # 材料
     (["光刻胶", "特气", "电子气体", "氪气", "硅烷", "DCS", "WF6", "湿电子化学品", "硫酸", "磷酸", "氢氟酸", "BOE", "超纯水", "UPW", "抛光树脂", "RO膜", "靶材", "硅片", "SiC", "碳化硅", "衬底", "塑封料", "底填胶", "硅微粉", "前驱体", "掩膜版", "光罩", "红磷", "磷化铟", "InP", "GaAs", "镓", "锗", "铟", "药水", "电镀液", "焊料", "助焊剂", "空分", "稀有气体", "工艺系统", "材料"], "up/material"),
     # 芯片
-    (["GPU", "ASIC", "CPU", "SoC", "FPGA", "RISC-V", "交换芯片", "以太网", "算力芯片", "代工", "晶圆", "IP"], "up/chip"),
+    (["GPU", "ASIC", "CPU", "SoC", "FPGA", "RISC-V", "交换芯片", "以太网", "算力芯片", "模拟芯片", "电源芯片", "代工", "晶圆", "IP"], "up/chip"),
     # 存储
     (["HBM", "存储", "内存", "SSD", "MRAM", "相变", "DRAM"], "up/memory"),
     # 服务器整机
@@ -148,6 +149,36 @@ OVERRIDE: dict[str, str | None] = {
     "000733": None, "688411": None,
     "000158": None, "002065": None, "002230": None, "002657": None, "002843": None,
     "300229": None, "300339": None,
+    # —— 参考站 segment 标粗、按主业归位的 A 股漏项 ——
+    "002008": "up/equipment",   # 大族激光：PCB 激光钻孔/切割
+    "600171": "up/chip",        # 上海贝岭：电源管理/计量芯片
+    "688181": "up/material",    # 八亿时空：液晶/光刻胶树脂
+    "688291": "up/equipment",   # 金橙子：激光加工控制系统
+    "000070": "mid/optical",    # 特发信息：光纤光缆
+    "600885": "mid/power",      # 宏发股份：继电器（服务器电源/配电）
+    "688653": None,             # 康希通信：WiFi 射频前端，不是算力芯片
+}
+
+# 已在池内、但环节归错的，按主业纠正（参考站 segment 把设备/材料都塞进「先进封装」「AI服务器」）
+NODE_FIX: dict[str, str] = {
+    "002916": "mid/pcb",       # 深南电路：PCB
+    "002409": "up/material",   # 雅克科技：电子特气/前驱体
+    "300666": "up/material",   # 江丰电子：高纯溅射靶材
+    "688535": "up/material",   # 华海诚科：塑封料/底填
+    "688630": "up/equipment",  # 芯碁微装：直写光刻设备
+    "688200": "up/equipment",  # 华峰测控：测试机
+    "688037": "up/equipment",  # 芯源微：涂胶显影/清洗
+    "300395": "up/material",   # 菲利华：石英玻璃材料
+    "688233": "up/material",   # 神工股份：硅材料/硅零部件
+    "688432": "up/material",   # 有研硅：硅材料
+    "603688": "up/material",   # 石英股份：高纯石英砂
+    "603690": "up/equipment",  # 至纯科技：高纯工艺系统
+    "835179": "up/equipment",  # 凯德石英：石英件
+    "300249": "mid/cooling",   # 依米康：机房温控
+    "603912": "mid/cooling",   # 佳力图：机房精密空调
+    "872808": "mid/cooling",   # 曙光数创：液冷
+    "300499": "mid/cooling",   # 高澜股份：液冷
+    "300846": "down/idc",      # 首都在线：IDC/云
 }
 
 
@@ -165,6 +196,38 @@ def to_symbol(code: str) -> str:
     return f"{code}.BJ"
 
 
+MARKET_CODE = {
+    "美股": "US", "美股ADR": "US", "美股OTC": "US", "美股·OTC场外": "US", "美股/已退市": "US",
+    "美股·已退市": "US", "台湾": "TW", "台股": "TW", "日本": "JP", "日股": "JP", "韩国": "KR",
+    "港股": "HK", "德国": "EU", "欧洲": "EU", "瑞士": "EU", "法国": "EU", "英国": "EU",
+    "瑞典": "EU", "比利时": "EU", "奥地利": "EU", "澳大利亚": "EU", "澳洲": "EU", "新加坡": "EU",
+    "加拿大": "EU", "加拿大/美股": "EU", "韩国/未上市": "UNLISTED", "台湾/未上市": "UNLISTED",
+    "日本/未上市": "UNLISTED", "日本/退市": "UNLISTED", "德国/未上市": "UNLISTED",
+    "参考·已停产": "UNLISTED", "港股·已退市": "UNLISTED", "英国·已退市": "UNLISTED",
+    "美股/已退市": "UNLISTED", "美股·已退市": "UNLISTED",
+}
+GONE = ("已退市", "未上市", "已停产")
+
+
+def to_overseas_symbol(code: str, market: str) -> str:
+    if code.endswith(".HK"):
+        return code.split(".")[0].zfill(5) + ".HK"
+    if "." in code:
+        return code
+    mc = MARKET_CODE.get(market, "EU")
+    if mc == "US":
+        return f"{code}.US"
+    if mc == "KR":
+        return f"{code}.KS"
+    if mc == "TW":
+        return f"{code}.TW"
+    if mc == "HK":
+        return code.zfill(5) + ".HK"
+    if mc == "JP":
+        return f"{code}.T"
+    return code
+
+
 def map_segment(seg: str) -> str | None:
     for kw in EXCLUDE:
         if kw in seg:
@@ -176,10 +239,49 @@ def map_segment(seg: str) -> str | None:
     return None
 
 
+PREF = {"美股ADR": 3, "美股OTC": 4, "美股·OTC场外": 4}
+
+# 海外个别按主业改归（参考站 segment 归类偏宽）
+NAME_FIX = {
+    "2CRSi": "down/server",      # 法国 AI 服务器
+    "Uyemura": "up/material",    # 上村工业：电镀化学品
+    "JX金属": "up/material",     # 靶材/铜箔/化合物半导体材料
+    "Taiyo Holdings": "up/material",  # 太阳控股：阻焊油墨
+}
+
+
+def collect_overseas(stocks: list[dict]) -> list[dict]:
+    """海外标的：按公司名去重（同名优先本土上市地，其次 ADR）。"""
+    best: dict[str, dict] = {}
+    for x in stocks:
+        mk = x.get("market", "")
+        if mk in ("A股", "A股·待上市", "ETF", "指数", "加密", "美股·查无此票"):
+            continue
+        if not mk:
+            continue
+        node = OVERRIDE[x["code"]] if x["code"] in OVERRIDE else map_segment(x.get("segment", ""))
+        node = NAME_FIX.get(x["name"], node)
+        if not node:
+            continue
+        rec = {
+            "symbol": to_overseas_symbol(x["code"], mk), "name": x["name"], "node_id": node,
+            "market": MARKET_CODE.get(mk, "EU"), "segment": x.get("segment", ""),
+            "gone": any(g in mk for g in GONE),
+        }
+        old = best.get(x["name"])
+        if old is None or PREF.get(mk, 0) < PREF.get(old["_raw_market"], 0):
+            rec["_raw_market"] = mk
+            if old is not None:
+                rec["_raw_market"] = old["_raw_market"] if PREF.get(old["_raw_market"], 0) < PREF.get(mk, 0) else mk
+            best[x["name"]] = rec
+    return list(best.values())
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", help="把待补清单写到指定文件")
     ap.add_argument("--apply", action="store_true", help="写入 ai_compute.json")
+    ap.add_argument("--overseas", action="store_true", help="同时补入海外参考标的（evidence=reference）")
     args = ap.parse_args()
 
     stocks = load_ref()
@@ -224,11 +326,26 @@ def main() -> None:
         for s in skipped:
             print(f"   {s['code']} {s['name']:<6} | {s.get('chain','')} | {s.get('segment','')}")
 
+    overseas = collect_overseas(stocks) if args.overseas else []
+    if overseas:
+        have_sym = {c["symbol"] for c in payload["companies"]}
+        new_ov = [o for o in overseas if o["symbol"] not in have_sym]
+        print(f"\n海外参考候选 {len(overseas)} 只（同名去重后），待补 {len(new_ov)}")
+        by_node: dict[str, list[str]] = {}
+        for o in new_ov:
+            by_node.setdefault(o["node_id"], []).append(o["name"])
+        for node, names in by_node.items():
+            print(f"   [{node}] {len(names)}: " + "、".join(names[:12]) + (" …" if len(names) > 12 else ""))
+
     if args.json:
         Path(args.json).write_text(json.dumps({"todo": todo, "skipped": skipped, "candidate": len(cand)}, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"\n已写出 {args.json}")
 
     if args.apply:
+        for c in payload["companies"]:
+            code = c["symbol"].split(".")[0]
+            if code in NODE_FIX:
+                c["node_id"] = NODE_FIX[code]
         existing = {c["symbol"] for c in payload["companies"]}
         added = 0
         for t in todo:
@@ -241,7 +358,20 @@ def main() -> None:
                 "report_date": None, "market": "A", "has_quote": True, "updated_at": "2026-12-18",
             })
             added += 1
-        payload["version"] = "0.3.1"
+        if overseas:
+            existing2 = {c["symbol"] for c in payload["companies"]}
+            for o in overseas:
+                if o["symbol"] in existing2:
+                    continue
+                tag = "（已退市/未上市，仅作历史位置参考）" if o["gone"] else ""
+                payload["companies"].append({
+                    "symbol": o["symbol"], "name": o["name"], "node_id": o["node_id"], "role": "reference",
+                    "evidence": "reference",
+                    "evidence_ref": f"参考站·{o['segment']}{tag}；海外，仅作位置参考，无行情与财务",
+                    "report_date": None, "market": o["market"], "has_quote": False, "updated_at": "2026-12-18",
+                })
+                existing2.add(o["symbol"])
+        payload["version"] = "0.3.2"
         payload["updated_at"] = "2026-12-18"
         CHAIN_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"已写入 {added} 条，合计 {len(payload['companies'])} 条")
