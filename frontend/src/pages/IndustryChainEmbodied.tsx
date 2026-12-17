@@ -255,6 +255,8 @@ function PoolDrawer({
   onSort,
   showQuote,
   onShowQuote,
+  group,
+  onGroup,
   onOpenCompany,
   onClearNode,
 }: {
@@ -274,6 +276,8 @@ function PoolDrawer({
   onSort: (key: SortKey) => void
   showQuote: boolean
   onShowQuote: () => void
+  group: 'node' | 'symbol'
+  onGroup: (next: 'node' | 'symbol') => void
   onOpenCompany: (c: { symbol: string; name: string }) => void
   onClearNode: () => void
 }) {
@@ -383,6 +387,19 @@ function PoolDrawer({
           title="产业研究默认不按涨跌组织，需要对照价格时再打开"
         >
           {showQuote ? '隐藏行情' : '显示行情'}
+        </button>
+        <button
+          type="button"
+          onClick={() => onGroup(group === 'symbol' ? 'node' : 'symbol')}
+          title="把同一只股票在多个环节的归属合并成一行，行数按去重标的计"
+          className={cn(
+            'rounded border px-1.5 py-0.5 text-[10px]',
+            group === 'symbol'
+              ? 'border-accent/60 bg-accent/10 text-accent'
+              : 'border-border text-muted hover:text-foreground',
+          )}
+        >
+          按标的合并
         </button>
         {hasCaliber && (
           <button
@@ -514,7 +531,7 @@ function CompanyTable({
               : undefined
             return (
               <tr
-                key={`${row.symbol}-${row.node_id}`}
+                key={`${row.symbol}-${row.node_id}-${row.node_count ?? 1}`}
                 className="border-b border-border/50 hover:bg-surface/60 [&>td]:whitespace-nowrap"
               >
                 <td className="py-1.5 pr-2">
@@ -526,8 +543,35 @@ function CompanyTable({
                     {row.name}
                   </button>
                   <span className="ml-2 text-[11px] text-muted">{row.symbol}</span>
+                  {(row.node_count ?? 1) > 1 && (
+                    <span className="ml-1.5 rounded bg-accent/10 px-1 py-0.5 text-[9px] leading-none text-accent">
+                      {row.node_count} 环节
+                    </span>
+                  )}
                 </td>
-                {showNode && <td className="py-1.5 pr-2 text-muted">{row.node_name}</td>}
+                {showNode && (
+                  <td className="py-1.5 pr-2 text-muted">
+                    {row.nodes && row.nodes.length > 1 ? (
+                      <span className="flex flex-wrap items-center gap-1">
+                        {row.nodes.slice(0, 2).map((m) => (
+                          <span key={m.node_id} className="rounded border border-border/70 px-1 text-[10px] leading-tight">
+                            {m.node_name}
+                          </span>
+                        ))}
+                        {row.nodes.length > 2 && (
+                          <span
+                            className="text-[10px]"
+                            title={row.nodes.map((m) => m.node_name ?? '').join(' / ')}
+                          >
+                            +{row.nodes.length - 2}
+                          </span>
+                        )}
+                      </span>
+                    ) : (
+                      row.node_name
+                    )}
+                  </td>
+                )}
                 <td className="py-1.5 pr-2">
                   <span className={cn('text-[11px]', row.role === 'leader' ? 'text-foreground' : 'text-muted')}>
                     {ROLE_TEXT[row.role] ?? row.role}
@@ -535,6 +579,14 @@ function CompanyTable({
                 </td>
                 <td className="py-1.5 pr-2">
                   <EvidenceBadge level={row.evidence} />
+                  {row.evidence_mixed && (
+                    <span
+                      className="ml-1 text-[9px] text-amber-500"
+                      title={row.nodes?.map((m) => `${m.node_name}：${EVIDENCE_TEXT[m.evidence]}`).join('\n')}
+                    >
+                      多档
+                    </span>
+                  )}
                 </td>
                 <td className="py-1.5 pr-2">
                   <span
@@ -991,6 +1043,7 @@ export function IndustryChainEmbodied() {
   const [showQuote, setShowQuote] = useState(false)
   const [auditKey, setAuditKey] = useState<string | null>(null)
   const [poolOpen, setPoolOpen] = useState(false)
+  const [group, setGroup] = useState<'node' | 'symbol'>('node')
 
   const board = useQuery({
     queryKey: QK.industryChainBoard(chainId),
@@ -1012,8 +1065,9 @@ export function IndustryChainEmbodied() {
       order: 'desc' as const,
       page,
       size: PAGE_SIZE,
+      group,
     }),
-    [nodeId, evidence, sort, page],
+    [nodeId, evidence, sort, page, group],
   )
 
   const list = useQuery({
@@ -1433,6 +1487,11 @@ export function IndustryChainEmbodied() {
             if (!next && (sort === 'pct_chg' || sort === 'pct_20d' || sort === 'amount')) setSort('sangao')
             return next
           })
+        }}
+        group={group}
+        onGroup={(next) => {
+          setGroup(next)
+          setPage(1)
         }}
         onOpenCompany={(c) => setPreview(c)}
         onClearNode={() => {

@@ -413,6 +413,44 @@ _SORTABLE = {
     "revenue_yoy",
 }
 _ROLE_ORDER = {"leader": 0, "member": 1, "related": 2, "reference": 3}
+_EVIDENCE_ORDER = {"solid": 0, "pending": 1, "concept": 2, "reference": 3}
+
+
+def _group_by_symbol(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """把「标的 × 环节」折成「标的」一行，保留全部归属供前端展示。
+
+    口径：
+    - 角色取最强的一条（leader > member > related > reference）作为主归属，顶层 node_* 跟主归属走；
+    - 证据取最弱的一条（solid > pending > concept > reference 中排最后者），聚合行不因某环节是真料就整体升级；
+    - 证据档位不一致时打 ``evidence_mixed``，前端提示「多档」，避免把一行读成单一结论。
+    """
+    merged: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        sym = r["symbol"]
+        membership = {
+            "node_id": r["node_id"],
+            "node_name": r.get("node_name"),
+            "tier": r.get("tier"),
+            "role": r.get("role"),
+            "evidence": r.get("evidence"),
+            "evidence_ref": r.get("evidence_ref"),
+        }
+        cur = merged.get(sym)
+        if cur is None:
+            merged[sym] = {**r, "nodes": [membership], "node_count": 1}
+            continue
+        cur["nodes"].append(membership)
+        cur["node_count"] = len(cur["nodes"])
+        if _ROLE_ORDER.get(membership.get("role"), 9) < _ROLE_ORDER.get(cur.get("role"), 9):
+            for key in ("node_id", "node_name", "tier", "role", "evidence_ref"):
+                cur[key] = membership.get(key) if key != "node_id" else membership["node_id"]
+    for row in merged.values():
+        levels = {m.get("evidence") for m in row["nodes"]}
+        worst = max(levels, key=lambda lv: _EVIDENCE_ORDER.get(lv, 9))
+        row["evidence"] = worst
+        row["evidence_mixed"] = len(levels) > 1
+    # 保持首次出现顺序；后续排序会再覆盖
+    return list(merged.values())
 
 
 def _sort_value(row: dict[str, Any], key: str) -> Any:
@@ -437,6 +475,7 @@ def list_companies(
     order: str = "desc",
     page: int = 1,
     size: int = 50,
+    group: str = "node",
     chain_id: str = CHAIN_ID,
 ) -> dict[str, Any]:
     chain = load_chain(data_dir, chain_id)
@@ -464,6 +503,10 @@ def list_companies(
         r.update(quotes.get(r["symbol"], _quote_stats([])))
     industry_sangao.attach(rows, industry_sangao.load_latest_metrics(data_dir))
 
+    group_mode = "symbol" if group == "symbol" else "node"
+    if group_mode == "symbol":
+        rows = _group_by_symbol(rows)
+
     sort_key = sort if sort in _SORTABLE else "pct_chg"
     reverse = (order or "desc").lower() != "asc"
     # 无行情的记录始终排最后：先分段再反转，否则 reverse 会把 None 段翻到最前
@@ -487,6 +530,7 @@ def list_companies(
         "size": size,
         "sort": sort_key,
         "order": "desc" if reverse else "asc",
+        "group": group_mode,
         "items": rows[start : start + size],
     }
 

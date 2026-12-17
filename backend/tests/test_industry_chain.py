@@ -202,3 +202,29 @@ def test_board_exposes_sangao_and_body_parts(tmp_path):
         assert node["sangao"]["with_financials"] <= node["company_count"]
     # 无财务数据时不应产生档位
     assert board["summary"]["sangao"]["with_financials"] == 0
+
+def test_list_group_by_symbol_merges_memberships(empty_repo, tmp_path):
+    by_node = svc.list_companies(empty_repo, tmp_path, size=200)
+    by_symbol = svc.list_companies(empty_repo, tmp_path, size=200, group="symbol")
+
+    assert by_symbol["group"] == "symbol"
+    assert by_node["group"] == "node"
+    # 去重后行数必须少于「标的 × 环节」条数，且等于去重标的数
+    assert by_symbol["total"] < by_node["total"]
+    symbols = [r["symbol"] for r in by_symbol["items"]]
+    assert len(symbols) == len(set(symbols))
+    assert by_symbol["total"] == len(set(r["symbol"] for r in by_node["items"]))
+
+    multi = [r for r in by_symbol["items"] if r["node_count"] > 1]
+    assert multi, "至少有拓斯达这类多环节标的"
+    for row in multi:
+        # 主归属跟随最强角色，证据取最弱并标记多档
+        assert row["node_id"] in {m["node_id"] for m in row["nodes"]}
+        assert row["role"] in {m["role"] for m in row["nodes"]}
+        assert row["evidence"] in {m["evidence"] for m in row["nodes"]}
+        assert row["evidence_mixed"] == (len({m["evidence"] for m in row["nodes"]}) > 1)
+
+
+def test_list_group_by_symbol_keeps_filters(empty_repo, tmp_path):
+    page = svc.list_companies(empty_repo, tmp_path, node_id="up/reducer", size=200, group="symbol")
+    assert all(row["node_id"] == "up/reducer" or any(m["node_id"] == "up/reducer" for m in row["nodes"]) for row in page["items"])

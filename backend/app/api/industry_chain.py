@@ -76,6 +76,7 @@ def get_companies(
     order: str = Query("desc", pattern="^(desc|asc)$"),
     page: int = Query(1, ge=1),
     size: int = Query(50, ge=1, le=200),
+    group: str = Query("node", pattern="^(node|symbol)$", description="node=标的×环节一行；symbol=按标的合并多环节"),
 ):
     """公司池列表。无行情标的（海外/未上市）市值类字段为空，排序时固定靠后。"""
     _check_chain(chain_id, request)
@@ -91,6 +92,7 @@ def get_companies(
         order=order,
         page=page,
         size=size,
+        group=group,
         chain_id=chain_id,
     )
 

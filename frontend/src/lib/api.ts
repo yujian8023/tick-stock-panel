@@ -5686,6 +5686,7 @@ export const api = {
       order?: 'asc' | 'desc'
       page?: number
       size?: number
+      group?: 'node' | 'symbol'
     },
     chainId = 'embodied',
   ) => {
@@ -5857,6 +5858,15 @@ export interface IndustryChainAudit {
   buckets: IndustryChainAuditBucket[]
 }
 
+export interface IndustryChainNodeMembership {
+  node_id: string
+  node_name: string | null
+  tier: string
+  role: IndustryChainRole
+  evidence: IndustryChainEvidence
+  evidence_ref: string
+}
+
 export interface IndustryChainCompanyRow {
   symbol: string
   name: string
@@ -5879,6 +5889,11 @@ export interface IndustryChainCompanyRow {
   amount: number | null
   amount_avg20: number | null
   sangao?: IndustryChainSangao
+  /** group=symbol 时返回：该标的的全部环节归属 */
+  nodes?: IndustryChainNodeMembership[]
+  node_count?: number
+  /** 聚合行证据档位不一致（已按最弱档展示） */
+  evidence_mixed?: boolean
 }
 
 export interface IndustryChainCompaniesPage {
@@ -5887,6 +5902,7 @@ export interface IndustryChainCompaniesPage {
   size: number
   sort: string
   order: 'asc' | 'desc'
+  group?: 'node' | 'symbol'
   items: IndustryChainCompanyRow[]
 }
 
