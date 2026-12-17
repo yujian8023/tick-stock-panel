@@ -8,6 +8,7 @@ import {
   api,
   type IndustryChainAuditBucket,
   type IndustryChainBoard,
+  type IndustryChainBands,
   type IndustryChainBodyPart,
   type IndustryChainCompanyRow,
   type IndustryChainEvidence,
@@ -878,6 +879,89 @@ function BodyView({
   )
 }
 
+const BAND_STYLE: Record<string, { text: string; rail: string; chip: string }> = {
+  l1: { text: 'text-sky-300', rail: 'border-sky-500/25', chip: 'border-sky-500/25 bg-sky-500/[0.06]' },
+  l2: { text: 'text-violet-300', rail: 'border-violet-500/25', chip: 'border-violet-500/25 bg-violet-500/[0.06]' },
+  l3: { text: 'text-foreground/80', rail: 'border-border', chip: 'border-border bg-surface' },
+  l4: { text: 'text-amber-300', rail: 'border-amber-500/25', chip: 'border-amber-500/25 bg-amber-500/[0.06]' },
+  l5: { text: 'text-muted', rail: 'border-border/70', chip: 'border-border/70 bg-surface/60' },
+}
+
+function BandView({ bands, onPick }: { bands: IndustryChainBands; onPick: (nodeId: string) => void }) {
+  return (
+    <div className="space-y-2 pb-1">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded border border-border bg-surface/50 px-2.5 py-1.5 text-[10px] leading-relaxed">
+        <span className="rounded bg-accent/10 px-1 py-0.5 text-accent">怎么读</span>
+        <span className="text-foreground/80">
+          {bands.caliber ?? '箭头指环节在产业总价值量中的占比迁移方向，不是股价方向，也不含仓位建议。'}
+        </span>
+        {bands.updated_at && <span className="ml-auto shrink-0 text-muted">数据日 {bands.updated_at}</span>}
+      </div>
+
+      {bands.levels.map((lv) => {
+        const st = BAND_STYLE[lv.key] ?? BAND_STYLE.l3
+        return (
+          <section key={lv.key} className={cn('rounded border bg-surface/40 px-2.5 py-2', st.rail)}>
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className={cn('text-[15px] font-semibold leading-none', st.text)}>{lv.mark}</span>
+              <h3 className="text-[13px] font-medium text-foreground">{lv.name}</h3>
+              <span className="text-[11px] text-muted">{lv.summary}</span>
+              <span className="ml-auto shrink-0 text-[10px] text-muted/70">
+                {lv.items.length} 段{lv.items.length > 3 ? ' · 左右滑动' : ''}
+              </span>
+            </div>
+            <div className={cn('mt-1.5 flex gap-1.5 overflow-x-auto border-l-2 pb-1 pl-2', st.rail)}>
+              {lv.items.map((it) => (
+                <div
+                  key={`${lv.key}-${it.name}`}
+                  className={cn(
+                    'shrink-0 rounded border px-2 py-1.5',
+                    lv.items.length <= 2 ? 'w-[300px]' : 'w-[212px]',
+                    st.chip,
+                  )}
+                >
+                  <div className="flex items-center gap-1">
+                    <span className="truncate text-[11px] font-medium text-foreground/90">{it.name}</span>
+                    {it.node_id && (
+                      <button
+                        type="button"
+                        onClick={() => onPick(it.node_id!)}
+                        className="ml-auto shrink-0 text-[10px] text-accent hover:underline"
+                      >
+                        公司池
+                      </button>
+                    )}
+                  </div>
+                  {it.note && (
+                    <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted" title={it.note}>
+                      {it.note}
+                    </p>
+                  )}
+                  {it.basis && (
+                    <p className="mt-1 line-clamp-1 text-[10px] leading-snug text-muted/70" title={it.basis}>
+                      依据：{it.basis}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+            {lv.why_not_higher && (
+              <p className="mt-1 flex items-start gap-1.5 border-t border-dashed border-border/70 pt-1 text-[10px] leading-relaxed">
+                <span className="shrink-0 text-amber-500/90">为什么不是更高一档</span>
+                <span className="text-foreground/70">{lv.why_not_higher}</span>
+              </p>
+            )}
+          </section>
+        )
+      })}
+
+      <p className="text-[10px] leading-relaxed text-muted">
+        档位是研究口径的相对排序，依据是公开披露的主营构成与环节位置，不构成投资建议。
+      </p>
+    </div>
+  )
+}
+
 function BubbleView({
   rows,
   onOpen,
@@ -1047,7 +1131,7 @@ export function IndustryChainEmbodied() {
   const [sort, setSort] = useState<SortKey>('sangao')
   const [page, setPage] = useState(1)
   const [preview, setPreview] = useState<{ symbol: string; name: string } | null>(null)
-  const [view, setView] = useState<'tier' | 'bom' | 'body' | 'bubble'>('tier')
+  const [view, setView] = useState<'tier' | 'band' | 'bom' | 'body' | 'bubble'>('tier')
   const [showQuote, setShowQuote] = useState(false)
   const [auditKey, setAuditKey] = useState<string | null>(null)
   const [poolOpen, setPoolOpen] = useState(false)
@@ -1291,16 +1375,20 @@ export function IndustryChainEmbodied() {
                 {board.data?.chain.name ?? '产业链'}
                 {view === 'tier'
                   ? '全景链路'
-                  : view === 'bom'
-                    ? '单机 BOM'
-                    : view === 'body'
-                      ? '身体部位'
-                      : '公司三高坐标'}
+                  : view === 'band'
+                    ? '权重迁移带'
+                    : view === 'bom'
+                      ? '单机 BOM'
+                      : view === 'body'
+                        ? '身体部位'
+                        : '公司三高坐标'}
               </h2>
               <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
                 {view === 'tier'
                   ? `按工序分层 —— ①上游 · ${TIER_STYLE.up.label} → ②中游 · ${TIER_STYLE.mid.label} → ③下游 · ${TIER_STYLE.down.label}。同层为并行环节，箭头只表示跨层供给方向。`
-                  : view === 'bom'
+                  : view === 'band'
+                    ? '按「在产业总价值量里的占比迁移方向」分五档 —— 同一批环节换个问题排：这一段是在变重，还是只是规模变大？每档写清为什么不是更高一档。'
+                    : view === 'bom'
                     ? '按单机 BOM 分层 —— 同一批公司换「装在一台机器上的位置」来排：感知 → 末端执行 → 关节核心件 → 关节总成 → 控制与算力 → 整机 → 场景。'
                     : view === 'body'
                       ? '按身体部位看 —— 10 个部位对应到环节，回答「这台机器身上哪一块用了谁的东西」；点任一部位切到它的公司池。'
@@ -1312,6 +1400,7 @@ export function IndustryChainEmbodied() {
               {(
                 [
                   { key: 'tier' as const, label: '三层全景', icon: <Layers3 className="h-3.5 w-3.5" /> },
+                  { key: 'band' as const, label: '权重迁移带', icon: <span className="text-[10px]">⇅</span> },
                   { key: 'bom' as const, label: '单机 BOM', icon: <Rows3 className="h-3.5 w-3.5" /> },
                   { key: 'body' as const, label: '部位图', icon: <span className="text-[10px]">🦿</span> },
                   { key: 'bubble' as const, label: '三高气泡', icon: <span className="text-[10px]">🎯</span> },
@@ -1333,8 +1422,8 @@ export function IndustryChainEmbodied() {
             </div>
           </div>
 
-          {/* 环节索引：快速切到要研究的环节 */}
-          <div className="flex flex-wrap gap-1">
+          {/* 环节索引：快速切到要研究的环节（band 视图不需要） */}
+          <div className={cn('flex flex-wrap gap-1', view === 'band' && 'hidden')}>
             {(['up', 'mid', 'down'] as const).map((tier) =>
               nodesByTier[tier].map((n) => {
                 const active = n.node_id === nodeId
@@ -1402,6 +1491,8 @@ export function IndustryChainEmbodied() {
             />
           ) : view === 'body' && board.data ? (
             <BodyView board={board.data} nodeId={nodeId} onPick={(id) => openPool(id)} />
+          ) : view === 'band' && board.data?.chain.bands ? (
+            <BandView bands={board.data.chain.bands} onPick={(id) => openPool(id)} />
           ) : view === 'bubble' ? (
             <BubbleView
               rows={allList.data?.items ?? []}

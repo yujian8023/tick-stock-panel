@@ -375,6 +375,8 @@ def build_board(
             "draft_fields": chain.get("draft_fields", []),
             # 三层标题/说明由链数据自带，前端缺省时回退通用文案
             "tiers": chain.get("tiers", []),
+            # 权重迁移带（仅部分链提供）
+            "bands": chain.get("bands"),
         },
         "as_of": as_of,
         "summary": {

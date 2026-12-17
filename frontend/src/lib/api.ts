@@ -5815,6 +5815,8 @@ export interface IndustryChainBoard {
     draft_fields: string[]
     /** 分层文案由链数据提供，缺省时前端回退具身文案 */
     tiers?: { key: string; label: string; hint?: string; flow?: string }[]
+    /** 权重迁移带：按「在产业总价值量中的占比迁移方向」分档，不是股价方向 */
+    bands?: IndustryChainBands | null
   }
   as_of: string | null
   summary: {
@@ -5858,6 +5860,28 @@ export interface IndustryChainAudit {
   as_of: string
   record_count: number
   buckets: IndustryChainAuditBucket[]
+}
+
+export interface IndustryChainBandItem {
+  name: string
+  node_id?: string | null
+  note?: string
+  basis?: string
+}
+
+export interface IndustryChainBandLevel {
+  key: string
+  mark: string
+  name: string
+  summary?: string
+  why_not_higher?: string
+  items: IndustryChainBandItem[]
+}
+
+export interface IndustryChainBands {
+  updated_at?: string
+  caliber?: string
+  levels: IndustryChainBandLevel[]
 }
 
 export interface IndustryChainNodeMembership {
