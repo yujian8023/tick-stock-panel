@@ -2347,5 +2347,1319 @@
    "report_date": "2025-12-31",
    "reviewed": false
   }
+ },
+ "000021.SZ": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000338.SZ": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000920.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0226,
+   "hits": [
+    "高分子材料 2.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "001283.SZ": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002023.SZ": {
+  "up/chip": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002129.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2084,
+   "hits": [
+    "半导体材料 20.8%"
+   ],
+   "report_date": "2026-09-30",
+   "reviewed": false
+  }
+ },
+ "002229.SZ": {
+  "down/idc": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2774,
+   "hits": [
+    "算力及相关服务 27.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002245.SZ": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002288.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "pending",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": null,
+   "reviewed": false
+  }
+ },
+ "002364.SZ": {
+  "mid/power": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8897,
+   "hits": [
+    "数据中心电源 64.0%",
+    "电力操作电源系统 14.9%",
+    "通信电源系统 10.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002407.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6132,
+   "hits": [
+    "新能源材料 36.8%",
+    "氟基新材料 20.7%",
+    "电子信息材料 3.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002428.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6447,
+   "hits": [
+    "材料级锗产品 45.1%",
+    "化合物半导体材料 19.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002430.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2885,
+   "hits": [
+    "空分设备 28.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002549.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002617.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002706.SZ": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002859.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002971.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0657,
+   "hits": [
+    "电子特气及电子材料 6.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002975.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "003031.SZ": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300014.SZ": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300037.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300153.SZ": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300172.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300196.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300263.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3792,
+   "hits": [
+    "靶材及超高温特种材料 37.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300285.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9995,
+   "hits": [
+    "催化材料板块 30.7%",
+    "生物医疗材料板块 25.2%",
+    "其他材料板块 24.9%",
+    "电子材料板块 19.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300302.SZ": {
+  "up/memory": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.0,
+   "hits": [
+    "存储系统 65.3%",
+    "固态存储 32.8%",
+    "其他存储 1.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300316.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6273,
+   "hits": [
+    "设备及其服务 62.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300334.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "300346.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8624,
+   "hits": [
+    "特气产品 56.8%",
+    "前驱体材料(含MO源) 29.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300398.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9891,
+   "hits": [
+    "显示材料 47.9%",
+    "紫外固化材料 23.2%",
+    "半导体材料 20.8%",
+    "有机合成材料 7.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300408.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300458.SZ": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8689,
+   "hits": [
+    "智能终端应用处理器芯片 86.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300480.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300487.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8319,
+   "hits": [
+    "吸附分离材料 83.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300489.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1105,
+   "hits": [
+    "铝合金材料及零部件 11.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300540.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300547.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5974,
+   "hits": [
+    "冷却系统软管 59.7%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "300567.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300576.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8373,
+   "hits": [
+    "PCB光刻胶 83.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300655.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2603,
+   "hits": [
+    "锂电池材料 13.2%",
+    "光刻胶 12.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300706.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9898,
+   "hits": [
+    "溅射靶材 36.7%",
+    "合金及金属材料 31.2%",
+    "蒸镀材料 31.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300726.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300750.SZ": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300751.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9355,
+   "hits": [
+    "太阳能电池成套生产设备 82.7%",
+    "单机设备 10.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300774.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300776.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.93,
+   "hits": [
+    "光伏电池及组件激光设备 92.3%",
+    "半导体先进封装和下一代显示激光设备 0.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301092.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301095.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6241,
+   "hits": [
+    "测试设备及配件 62.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301128.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3365,
+   "hits": [
+    "散热部件 33.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301217.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9651,
+   "hits": [
+    "PCB铜箔 62.3%",
+    "锂电池铜箔 34.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301236.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301286.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301526.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301629.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0843,
+   "hits": [
+    "其他设备 8.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600141.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1734,
+   "hits": [
+    "特种化学品与新材料系列 17.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600160.SH": {
+  "mid/cooling": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5057,
+   "hits": [
+    "制冷剂 50.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600186.SH": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600206.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9936,
+   "hits": [
+    "高纯/超高纯金属材料 79.8%",
+    "稀土材料 19.1%",
+    "医疗器械材料 0.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600208.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600378.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8586,
+   "hits": [
+    "高端氟材料 63.8%",
+    "高端制造化工材料 15.2%",
+    "电子化学品 6.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600552.SH": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600641.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0911,
+   "hits": [
+    "专用设备制造业务 9.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600667.SH": {
+  "up/package": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.101,
+   "hits": [
+    "封装测试 10.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600673.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600703.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0548,
+   "hits": [
+    "材料、废料销售 5.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "601877.SH": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603078.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3563,
+   "hits": [
+    "光刻胶配套试剂 35.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603173.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9628,
+   "hits": [
+    "空分设备 96.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603267.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603269.SH": {
+  "mid/cooling": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7249,
+   "hits": [
+    "常规冷却塔 64.4%",
+    "冷却塔配件 8.1%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "603283.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6663,
+   "hits": [
+    "自动化设备 66.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603296.SH": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603306.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603379.SH": {
+  "mid/cooling": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8461,
+   "hits": [
+    "氟制冷剂 84.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603595.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603650.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4915,
+   "hits": [
+    "电子化学品 33.5%",
+    "其他新材料 15.7%"
+   ],
+   "report_date": "2026-09-30",
+   "reviewed": false
+  }
+ },
+ "603678.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603690.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0942,
+   "hits": [
+    "电子材料 9.4%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "603931.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9735,
+   "hits": [
+    "湿电子化学品 97.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603938.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603948.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0206,
+   "hits": [
+    "电子化学品 2.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "605006.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8744,
+   "hits": [
+    "玻纤产品 87.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "605358.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6852,
+   "hits": [
+    "半导体硅片 68.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688003.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4224,
+   "hits": [
+    "AI量检测装备 42.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688018.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3488,
+   "hits": [
+    "芯片 34.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688035.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9994,
+   "hits": [
+    "新能源应用材料 49.1%",
+    "智能终端封装材料 24.7%",
+    "集成电路封装材料 20.4%",
+    "高端装备应用材料 5.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688099.SH": {
+  "up/chip": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688106.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688127.SH": {
+  "mid/optical": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688138.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688146.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688167.SH": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1491,
+   "hits": [
+    "全球光子工艺和制造服务 14.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688195.SH": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1599,
+   "hits": [
+    "光纤器件 16.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688226.SH": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688268.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688300.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688328.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4175,
+   "hits": [
+    "半导体设备 41.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688332.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9956,
+   "hits": [
+    "芯片销售收入 99.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688359.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6755,
+   "hits": [
+    "电子化学品 67.5%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688401.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688466.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688515.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9967,
+   "hits": [
+    "芯片商品销售收入 99.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688530.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9307,
+   "hits": [
+    "金属材料及加工件 58.6%",
+    "靶材 34.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688536.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9994,
+   "hits": [
+    "信号链类模拟芯片 68.5%",
+    "电源类模拟芯片 31.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688545.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8789,
+   "hits": [
+    "通用湿电子化学品 67.0%",
+    "功能湿电子化学品 18.5%",
+    "湿电子化学品回收综合利用业务 2.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688548.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688549.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.357,
+   "hits": [
+    "电子特种气体及前驱体 35.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688591.SH": {
+  "up/chip": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688608.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9992,
+   "hits": [
+    "芯片销售收入 99.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688627.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4438,
+   "hits": [
+    "新型显示器件检测 44.4%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688652.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9905,
+   "hits": [
+    "半导体专用温控设备 69.0%",
+    "半导体专用工艺废气处理设备 23.4%",
+    "零配件及支持性设备 3.6%",
+    "晶圆传片设备 3.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688661.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688676.SH": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688691.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688702.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8908,
+   "hits": [
+    "以太网交换芯片 83.6%",
+    "以太网交换芯片模组 5.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688720.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4828,
+   "hits": [
+    "电镀配套材料 25.0%",
+    "光刻胶及配套试剂 22.9%",
+    "其他电子化学品 0.4%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688721.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688727.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9806,
+   "hits": [
+    "光刻材料 74.4%",
+    "前驱体材料 17.8%",
+    "特气及其他 5.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688729.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9779,
+   "hits": [
+    "销售专用设备及备品备件 97.8%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688733.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9963,
+   "hits": [
+    "无机功能粉体材料 92.8%",
+    "聚合物材料 6.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688807.SH": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8559,
+   "hits": [
+    "光通信收发合一芯片 85.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688808.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9763,
+   "hits": [
+    "半导体测试设备 49.5%",
+    "其中:光电子器件测试设备 31.9%",
+    "其中:功率器件测试设备 16.2%"
+   ],
+   "report_date": "2025-09-30",
+   "reviewed": false
+  }
+ },
+ "688809.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "835179.BJ": {
+  "up/equipment": {
+   "suggested_evidence": "pending",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": null,
+   "reviewed": false
+  }
  }
 }
