@@ -495,7 +495,15 @@ function CompanyTable({
 }) {
   return (
     <div className={cn('overflow-auto', compact ? 'flex-1' : 'max-h-[320px]')}>
-      <table className={cn('w-full border-collapse text-xs', compact ? 'min-w-[430px]' : 'min-w-[860px]')}>
+      <table
+        className={cn(
+          'w-full border-collapse text-xs',
+          compact ? 'min-w-[430px]' : 'min-w-[860px]',
+          // 首列留内间距，避免抽屉里文字贴边
+          '[&>thead>tr>th:first-child]:pl-3 [&>tbody>tr>td:first-child]:pl-3',
+          '[&>thead>tr>th:last-child]:pr-3 [&>tbody>tr>td:last-child]:pr-3',
+        )}
+      >
         <thead>
           <tr className="sticky top-0 z-10 border-b border-border bg-surface text-left text-[11px] text-muted [&>th]:whitespace-nowrap">
             <th className="py-1.5 pr-2 font-normal">名称 / 代码</th>
