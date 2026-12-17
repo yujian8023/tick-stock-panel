@@ -6,9 +6,12 @@
   configs/industry_chains/embodied.evidence.patch.json 建议等级（需人工确认后合并）
 
 用法：
-    python3 scripts/fetch_main_business.py                # 全量（仅 A 股）
+    python3 scripts/fetch_main_business.py                        # 具身智能全量（仅 A 股）
+    python3 scripts/fetch_main_business.py --chain ai_compute     # 其它链
     python3 scripts/fetch_main_business.py --only 688017.SH 002050.SZ
     python3 scripts/fetch_main_business.py --sleep 0.6 --limit 10
+
+关键词来源：``configs/industry_chains/<chain>.keywords.json``（缺失则回退本文件内置的具身关键词）。
 """
 
 from __future__ import annotations
@@ -23,9 +26,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CHAIN_FILE = ROOT / "backend" / "app" / "configs" / "industry_chains" / "embodied.json"
-OUT_FILE = ROOT / "configs" / "industry_chains" / "embodied.main_business.json"
-PATCH_FILE = ROOT / "configs" / "industry_chains" / "embodied.evidence.patch.json"
+CHAIN_DIR = ROOT / "backend" / "app" / "configs" / "industry_chains"
+OUT_DIR = ROOT / "configs" / "industry_chains"
 URL = "https://emweb.securities.eastmoney.com/PC_HSF10/BusinessAnalysis/PageAjax?code={code}"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/120 Safari/537.36"
 
@@ -100,8 +102,8 @@ def latest_products(payload: dict) -> tuple[str | None, list[dict]]:
     return str(latest)[:10], items[:6]
 
 
-def suggest(node_id: str, items: list[dict]) -> tuple[str, list[str], float]:
-    kws = KEYWORDS.get(node_id, [])
+def suggest(node_id: str, items: list[dict], keywords: dict[str, list[str]] | None = None) -> tuple[str, list[str], float]:
+    kws = (keywords or KEYWORDS).get(node_id, [])
     hits, matched_ratio = [], 0.0
     for it in items:
         low = it["item"].lower()
@@ -124,9 +126,19 @@ def main() -> int:
     parser.add_argument("--only", nargs="*", default=None, help="只抓指定代码")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--sleep", type=float, default=0.4)
+    parser.add_argument("--chain", default="embodied", help="链 id，对应 <chain>.json 与 <chain>.keywords.json")
     args = parser.parse_args()
 
-    chain = json.loads(CHAIN_FILE.read_text(encoding="utf-8"))
+    chain_file = CHAIN_DIR / f"{args.chain}.json"
+    keywords_file = OUT_DIR / f"{args.chain}.keywords.json"
+    out_file = OUT_DIR / f"{args.chain}.main_business.json"
+    patch_file = OUT_DIR / f"{args.chain}.evidence.patch.json"
+    keywords = KEYWORDS
+    if keywords_file.exists():
+        keywords = json.loads(keywords_file.read_text(encoding="utf-8"))
+    print(f"链 {args.chain}：主数据 {chain_file.name}，关键词 {len(keywords)} 个环节")
+
+    chain = json.loads(chain_file.read_text(encoding="utf-8"))
     targets: dict[str, dict] = {}
     for row in chain["companies"]:
         if row.get("market") != "A":
@@ -165,7 +177,7 @@ def main() -> int:
             print(f"[{idx}/{len(symbols)}] {sym} FAIL {exc}", file=sys.stderr)
         time.sleep(args.sleep)
 
-    OUT_FILE.write_text(
+    out_file.write_text(
         json.dumps(
             {
                 "source": "eastmoney_f10_business_analysis",
@@ -184,7 +196,7 @@ def main() -> int:
     patch = {}
     for sym, row in results.items():
         for node_id in row["node_ids"]:
-            level, hits, ratio = suggest(node_id, row["items"])
+            level, hits, ratio = suggest(node_id, row["items"], keywords)
             patch.setdefault(sym, {})[node_id] = {
                 "suggested_evidence": level,
                 "matched_ratio": ratio,
@@ -192,11 +204,11 @@ def main() -> int:
                 "report_date": row["report_date"],
                 "reviewed": False,
             }
-    PATCH_FILE.write_text(json.dumps(patch, ensure_ascii=False, indent=1), encoding="utf-8")
+    patch_file.write_text(json.dumps(patch, ensure_ascii=False, indent=1), encoding="utf-8")
 
     solid = sum(1 for s in patch.values() for v in s.values() if v["suggested_evidence"] == "solid")
     print(f"\n完成 {len(results)} 家，失败 {len(failures)} 家；建议 solid {solid} 条（需人工确认）")
-    print(f"原始: {OUT_FILE.name}  建议: {PATCH_FILE.name}")
+    print(f"原始: {out_file.name}  建议: {patch_file.name}")
     return 0 if not failures else 1
 
 

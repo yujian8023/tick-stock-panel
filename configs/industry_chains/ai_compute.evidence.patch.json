@@ -1,0 +1,1185 @@
+{
+ "688256.SH": {
+  "up/chip": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688041.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9998,
+   "hits": [
+    "高端处理器 100.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688981.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9281,
+   "hits": [
+    "集成电路晶圆代工 92.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688802.SH": {
+  "up/chip": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688795.SH": {
+  "up/chip": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688521.SH": {
+  "up/chip": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002049.SZ": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9345,
+   "hits": [
+    "特种集成电路 52.5%",
+    "智能安全芯片 40.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688385.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9995,
+   "hits": [
+    "设计及销售集成电路 96.8%",
+    "集成电路测试服务 3.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300474.SZ": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1839,
+   "hits": [
+    "芯片领域产品 18.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688047.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7878,
+   "hits": [
+    "信息化类芯片 53.9%",
+    "工控类芯片 24.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603986.SH": {
+  "up/memory": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8497,
+   "hits": [
+    "存储芯片 85.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688008.SH": {
+  "up/memory": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-09-30",
+   "reviewed": false
+  }
+ },
+ "688123.SH": {
+  "up/memory": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300475.SZ": {
+  "up/memory": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0602,
+   "hits": [
+    "海普存储业务 6.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301308.SZ": {
+  "up/memory": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.0,
+   "hits": [
+    "存储产品及相关 100.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688525.SH": {
+  "up/memory": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.9108,
+   "hits": [
+    "存储产品 95.5%",
+    "其中:存储产品-嵌入式存储 72.8%",
+    "其中:存储产品-消费级存储 19.9%",
+    "其中:存储产品-工业级存储 2.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688110.SH": {
+  "up/memory": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7104,
+   "hits": [
+    "NAND 65.2%",
+    "DRAM 5.8%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "300223.SZ": {
+  "up/memory": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.665,
+   "hits": [
+    "存储芯片 66.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "001309.SZ": {
+  "up/memory": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9956,
+   "hits": [
+    "固态硬盘类产品 47.4%",
+    "嵌入式存储类产品 33.1%",
+    "内存条类产品 14.9%",
+    "移动存储类产品 4.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688416.SH": {
+  "up/memory": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9142,
+   "hits": [
+    "存储芯片 91.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002156.SZ": {
+  "up/package": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9781,
+   "hits": [
+    "集成电路封装测试 97.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600584.SH": {
+  "up/package": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9946,
+   "hits": [
+    "芯片封测 99.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002185.SZ": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688362.SH": {
+  "up/package": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8241,
+   "hits": [
+    "扁平无引脚封装产品 39.8%",
+    "系统级封装产品 38.0%",
+    "晶圆级封测产品 4.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603005.SH": {
+  "up/package": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7702,
+   "hits": [
+    "芯片封装及测试 77.0%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688135.SH": {
+  "up/package": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9128,
+   "hits": [
+    "芯片成品测试 49.0%",
+    "晶圆测试 42.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688372.SH": {
+  "up/package": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9454,
+   "hits": [
+    "芯片成品测试 48.3%",
+    "晶圆测试 46.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002916.SZ": {
+  "up/package": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2397,
+   "hits": [
+    "封装基板 24.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688535.SH": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002371.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688012.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.0,
+   "hits": [
+    "半导体设备相关产品 100.0%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688072.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9657,
+   "hits": [
+    "半导体专用设备 96.6%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688082.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688120.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688361.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9639,
+   "hits": [
+    "检测设备 68.2%",
+    "量测设备 28.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300604.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301269.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7668,
+   "hits": [
+    "EDA软件销售 76.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688206.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6673,
+   "hits": [
+    "EDA工具授权 66.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688516.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7005,
+   "hits": [
+    "光伏设备 58.4%",
+    "锂电/储能设备 11.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300054.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7869,
+   "hits": [
+    "半导体材料(含CMP抛光垫、CMP抛光液、CMP清洗液、YPI、PSPI、TFE-INK、临时键合胶、半导体封装PI、晶圆光刻胶、芯片) 65.6%",
+    "新能源材料及其他 13.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688019.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9939,
+   "hits": [
+    "销售化学机械抛光液 78.9%",
+    "销售功能性湿电子化学品 20.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688126.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9663,
+   "hits": [
+    "半导体硅片 96.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688234.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "605020.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3911,
+   "hits": [
+    "含氟高分子材料 39.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "601678.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0047,
+   "hits": [
+    "电子化学品 0.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688584.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "003026.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5154,
+   "hits": [
+    "半导体单晶硅片 51.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300236.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8668,
+   "hits": [
+    "集成电路材料 83.0%",
+    "集成电路材料配套设备及配件 3.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688783.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3278,
+   "hits": [
+    "半导体硅抛光片 32.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300308.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9893,
+   "hits": [
+    "光通信收发模块及器件 98.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300502.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300394.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9867,
+   "hits": [
+    "无源光器件 54.1%",
+    "有源光器件 44.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002281.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688498.SH": {
+  "mid/optical": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300570.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.958,
+   "hits": [
+    "光器件 95.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688313.SH": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.6297,
+   "hits": [
+    "光芯片及器件 83.2%",
+    "其中:光芯片及器件-光纤连接器 50.9%",
+    "其中:光芯片及器件-AWG相关产品 25.6%",
+    "其中:光芯片及器件-DFB相关产品 3.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600487.SH": {
+  "mid/optical": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0839,
+   "hits": [
+    "光通信 8.4%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "601869.SH": {
+  "mid/optical": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688048.SH": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4254,
+   "hits": [
+    "光通信芯片系列 42.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002130.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3335,
+   "hits": [
+    "通信线缆 33.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002897.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5149,
+   "hits": [
+    "通讯连接器产品 28.7%",
+    "其他连接器及组件产品 16.1%",
+    "消费电子连接器产品 6.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300913.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2311,
+   "hits": [
+    "6A及以上数据通信线缆 23.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688668.SH": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.4845,
+   "hits": [
+    "通讯连接器组件(合并) 61.3%",
+    "其中:通讯连接器组件(合并)-通讯连接器壳体CAGE 47.8%",
+    "汽车连接器组件 25.8%",
+    "其中:通讯连接器组件(合并)-通讯连接器精密结构件 13.5%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "002179.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9288,
+   "hits": [
+    "电连接器及集成互连组件 74.8%",
+    "光连接器及其他光器件以及光电设备 18.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300679.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8093,
+   "hits": [
+    "消费类电子连接器 47.3%",
+    "汽车连接器 33.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002025.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7102,
+   "hits": [
+    "连接器及互连一体化产品 71.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300563.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002463.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9492,
+   "hits": [
+    "产品销售收入(印制电路板业务) 94.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300476.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9374,
+   "hits": [
+    "PCB制造 93.7%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "600183.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9936,
+   "hits": [
+    "覆铜板业务 69.0%",
+    "线路板业务 30.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "001389.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9313,
+   "hits": [
+    "印制电路板 93.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002938.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002384.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688183.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9545,
+   "hits": [
+    "印制电路板 95.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688519.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.773,
+   "hits": [
+    "覆铜板 77.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002138.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9923,
+   "hits": [
+    "片式电子元件 99.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000636.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300274.SZ": {
+  "mid/power": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4008,
+   "hits": [
+    "光伏逆变器等电力电子转换设备 40.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002518.SZ": {
+  "mid/power": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5889,
+   "hits": [
+    "智慧电源、数据中心产品 58.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300693.SZ": {
+  "mid/power": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6759,
+   "hits": [
+    "电动汽车充电设备 42.5%",
+    "工业配套电源 25.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002851.SZ": {
+  "mid/power": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3038,
+   "hits": [
+    "电源 30.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300870.SZ": {
+  "mid/power": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9906,
+   "hits": [
+    "数据中心电源 45.3%",
+    "消费电子电源(原电源适配器) 36.7%",
+    "锂电设备电源及其他(原其他电源) 17.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002993.SZ": {
+  "mid/power": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4134,
+   "hits": [
+    "充电器及适配器 27.2%",
+    "算力电源及其他 7.5%",
+    "新能源汽车与低空经济电源及电控产品 6.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002335.SZ": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688612.SH": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300820.SZ": {
+  "mid/power": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3716,
+   "hits": [
+    "电源模块及系统 32.5%",
+    "充电桩 4.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002837.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9339,
+   "hits": [
+    "机房温控节能产品 56.4%",
+    "机柜温控节能产品 35.4%",
+    "轨道交通列车空调及服务 0.9%",
+    "客车空调 0.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002050.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.618,
+   "hits": [
+    "制冷空调电器零部件 61.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301018.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300990.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0901,
+   "hits": [
+    "纯水冷却单元 5.8%",
+    "特种换热器 3.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300602.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.373,
+   "hits": [
+    "热管理材料及器件 37.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002965.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300217.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002536.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8028,
+   "hits": [
+    "汽车发动机热管理节能减排部件 43.5%",
+    "汽车发动机热管理重要部件 36.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "601138.SH": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "000977.SZ": {
+  "down/server": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9251,
+   "hits": [
+    "服务器类收入 92.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000938.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002475.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603019.SH": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000066.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000034.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600839.SH": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002261.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300442.SZ": {
+  "down/idc": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.0,
+   "hits": [
+    "AIDC业务 53.3%",
+    "IDC业务 46.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300383.SZ": {
+  "down/idc": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9896,
+   "hits": [
+    "云计算及相关服务 63.8%",
+    "IDC及其增值服务 35.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603881.SH": {
+  "down/idc": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9907,
+   "hits": [
+    "互联网数据中心服务业 98.8%",
+    "算力业务 0.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300738.SZ": {
+  "down/idc": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9456,
+   "hits": [
+    "IDC及其他互联网综合服务 94.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "601728.SH": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600050.SH": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688158.SH": {
+  "down/idc": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9842,
+   "hits": [
+    "云计算业务 59.5%",
+    "IDC及AIDC服务 29.0%",
+    "云通信 10.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ }
+}

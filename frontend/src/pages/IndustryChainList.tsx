@@ -28,9 +28,9 @@ const STATUS_TEXT: Record<string, string> = {
 
 // 已确认要研究、但主数据还没接进来的链（只做占位，不编数据）
 const PLANNED = [
-  { name: 'AI 算力', note: '算力芯片、存储、先进封装、PCB、光模块、电源、液冷、设备材料、大模型' },
-  { name: '全球电力', note: '发电、输配电、用电、储能，AI 数据中心自建电源是主线' },
-  { name: '生物 / 脑机', note: 'AI 药研、基因与 RNA、神经设备、长寿' },
+  { chain_id: 'ai_compute', name: 'AI 算力', note: '算力芯片、存储、先进封装、PCB、光模块、电源、液冷、设备材料、大模型' },
+  { chain_id: 'power', name: '全球电力', note: '发电、输配电、用电、储能，AI 数据中心自建电源是主线' },
+  { chain_id: 'biotech', name: '生物 / 脑机', note: 'AI 药研、基因与 RNA、神经设备、长寿' },
 ]
 
 function EvidenceBar({ counts }: { counts: IndustryChainEvidenceCounts }) {
@@ -124,7 +124,7 @@ export function IndustryChainList() {
         <section className="space-y-2">
           <h2 className="text-sm font-medium">规划中</h2>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {PLANNED.map((p) => (
+            {PLANNED.filter((p) => !(chains.data?.items ?? []).some((c) => c.chain_id === p.chain_id)).map((p) => (
               <div key={p.name} className="rounded-lg border border-dashed border-border bg-panel/40 p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-foreground/80">{p.name}</span>

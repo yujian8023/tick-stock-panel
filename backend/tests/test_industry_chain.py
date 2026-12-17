@@ -164,8 +164,9 @@ def test_available_chains_lists_main_data(tmp_path):
     """链库只认 <chain_id>.json：审计/补丁类的辅助文件不能被当成一条链。"""
     cards = svc.available_chains(tmp_path)
     ids = {c["chain_id"] for c in cards}
-    assert ids == {"embodied"}
-    card = cards[0]
+    # 辅助文件（*.keywords.json / *.main_business.json）不能混进链库
+    assert ids == {"embodied", "ai_compute"}
+    card = next(c for c in cards if c["chain_id"] == "embodied")
     assert card["node_count"] == 14
     assert card["company_count"] >= 80
     assert card["chain_tier"] == "main"
@@ -228,3 +229,22 @@ def test_list_group_by_symbol_merges_memberships(empty_repo, tmp_path):
 def test_list_group_by_symbol_keeps_filters(empty_repo, tmp_path):
     page = svc.list_companies(empty_repo, tmp_path, node_id="up/reducer", size=200, group="symbol")
     assert all(row["node_id"] == "up/reducer" or any(m["node_id"] == "up/reducer" for m in row["nodes"]) for row in page["items"])
+
+def test_ai_compute_chain_registered(empty_repo, tmp_path):
+    """新增一条链 = 一个 json：链库能列出、看板能出、公司池能查。"""
+    cards = {c["chain_id"]: c for c in svc.available_chains(tmp_path)}
+    assert "ai_compute" in cards
+    card = cards["ai_compute"]
+    assert card["node_count"] == 12
+    assert card["record_count"] > 100
+    assert "tier" in card["views"]
+
+    board = svc.build_board(empty_repo, tmp_path, chain_id="ai_compute")
+    assert {n["tier"] for n in board["nodes"]} == {"up", "mid", "down"}
+    # 这条链没有单机 BOM 与部位图，前端按 views 隐藏入口
+    assert board["bom_layers"] == []
+    assert board["body_parts"] == []
+
+    page = svc.list_companies(empty_repo, tmp_path, chain_id="ai_compute", size=5)
+    assert page["total"] > 100
+    assert len(page["items"]) == 5

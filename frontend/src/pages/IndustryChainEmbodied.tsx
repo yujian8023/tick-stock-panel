@@ -85,10 +85,10 @@ const TIERS: { key: 'up' | 'mid' | 'down'; num: string; label: string; hint: str
   { key: 'down', num: '③', label: '下游 · 应用场景', hint: '工业、物流、服务与特种作业' },
 ]
 
-const TIER_STYLE: Record<string, { text: string; bar: string; rail: string }> = {
-  up: { text: 'text-sky-400', bar: 'bg-sky-500/80', rail: 'border-sky-500/25' },
-  mid: { text: 'text-violet-400', bar: 'bg-violet-500/80', rail: 'border-violet-500/25' },
-  down: { text: 'text-emerald-400', bar: 'bg-emerald-500/80', rail: 'border-emerald-500/25' },
+const TIER_STYLE: Record<string, { label: string; text: string; bar: string; rail: string }> = {
+  up: { label: '核心零部件与底座', text: 'text-sky-400', bar: 'bg-sky-500/80', rail: 'border-sky-500/25' },
+  mid: { label: '系统与集成', text: 'text-violet-400', bar: 'bg-violet-500/80', rail: 'border-violet-500/25' },
+  down: { label: '应用与运营', text: 'text-emerald-400', bar: 'bg-emerald-500/80', rail: 'border-emerald-500/25' },
 }
 
 const SANGAO_TEXT: Record<IndustryChainSangaoTier, string> = {
@@ -1098,6 +1098,11 @@ export function IndustryChainEmbodied() {
     }
   }, [board.data])
 
+  const tierCounts = useMemo(
+    () => ({ up: nodesByTier.up.length, mid: nodesByTier.mid.length, down: nodesByTier.down.length }),
+    [nodesByTier],
+  )
+
   // 真实供应关系条数：只用主数据 edges，不推断
   const edgeCounts = useMemo(() => {
     const nodes = board.data?.nodes ?? []
@@ -1205,7 +1210,7 @@ export function IndustryChainEmbodied() {
               </>
             )}
             <span className="ml-auto hidden text-[11px] sm:inline">
-              7 类零部件 → 3 类本体系统 → 4 类落地场景
+              {tierCounts.up} 类上游 → {tierCounts.mid} 类中游 → {tierCounts.down} 类下游
             </span>
           </div>
 
@@ -1238,7 +1243,7 @@ export function IndustryChainEmbodied() {
                 {' '}
                 {summary?.evidence_counts.pending ?? 0} 条等公司公告补占比。季度更新放
                 {' '}
-                <code className="rounded bg-surface px-1 text-[10px]">DATA_DIR/industry_chains/embodied.json</code>
+                <code className="rounded bg-surface px-1 text-[10px]">DATA_DIR/industry_chains/{chainId}.json</code>
                 ，不必重建镜像。
               </p>
             </div>
@@ -1276,7 +1281,7 @@ export function IndustryChainEmbodied() {
               </h2>
               <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
                 {view === 'tier'
-                  ? '按工序分层 —— ①上游·核心零部件 → ②中游·本体与系统 → ③下游·应用场景。同层为并行环节，箭头只表示跨层供给方向。'
+                  ? `按工序分层 —— ①上游 · ${TIER_STYLE.up.label} → ②中游 · ${TIER_STYLE.mid.label} → ③下游 · ${TIER_STYLE.down.label}。同层为并行环节，箭头只表示跨层供给方向。`
                   : view === 'bom'
                     ? '按单机 BOM 分层 —— 同一批公司换「装在一台机器上的位置」来排：感知 → 末端执行 → 关节核心件 → 关节总成 → 控制与算力 → 整机 → 场景。'
                     : view === 'body'
@@ -1292,7 +1297,7 @@ export function IndustryChainEmbodied() {
                   { key: 'bom' as const, label: '单机 BOM', icon: <Rows3 className="h-3.5 w-3.5" /> },
                   { key: 'body' as const, label: '部位图', icon: <span className="text-[10px]">🦿</span> },
                   { key: 'bubble' as const, label: '三高气泡', icon: <span className="text-[10px]">🎯</span> },
-                ]
+                ].filter((item) => item.key === 'bubble' || (board.data?.chain.views ?? ['tier']).includes(item.key))
               ).map((item) => (
                 <button
                   key={item.key}
