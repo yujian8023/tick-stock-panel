@@ -619,7 +619,7 @@ def build_audit(data_dir: Path | str | None = None, *, chain_id: str = CHAIN_ID)
     nodes, _ = _index_chain(chain)
     today = date.today()
     spec = [
-        ("pending_no_business", "待补主营", "有这块业务但未单独披露占比，需要等公告或调研补齐"),
+        ("pending_no_business", "待验占比", "有这块业务但主营构成里没单列占比，需要等公告或调研补齐"),
         ("no_quote", "无行情", "海外/未上市，只做产业链位置参考，不参与涨幅统计"),
         ("concept_only", "概念级", "主题相关但主营里看不见，任何结论都要打折扣"),
         ("stale_report", "披露过期", "证据引用日期超过 180 天，需要回看最新报告"),

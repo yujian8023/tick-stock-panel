@@ -1190,5 +1190,1162 @@
    "report_date": "2026-06-30",
    "reviewed": true
   }
+ },
+ "688662.SH": {
+  "mid/cooling": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300335.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301389.SZ": {
+  "mid/cooling": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688049.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9995,
+   "hits": [
+    "智能无线音频SoC芯片系列 73.0%",
+    "端侧AI处理器芯片系列 19.6%",
+    "便携式音视频SoC芯片系列 7.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603893.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9914,
+   "hits": [
+    "智能应用处理器芯片 90.4%",
+    "数模混合芯片 7.5%",
+    "其他芯片 1.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688107.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9858,
+   "hits": [
+    "芯片销售收入 98.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688220.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9936,
+   "hits": [
+    "芯片产品销售 86.2%",
+    "芯片定制业务 13.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688595.SH": {
+  "up/chip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9693,
+   "hits": [
+    "MCU芯片 40.1%",
+    "模拟信号链芯片 35.3%",
+    "AIoT芯片 21.6%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688343.SH": {
+  "up/chip": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "300042.SZ": {
+  "up/memory": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301666.SZ": {
+  "up/memory": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300672.SZ": {
+  "up/memory": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0056,
+   "hits": [
+    "固态存储系列产品 0.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "920193.BJ": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688603.SH": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "920438.BJ": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002409.SZ": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301319.SZ": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300666.SZ": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688630.SH": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688200.SH": {
+  "up/package": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.868,
+   "hits": [
+    "测试系统 86.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688037.SH": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688216.SH": {
+  "up/package": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9626,
+   "hits": [
+    "集成电路封装测试 79.6%",
+    "功率器件封装测试 14.9%",
+    "晶圆测试 1.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603773.SH": {
+  "up/package": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688258.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2707,
+   "hits": [
+    "云计算设备核心固件业务 27.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688797.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300395.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301297.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3862,
+   "hits": [
+    "提供机械设备专业清洗服务业务 38.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688596.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1741,
+   "hits": [
+    "半导体设备零组件 17.4%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688233.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688409.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "301611.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300260.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0489,
+   "hits": [
+    "食品设备 4.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688432.SH": {
+  "up/equipment": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3912,
+   "hits": [
+    "刻蚀设备用硅材料 39.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "003043.SZ": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688605.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603688.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688528.SH": {
+  "up/equipment": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000962.SZ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "920179.BJ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603505.SH": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300429.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4311,
+   "hits": [
+    "PCB光刻胶光引发剂 16.2%",
+    "LCD光刻胶光引发剂 15.5%",
+    "PCB光刻胶树脂 11.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603002.SH": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6172,
+   "hits": [
+    "环氧树脂分部 61.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002915.SZ": {
+  "up/material": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1301,
+   "hits": [
+    "新材料和电子化学品 13.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "920402.BJ": {
+  "up/material": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600522.SH": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1404,
+   "hits": [
+    "光通信及网络 14.0%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "300548.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603083.SH": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3473,
+   "hits": [
+    "高速光模块 34.7%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "002902.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1527,
+   "hits": [
+    "光通信产品 15.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688205.SH": {
+  "mid/optical": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300620.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3672,
+   "hits": [
+    "光纤激光器件 36.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000988.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301205.SZ": {
+  "mid/optical": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9911,
+   "hits": [
+    "光模块及受托加工业务 99.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "601609.SH": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301191.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300353.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002171.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9836,
+   "hits": [
+    "铜基材料 98.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002396.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300292.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002937.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300252.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5645,
+   "hits": [
+    "通信组件及连接器 56.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603803.SH": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301165.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688629.SH": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4148,
+   "hits": [
+    "连接器 39.8%",
+    "系统互连产品 1.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002544.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "601137.SH": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600577.SH": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0431,
+   "hits": [
+    "裸铜线 3.8%",
+    "铜杆及铝杆 0.5%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "300115.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4032,
+   "hits": [
+    "新能源关键结构件及连接组件 40.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300351.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301328.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.985,
+   "hits": [
+    "电子连接器 98.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300843.SZ": {
+  "mid/copper": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9336,
+   "hits": [
+    "消费类电子连接器及组件 62.9%",
+    "新能源汽车连接器及组件 21.1%",
+    "数据通讯类连接器 9.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603633.SH": {
+  "mid/copper": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600176.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3257,
+   "hits": [
+    "电子纱及电子布 32.6%"
+   ],
+   "report_date": "2026-09-30",
+   "reviewed": false
+  }
+ },
+ "002080.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603920.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002636.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9676,
+   "hits": [
+    "覆铜板(含半固化片) 96.8%",
+    "PCB 0.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300739.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9288,
+   "hits": [
+    "印制电路板 92.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300852.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9428,
+   "hits": [
+    "印制电路板 94.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603186.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8499,
+   "hits": [
+    "覆铜板 85.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688077.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002436.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6198,
+   "hits": [
+    "PCB印制电路板 62.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603256.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3507,
+   "hits": [
+    "其中:特种电子布 34.0%",
+    "电子纱 1.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "601208.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "605258.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.96,
+   "hits": [
+    "印制电路板 96.0%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "603228.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9389,
+   "hits": [
+    "印制电路板 93.9%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "603328.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.0,
+   "hits": [
+    "线路板及相关 100.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000823.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6969,
+   "hits": [
+    "印制线路板 46.3%",
+    "覆铜板 23.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002913.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603936.SH": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7548,
+   "hits": [
+    "印制电路板 75.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002815.SZ": {
+  "mid/pcb": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7834,
+   "hits": [
+    "PCB板 78.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688551.SH": {
+  "mid/power": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8651,
+   "hits": [
+    "测试电源 86.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688601.SH": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300068.SZ": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600580.SH": {
+  "mid/power": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "603496.SH": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002152.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "301315.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600100.SH": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300249.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300499.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300846.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600498.SH": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603912.SH": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000628.SZ": {
+  "down/server": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "872808.BJ": {
+  "down/server": {
+   "suggested_evidence": "pending",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": null,
+   "reviewed": false
+  }
+ },
+ "300113.SZ": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600640.SH": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600588.SH": {
+  "down/idc": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.776,
+   "hits": [
+    "云服务业务 77.6%"
+   ],
+   "report_date": "2026-09-30",
+   "reviewed": false
+  }
+ },
+ "000409.SZ": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600536.SH": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "300212.SZ": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688316.SH": {
+  "down/idc": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9912,
+   "hits": [
+    "云服务业务 62.3%",
+    "云产品业务 36.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300017.SZ": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0552,
+   "hits": [
+    "IDC及液冷 5.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603887.SH": {
+  "down/idc": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.001,
+   "hits": [
+    "IDC业务 100.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002467.SZ": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600718.SH": {
+  "down/idc": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600602.SH": {
+  "down/idc": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4536,
+   "hits": [
+    "云计算大数据 45.4%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
  }
 }
