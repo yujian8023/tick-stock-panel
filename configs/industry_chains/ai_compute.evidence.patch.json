@@ -1181,5 +1181,14 @@
    "report_date": "2026-06-30",
    "reviewed": false
   }
+ },
+ "688825.SH": {
+  "up/memory": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": true
+  }
  }
 }

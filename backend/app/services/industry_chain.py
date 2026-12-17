@@ -373,6 +373,8 @@ def build_board(
             "chain_tier": chain.get("chain_tier", "main"),
             "views": chain.get("views", ["tier"]),
             "draft_fields": chain.get("draft_fields", []),
+            # 三层标题/说明由链数据自带，前端缺省时回退通用文案
+            "tiers": chain.get("tiers", []),
         },
         "as_of": as_of,
         "summary": {

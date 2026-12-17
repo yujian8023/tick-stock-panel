@@ -1,10 +1,10 @@
 {
  "chain_id": "ai_compute",
  "name": "AI 算力产业链",
- "version": "0.1.0",
+ "version": "0.1.1",
  "status": "draft",
  "updated_at": "2026-12-17",
- "notes": "12 环节由参考站 528 个 segment 归并而来；证据先统一 pending，逐家跑东财 F10 主营构成后升级。",
+ "notes": "12 环节由参考站 528 个 segment 归并而来；证据先统一 pending，逐家跑东财 F10 主营构成后升级。 2026-12-17 补入长鑫科技（688825.SH，7 月科创板上市，DRAM 原厂）。",
  "nodes": [
   {
    "node_id": "up/chip",
@@ -445,6 +445,18 @@
    "evidence": "pending",
    "evidence_ref": "东财 F10 抓取失败（页面结构异常），待补主营构成",
    "report_date": null,
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-17"
+  },
+  {
+   "symbol": "688825.SH",
+   "name": "长鑫科技",
+   "node_id": "up/memory",
+   "role": "leader",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：LPDDR系列52.0% / DDR系列46.2% / 其他1.8%",
+   "report_date": "2026-06-30",
    "market": "A",
    "has_quote": true,
    "updated_at": "2026-12-17"
@@ -1871,5 +1883,24 @@
  ],
  "chain_tier": "main",
  "draft_fields": [],
- "bom_layers": []
+ "bom_layers": [],
+ "tiers": [
+  {
+   "key": "up",
+   "label": "上游 · 核心零部件与底座",
+   "hint": "芯片、存储、封装、设备与材料，决定单卡算力与供给上限",
+   "flow": "零部件供给整机"
+  },
+  {
+   "key": "mid",
+   "label": "中游 · 互联与供电",
+   "hint": "光铜互联、PCB、电源与液冷，把算力连起来并压住功耗",
+   "flow": "部件集成为整机"
+  },
+  {
+   "key": "down",
+   "label": "下游 · 整机与算力运营",
+   "hint": "服务器整机与 IDC/云，把算力交付出去"
+  }
+ ]
 }

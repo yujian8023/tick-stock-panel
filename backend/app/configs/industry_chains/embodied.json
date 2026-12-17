@@ -1,1629 +1,1648 @@
 {
-  "chain_id": "embodied",
-  "name": "具身智能产业链",
-  "version": "0.4.1",
-  "status": "ready_for_service",
-  "updated_at": "2026-12-17",
-  "notes": "v0.3.0：新增多视图支持（views/bom_layers）与环节研究口径三字段（moat/substitution/verify），三字段为人工撰写初稿，状态 draft 待校；v0.2.0：67 条 A 股记录已用东财 F10 主营构成核验并人工复核分级（solid 32 / pending 27 / concept 8）。",
-  "nodes": [
-    {
-      "node_id": "up/reducer",
-      "name": "减速器",
-      "tier": "up",
-      "level": 0,
-      "order": 1,
-      "positioning": "关节精度与成本的核心，谐波/RV 双路线",
-      "localization": "partial",
-      "moat_score": 78,
-      "moat": "柔轮材料与齿形修形、RV 摆线轮磨齿设备，良率与一致性决定成本",
-      "substitution": {
-        "stage": "partial",
-        "note": "谐波已进入头部整机厂批量供货，RV 与高端谐波仍依赖纳博特斯克、哈默纳科"
-      },
-      "verify": "季度出货量与谐波减速器毛利率是否随整机放量同步抬升"
-    },
-    {
-      "node_id": "up/ball_screw",
-      "name": "丝杠与轴承",
-      "tier": "up",
-      "level": 0,
-      "order": 2,
-      "positioning": "直线关节与高承载部位，行星滚柱丝杠是增量",
-      "localization": "partial",
-      "moat_score": 72,
-      "moat": "行星滚柱丝杠的螺纹磨削与热处理，精度直接决定直线关节寿命",
-      "substitution": {
-        "stage": "partial",
-        "note": "行星滚柱丝杠仍以小批量送样为主，高精度磨床与滚柱材料靠进口"
-      },
-      "verify": "送样转定点的公告节奏，以及整机厂是否确认单机价值量口径"
-    },
-    {
-      "node_id": "up/motor",
-      "name": "电机与驱动",
-      "tier": "up",
-      "level": 0,
-      "order": 3,
-      "positioning": "无框力矩电机、伺服与驱动器，决定关节响应",
-      "localization": "partial",
-      "moat_score": 70,
-      "moat": "无框力矩电机的绕组与磁路设计；空心杯绕线设备是灵巧手的卡点",
-      "substitution": {
-        "stage": "partial",
-        "note": "无框力矩电机国产化较快，空心杯高端仍以 maxon、Faulhaber 为主"
-      },
-      "verify": "单机电机用量与单瓦成本变化，毛利率能否守住"
-    },
-    {
-      "node_id": "up/sensor",
-      "name": "编码器与传感器",
-      "tier": "up",
-      "level": 0,
-      "order": 4,
-      "positioning": "力/力矩、触觉、3D 视觉与 IMU，决定「手感」",
-      "localization": "partial",
-      "moat_score": 74,
-      "moat": "高分辨率编码器与六维力传感器的一致性标定，触觉阵列良率",
-      "substitution": {
-        "stage": "partial",
-        "note": "编码器国产替代中，六维力与电子皮肤仍处早期"
-      },
-      "verify": "是否进入整机厂 BOM 定点名单，单机传感器数量是否上升"
-    },
-    {
-      "node_id": "up/dexterous_hand",
-      "name": "灵巧手与末端执行器",
-      "tier": "up",
-      "level": 0,
-      "order": 5,
-      "positioning": "自由度与触觉集成，单机价值量高",
-      "localization": "early",
-      "moat_score": 80,
-      "moat": "自由度与触觉集成，微型丝杠/腱绳传动与指尖力控",
-      "substitution": {
-        "stage": "early",
-        "note": "整手方案未收敛，整机厂多为整手外购与自研并行"
-      },
-      "verify": "整机厂是否公开灵巧手供应商，以及单手价值量"
-    },
-    {
-      "node_id": "up/joint_module",
-      "name": "关节模组与结构件",
-      "tier": "up",
-      "level": 0,
-      "order": 6,
-      "positioning": "一体化关节、轻量化材料与精密压铸",
-      "localization": "partial",
-      "moat_score": 66,
-      "moat": "一体化关节的散热与装配精度，轻量化材料与精密压铸",
-      "substitution": {
-        "stage": "partial",
-        "note": "一体化关节多由整机厂自研，第三方模组靠成本与交付抢单"
-      },
-      "verify": "模组厂的客户集中度与单机价值量占比"
-    },
-    {
-      "node_id": "up/chip",
-      "name": "芯片与端侧算力",
-      "tier": "up",
-      "level": 0,
-      "order": 7,
-      "positioning": "端侧 SoC、MCU 与 AI 芯片，决定本地推理能力",
-      "localization": "partial",
-      "moat_score": 72,
-      "moat": "端侧 SoC 的算力功耗比与工具链，MCU 的实时控制生态",
-      "substitution": {
-        "stage": "partial",
-        "note": "训练侧算力受出口管制，端侧 SoC 国产化推进中"
-      },
-      "verify": "整机厂是否采用国产端侧方案，以及单机芯片用量"
-    },
-    {
-      "node_id": "mid/humanoid",
-      "name": "人形机器人本体",
-      "tier": "mid",
-      "level": 1,
-      "order": 1,
-      "positioning": "整机设计、量产与供应链整合能力",
-      "localization": "early",
-      "moat_score": 76,
-      "moat": "整机设计、量产良率与供应链整合，直接决定成本曲线",
-      "substitution": {
-        "stage": "early",
-        "note": "国内整机厂已小批量交付，量产良率与外供比例仍低"
-      },
-      "verify": "交付台数、单机成本与自研件比例"
-    },
-    {
-      "node_id": "mid/mobile",
-      "name": "四足 / 协作 / 移动机器人",
-      "tier": "mid",
-      "level": 1,
-      "order": 2,
-      "positioning": "具身智能的相邻形态与落地载体",
-      "localization": "partial",
-      "moat_score": 62,
-      "moat": "既有产品的现金流与场景数据，能否反哺人形研发",
-      "substitution": {
-        "stage": "partial",
-        "note": "四足与协作已商业化，人形仍靠其现金流支撑"
-      },
-      "verify": "该业务收入增速与毛利率，是否在为人形输血"
-    },
-    {
-      "node_id": "mid/control",
-      "name": "运动控制与具身大模型",
-      "tier": "mid",
-      "level": 1,
-      "order": 3,
-      "positioning": "算法、仿真与数据闭环，决定泛化能力",
-      "localization": "early",
-      "moat_score": 82,
-      "moat": "数据闭环与仿真训练，真机数据的采集成本",
-      "substitution": {
-        "stage": "early",
-        "note": "VLA 路线未收敛，多数厂商自研，第三方方案少"
-      },
-      "verify": "公开的真机数据规模与任务成功率"
-    },
-    {
-      "node_id": "down/industrial",
-      "name": "工业制造",
-      "tier": "down",
-      "level": 2,
-      "order": 1,
-      "positioning": "搬运、装配、质检等结构化场景",
-      "localization": "full",
-      "moat_score": 55,
-      "moat": "场景 know-how 与节拍要求，替代人工的 ROI 门槛",
-      "substitution": {
-        "stage": "full",
-        "note": "工业机器人已成熟，人形进入需先证明节拍与稳定性"
-      },
-      "verify": "单场景复购与投资回收期"
-    },
-    {
-      "node_id": "down/logistics",
-      "name": "物流仓储",
-      "tier": "down",
-      "level": 2,
-      "order": 2,
-      "positioning": "分拣、搬运、装卸等高频场景",
-      "localization": "full",
-      "moat_score": 50,
-      "moat": "高并发分拣的稳定性与调度系统",
-      "substitution": {
-        "stage": "full",
-        "note": "AGV/AMR 已规模应用，人形是增量形态"
-      },
-      "verify": "仓储客户从试点转商用的数量"
-    },
-    {
-      "node_id": "down/service",
-      "name": "商业服务与家庭",
-      "tier": "down",
-      "level": 2,
-      "order": 3,
-      "positioning": "导览、清洁、陪伴等非结构化场景",
-      "localization": "early",
-      "moat_score": 48,
-      "moat": "非结构化环境的泛化能力与安全成本",
-      "substitution": {
-        "stage": "early",
-        "note": "商业化最早，但客单价与复购尚未验证"
-      },
-      "verify": "单机日均任务量与故障率"
-    },
-    {
-      "node_id": "down/special",
-      "name": "特种作业",
-      "tier": "down",
-      "level": 2,
-      "order": 4,
-      "positioning": "电力、安防、巡检与危险环境替代",
-      "localization": "full",
-      "moat_score": 58,
-      "moat": "危险环境的可靠性认证与客户准入",
-      "substitution": {
-        "stage": "full",
-        "note": "电力巡检、安防等已有成熟替代方案"
-      },
-      "verify": "行业准入资质与订单口径"
-    }
-  ],
-  "edges": [
-    {
-      "src": "up/reducer",
-      "dst": "mid/humanoid",
-      "relation": "supply"
-    },
-    {
-      "src": "up/ball_screw",
-      "dst": "mid/humanoid",
-      "relation": "supply"
-    },
-    {
-      "src": "up/motor",
-      "dst": "mid/humanoid",
-      "relation": "supply"
-    },
-    {
-      "src": "up/sensor",
-      "dst": "mid/humanoid",
-      "relation": "supply"
-    },
-    {
-      "src": "up/dexterous_hand",
-      "dst": "mid/humanoid",
-      "relation": "supply"
-    },
-    {
-      "src": "up/joint_module",
-      "dst": "mid/humanoid",
-      "relation": "supply"
-    },
-    {
-      "src": "up/chip",
-      "dst": "mid/humanoid",
-      "relation": "supply"
-    },
-    {
-      "src": "mid/control",
-      "dst": "mid/humanoid",
-      "relation": "supply"
-    },
-    {
-      "src": "up/joint_module",
-      "dst": "mid/mobile",
-      "relation": "supply"
-    },
-    {
-      "src": "up/motor",
-      "dst": "mid/mobile",
-      "relation": "supply"
-    },
-    {
-      "src": "mid/control",
-      "dst": "mid/mobile",
-      "relation": "supply"
-    },
-    {
-      "src": "mid/humanoid",
-      "dst": "down/industrial",
-      "relation": "supply"
-    },
-    {
-      "src": "mid/humanoid",
-      "dst": "down/logistics",
-      "relation": "supply"
-    },
-    {
-      "src": "mid/humanoid",
-      "dst": "down/service",
-      "relation": "supply"
-    },
-    {
-      "src": "mid/humanoid",
-      "dst": "down/special",
-      "relation": "supply"
-    },
-    {
-      "src": "mid/mobile",
-      "dst": "down/industrial",
-      "relation": "supply"
-    },
-    {
-      "src": "mid/mobile",
-      "dst": "down/logistics",
-      "relation": "supply"
-    },
-    {
-      "src": "mid/mobile",
-      "dst": "down/special",
-      "relation": "supply"
-    },
-    {
-      "src": "mid/control",
-      "dst": "down/industrial",
-      "relation": "supply"
-    }
-  ],
-  "companies": [
-    {
-      "symbol": "688017.SH",
-      "name": "绿的谐波",
-      "node_id": "up/reducer",
-      "role": "leader",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：谐波减速器及金属部件82.7% / 机电一体化产品15.7%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002472.SZ",
-      "name": "双环传动",
-      "node_id": "up/reducer",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：乘用车齿轮60.4% / 工程机械齿轮10.0%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002896.SZ",
-      "name": "中大力德",
-      "node_id": "up/reducer",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：智能执行单元42.4% / 减速电机32.9%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603915.SH",
-      "name": "国茂股份",
-      "node_id": "up/reducer",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：减速机97.4% / 配件及其他2.6%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300258.SZ",
-      "name": "精锻科技",
-      "node_id": "up/reducer",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：齿轴类72.5% / 总成类23.5%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "HARMONIC.JP",
-      "name": "Harmonic Drive",
-      "node_id": "up/reducer",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "JP",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "NABTESCO.JP",
-      "name": "纳博特斯克",
-      "node_id": "up/reducer",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "JP",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "601100.SH",
-      "name": "恒立液压",
-      "node_id": "up/ball_screw",
-      "role": "leader",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2025A主营：液压油缸48.0% / 液压泵阀及马达39.5%（相关业务未单独披露）",
-      "report_date": "2025-12-31",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300580.SZ",
-      "name": "贝斯特",
-      "node_id": "up/ball_screw",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：汽车零部件92.0% / 其他(补充)3.5%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603667.SH",
-      "name": "五洲新春",
-      "node_id": "up/ball_screw",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：轴承产品55.2% / 热管理系统零部件23.5%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603009.SH",
-      "name": "北特科技",
-      "node_id": "up/ball_screw",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：底盘零部件业务61.4% / 空调压缩机业务31.0%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "000837.SZ",
-      "name": "秦川机床",
-      "node_id": "up/ball_screw",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：机床类50.6% / 零部件类36.8%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300718.SZ",
-      "name": "长盛轴承",
-      "node_id": "up/ball_screw",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：销售商品98.0% / 销售边角料1.2%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "EWELLIX.EU",
-      "name": "Ewellix",
-      "node_id": "up/ball_screw",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "EU",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300124.SZ",
-      "name": "汇川技术",
-      "node_id": "up/motor",
-      "role": "leader",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：工业自动化与数字化54.6% / 新能源汽车动力系统38.1%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603728.SH",
-      "name": "鸣志电器",
-      "node_id": "up/motor",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：控制电机及其驱动系统88.1% / 贸易类6.3%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002979.SZ",
-      "name": "雷赛智能",
-      "node_id": "up/motor",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：伺服系统类53.0% / 步进系统类30.6%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688160.SH",
-      "name": "步科股份",
-      "node_id": "up/motor",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：驱动系统72.7% / 控制系统26.4%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688320.SH",
-      "name": "禾川科技",
-      "node_id": "up/motor",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：工控产品95.9% / 机床2.5%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688698.SH",
-      "name": "伟创电气",
-      "node_id": "up/motor",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：变频器51.7% / 伺服系统及控制系统35.7%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002892.SZ",
-      "name": "科力尔",
-      "node_id": "up/motor",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：智能家居类产品72.2% / 运动控制类产品16.7%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300660.SZ",
-      "name": "江苏雷利",
-      "node_id": "up/motor",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：MA-电机及组件28.4% / 步进电机26.8%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "YASKAWA.JP",
-      "name": "安川电机",
-      "node_id": "up/motor",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "JP",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688322.SH",
-      "name": "奥比中光",
-      "node_id": "up/sensor",
-      "role": "leader",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：传感器47.3% / 整机及方案46.3%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603662.SH",
-      "name": "柯力传感",
-      "node_id": "up/sensor",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2025A主营：力学传感器及仪表系列39.8% / 工业物联网及系统集成37.8%",
-      "report_date": "2025-12-31",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300007.SZ",
-      "name": "汉威科技",
-      "node_id": "up/sensor",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：智能仪表57.6% / 传感器22.1%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688400.SH",
-      "name": "凌云光",
-      "node_id": "up/sensor",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2025A主营：智能视觉装备40.9% / 视觉系统25.3%",
-      "report_date": "2025-12-31",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603501.SH",
-      "name": "韦尔股份",
-      "node_id": "up/sensor",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：半导体设计销售76.1% / 半导体代理销售23.3%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688071.SH",
-      "name": "华依科技",
-      "node_id": "up/sensor",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2025A主营：专用设备制造行业99.2% / 其他(补充)0.8%（相关业务未单独披露）",
-      "report_date": "2025-12-31",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688052.SH",
-      "name": "纳芯微",
-      "node_id": "up/sensor",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：信号链产品39.8% / 电源管理产品34.6%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "KEYENCE.JP",
-      "name": "基恩士",
-      "node_id": "up/sensor",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "JP",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "003021.SZ",
-      "name": "兆威机电",
-      "node_id": "up/dexterous_hand",
-      "role": "leader",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：微型传动系统62.0% / 精密零件33.9%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603728.SH",
-      "name": "鸣志电器",
-      "node_id": "up/dexterous_hand",
-      "role": "related",
-      "evidence": "concept",
-      "evidence_ref": "东财F10·2026H1主营：控制电机及其驱动系统88.1% / 贸易类6.3%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002050.SZ",
-      "name": "三花智控",
-      "node_id": "up/dexterous_hand",
-      "role": "related",
-      "evidence": "concept",
-      "evidence_ref": "东财F10·2026H1主营：制冷空调电器零部件61.8% / 汽车零部件38.2%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "601689.SH",
-      "name": "拓普集团",
-      "node_id": "up/dexterous_hand",
-      "role": "related",
-      "evidence": "concept",
-      "evidence_ref": "东财F10·2026H1主营：内饰功能件33.6% / 底盘系统29.9%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "SHADOW.UK",
-      "name": "Shadow Robot",
-      "node_id": "up/dexterous_hand",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "EU",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002050.SZ",
-      "name": "三花智控",
-      "node_id": "up/joint_module",
-      "role": "leader",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：制冷空调电器零部件61.8% / 汽车零部件38.2%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "601689.SH",
-      "name": "拓普集团",
-      "node_id": "up/joint_module",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：内饰功能件33.6% / 底盘系统29.9%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300100.SZ",
-      "name": "双林股份",
-      "node_id": "up/joint_module",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：传动驱动智能60.6% / 内外饰件34.4%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603305.SH",
-      "name": "旭升集团",
-      "node_id": "up/joint_module",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：汽车类79.9% / 储能类12.0%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "600933.SH",
-      "name": "爱柯迪",
-      "node_id": "up/joint_module",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：汽车类75.6% / 电机类10.7%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "301000.SZ",
-      "name": "肇民科技",
-      "node_id": "up/joint_module",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2025A主营：精密注塑件-汽车部件83.8% / 精密注塑件-家用电器8.1%（相关业务未单独披露）",
-      "report_date": "2025-12-31",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002965.SZ",
-      "name": "祥鑫科技",
-      "node_id": "up/joint_module",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：新能源汽车精密冲压模具和金属结构件61.7% / 储能设备精密冲压模具和金属结构件15.4%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603893.SH",
-      "name": "瑞芯微",
-      "node_id": "up/chip",
-      "role": "leader",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：智能应用处理器芯片90.4% / 数模混合芯片7.5%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688099.SH",
-      "name": "晶晨股份",
-      "node_id": "up/chip",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：销售商品99.9% / 租赁服务0.1%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300458.SZ",
-      "name": "全志科技",
-      "node_id": "up/chip",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：智能终端应用处理器芯片86.9% / 其他主营业务13.1%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688256.SH",
-      "name": "寒武纪",
-      "node_id": "up/chip",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：云端产品线100.0% / 边缘产品线0.0%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603986.SH",
-      "name": "兆易创新",
-      "node_id": "up/chip",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：存储芯片85.0% / 微控制器12.4%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "09660.HK",
-      "name": "地平线",
-      "node_id": "up/chip",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "待核实：招股书/年报（港股）",
-      "report_date": null,
-      "market": "HK",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "NVDA.US",
-      "name": "NVIDIA",
-      "node_id": "up/chip",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "US",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "QCOM.US",
-      "name": "Qualcomm",
-      "node_id": "up/chip",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "US",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "09880.HK",
-      "name": "优必选",
-      "node_id": "mid/humanoid",
-      "role": "leader",
-      "evidence": "pending",
-      "evidence_ref": "待核实：年报/公告（港股）",
-      "report_date": null,
-      "market": "HK",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002747.SZ",
-      "name": "埃斯顿",
-      "node_id": "mid/humanoid",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：工业机器人及智能制造系统83.0% / 自动化核心部件及运动控制系统17.0%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002527.SZ",
-      "name": "新时达",
-      "node_id": "mid/humanoid",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：通用控制与驱动产品及系统54.3% / 机器人产品及系统24.3%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300024.SZ",
-      "name": "机器人",
-      "node_id": "mid/humanoid",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：工业机器人41.7% / 自动化装配与检测生产线及系统集成24.4%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688165.SH",
-      "name": "埃夫特",
-      "node_id": "mid/humanoid",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：智能机器人70.5% / 系统集成25.8%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002698.SZ",
-      "name": "博实股份",
-      "node_id": "mid/humanoid",
-      "role": "related",
-      "evidence": "concept",
-      "evidence_ref": "东财F10·2026H1主营：固体物料后处理智能制造装备40.8% / 运维、售后类工业服务24.8%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300607.SZ",
-      "name": "拓斯达",
-      "node_id": "mid/humanoid",
-      "role": "related",
-      "evidence": "concept",
-      "evidence_ref": "东财F10·2026H1主营：工业机器人及自动化应用系统54.9% / 注塑装备20.0%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "TSLA.US",
-      "name": "特斯拉",
-      "node_id": "mid/humanoid",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "US",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "FIGURE.UNLISTED",
-      "name": "Figure AI",
-      "node_id": "mid/humanoid",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "UNLISTED",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "1X.UNLISTED",
-      "name": "1X Technologies",
-      "node_id": "mid/humanoid",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "UNLISTED",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "AGILITY.UNLISTED",
-      "name": "Agility Robotics",
-      "node_id": "mid/humanoid",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "UNLISTED",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "BOSTON.UNLISTED",
-      "name": "Boston Dynamics",
-      "node_id": "mid/humanoid",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "UNLISTED",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002747.SZ",
-      "name": "埃斯顿",
-      "node_id": "mid/mobile",
-      "role": "related",
-      "evidence": "concept",
-      "evidence_ref": "东财F10·2026H1主营：工业机器人及智能制造系统83.0% / 自动化核心部件及运动控制系统17.0%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300607.SZ",
-      "name": "拓斯达",
-      "node_id": "mid/mobile",
-      "role": "related",
-      "evidence": "concept",
-      "evidence_ref": "东财F10·2026H1主营：工业机器人及自动化应用系统54.9% / 注塑装备20.0%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "UNITREE.UNLISTED",
-      "name": "宇树科技",
-      "node_id": "mid/mobile",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "UNLISTED",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "DEEPROBOTICS.UNLISTED",
-      "name": "云深处",
-      "node_id": "mid/mobile",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "UNLISTED",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "JAKA.UNLISTED",
-      "name": "节卡机器人",
-      "node_id": "mid/mobile",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "UNLISTED",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "ANYBOTICS.UNLISTED",
-      "name": "ANYbotics",
-      "node_id": "mid/mobile",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "UNLISTED",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002230.SZ",
-      "name": "科大讯飞",
-      "node_id": "mid/control",
-      "role": "leader",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：开放平台及消费者业务41.4% / 教育产品和服务30.0%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300496.SZ",
-      "name": "中科创达",
-      "node_id": "mid/control",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：商品销售及其他36.8% / 软件开发33.4%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688088.SH",
-      "name": "虹软科技",
-      "node_id": "mid/control",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026Q3主营：移动智能终端视觉解决方案78.7% / 车载AI视觉解决方案19.0%",
-      "report_date": "2026-09-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688343.SH",
-      "name": "云天励飞",
-      "node_id": "mid/control",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2025A主营：消费级场景业务46.6% / 企业级场景业务40.0%（相关业务未单独披露）",
-      "report_date": "2025-12-31",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "00020.HK",
-      "name": "商汤",
-      "node_id": "mid/control",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "待核实：年报/公告（港股）",
-      "report_date": null,
-      "market": "HK",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "NVDA.US",
-      "name": "NVIDIA",
-      "node_id": "mid/control",
-      "role": "related",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "US",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "OPENAI.UNLISTED",
-      "name": "OpenAI",
-      "node_id": "mid/control",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "UNLISTED",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300607.SZ",
-      "name": "拓斯达",
-      "node_id": "down/industrial",
-      "role": "leader",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：工业机器人及自动化应用系统54.9% / 注塑装备20.0%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002698.SZ",
-      "name": "博实股份",
-      "node_id": "down/industrial",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：固体物料后处理智能制造装备40.8% / 运维、售后类工业服务24.8%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "002747.SZ",
-      "name": "埃斯顿",
-      "node_id": "down/industrial",
-      "role": "related",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：工业机器人及智能制造系统83.0% / 自动化核心部件及运动控制系统17.0%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688090.SH",
-      "name": "瑞松科技",
-      "node_id": "down/industrial",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：机器人自动化生产线85.3% / 机器人工作站9.7%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "FANUC.JP",
-      "name": "发那科",
-      "node_id": "down/industrial",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "JP",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "ABB.EU",
-      "name": "ABB",
-      "node_id": "down/industrial",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "EU",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300532.SZ",
-      "name": "今天国际",
-      "node_id": "down/logistics",
-      "role": "leader",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：系统综合解决方案68.4% / 机器人产品22.1%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688557.SH",
-      "name": "兰剑智能",
-      "node_id": "down/logistics",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：机器人智慧物流系统95.8% / 运营服务4.1%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603611.SH",
-      "name": "诺力股份",
-      "node_id": "down/logistics",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：智能智造装备业务63.5% / 智慧物流业务36.7%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603066.SH",
-      "name": "音飞储存",
-      "node_id": "down/logistics",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：自动化系统集成72.6% / 货架产品16.7%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "DAIFUKU.JP",
-      "name": "大福",
-      "node_id": "down/logistics",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "JP",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603486.SH",
-      "name": "科沃斯",
-      "node_id": "down/service",
-      "role": "leader",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：服务机器人59.9% / 智能生活电器39.3%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "688169.SH",
-      "name": "石头科技",
-      "node_id": "down/service",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：智能清洁产品及配件99.9% / 其他(补充)0.1%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "689009.SH",
-      "name": "九号公司",
-      "node_id": "down/service",
-      "role": "member",
-      "evidence": "concept",
-      "evidence_ref": "东财F10·2026H1主营：电动两轮车52.2% / 服务机器人及配件17.8%（相关业务未单独披露）",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "IROBOT.US",
-      "name": "iRobot",
-      "node_id": "down/service",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "公开资料（待核实）",
-      "report_date": null,
-      "market": "US",
-      "has_quote": false,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "603666.SH",
-      "name": "亿嘉和",
-      "node_id": "down/special",
-      "role": "leader",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：智能电网设备及智能自动化设备43.6% / 机器人产品33.2%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    },
-    {
-      "symbol": "300853.SZ",
-      "name": "申昊科技",
-      "node_id": "down/special",
-      "role": "member",
-      "evidence": "solid",
-      "evidence_ref": "东财F10·2026H1主营：智能监测检测及控制设备48.2% / 家庭储能27.3%",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-16"
-    }
-  ],
-  "views": [
-    "tier",
-    "bom",
-    "body"
-  ],
-  "chain_tier": "main",
-  "draft_fields": [
-    "moat",
-    "substitution",
-    "verify"
-  ],
-  "bom_layers": [
-    {
-      "no": 1,
-      "name": "感知层",
-      "note": "力/力矩、触觉、视觉与编码器，决定「手感」与闭环精度",
-      "node_ids": [
-        "up/sensor"
-      ]
-    },
-    {
-      "no": 2,
-      "name": "末端执行",
-      "note": "灵巧手与夹爪，单机价值量最高、方案最不收敛",
-      "node_ids": [
-        "up/dexterous_hand"
-      ]
-    },
-    {
-      "no": 3,
-      "name": "关节核心件",
-      "note": "减速器、丝杠、电机与驱动，决定关节精度、寿命与成本",
-      "node_ids": [
-        "up/reducer",
-        "up/ball_screw",
-        "up/motor"
-      ]
-    },
-    {
-      "no": 4,
-      "name": "关节总成与结构",
-      "note": "一体化关节、轻量化材料与精密压铸",
-      "node_ids": [
-        "up/joint_module"
-      ]
-    },
-    {
-      "no": 5,
-      "name": "控制与算力",
-      "note": "端侧芯片做实时控制，大模型做泛化决策",
-      "node_ids": [
-        "up/chip",
-        "mid/control"
-      ]
-    },
-    {
-      "no": 6,
-      "name": "整机",
-      "note": "本体设计与量产良率，决定成本曲线",
-      "node_ids": [
-        "mid/humanoid",
-        "mid/mobile"
-      ]
-    },
-    {
-      "no": 7,
-      "name": "场景落地",
-      "note": "结构化到非结构化场景，决定谁先跑出单机经济性",
-      "node_ids": [
-        "down/industrial",
-        "down/logistics",
-        "down/service",
-        "down/special"
-      ]
-    }
-  ],
-  "body_parts": [
-    {
-      "no": 1,
-      "name": "头部总成",
-      "hint": "视觉、语音、IMU 与头部结构件",
-      "node_ids": [
-        "up/sensor",
-        "up/chip"
-      ],
-      "x": 48,
-      "y": 7
-    },
-    {
-      "no": 2,
-      "name": "关节电机与控制",
-      "hint": "无框力矩电机 + 驱动 + 编码器闭环",
-      "node_ids": [
-        "up/motor",
-        "mid/control"
-      ],
-      "x": 41.5,
-      "y": 23.5
-    },
-    {
-      "no": 3,
-      "name": "执行器（旋转/直线）",
-      "hint": "电机、减速器、编码器、驱动的模组化总成",
-      "node_ids": [
-        "up/joint_module"
-      ],
-      "x": 51,
-      "y": 28
-    },
-    {
-      "no": 4,
-      "name": "结构件",
-      "hint": "骨架、关节壳体、连接件与一体化压铸",
-      "node_ids": [
-        "up/joint_module"
-      ],
-      "x": 51,
-      "y": 45
-    },
-    {
-      "no": 5,
-      "name": "灵巧手",
-      "hint": "多指、腱绳、触觉与微型执行器",
-      "node_ids": [
-        "up/dexterous_hand"
-      ],
-      "x": 76,
-      "y": 58
-    },
-    {
-      "no": 6,
-      "name": "传感器",
-      "hint": "力矩、触觉、视觉、编码器",
-      "node_ids": [
-        "up/sensor"
-      ],
-      "x": 55,
-      "y": 12.5
-    },
-    {
-      "no": 7,
-      "name": "减速器",
-      "hint": "谐波 / RV / 行星，决定精度与成本",
-      "node_ids": [
-        "up/reducer"
-      ],
-      "x": 45.5,
-      "y": 60.5
-    },
-    {
-      "no": 8,
-      "name": "轻量化",
-      "hint": "镁铝合金、PEEK、碳纤维",
-      "node_ids": [
-        "up/joint_module"
-      ],
-      "x": 59.5,
-      "y": 50
-    },
-    {
-      "no": 9,
-      "name": "丝杠",
-      "hint": "行星滚柱丝杠、梯形丝杠与磨床",
-      "node_ids": [
-        "up/ball_screw"
-      ],
-      "x": 58,
-      "y": 72
-    },
-    {
-      "no": 10,
-      "name": "轴承",
-      "hint": "交叉滚子、薄壁、谐波专用轴承",
-      "node_ids": [
-        "up/ball_screw"
-      ],
-      "x": 46.5,
-      "y": 79
-    }
-  ]
+ "chain_id": "embodied",
+ "name": "具身智能产业链",
+ "version": "0.4.1",
+ "status": "ready_for_service",
+ "updated_at": "2026-12-17",
+ "notes": "v0.3.0：新增多视图支持（views/bom_layers）与环节研究口径三字段（moat/substitution/verify），三字段为人工撰写初稿，状态 draft 待校；v0.2.0：67 条 A 股记录已用东财 F10 主营构成核验并人工复核分级（solid 32 / pending 27 / concept 8）。",
+ "nodes": [
+  {
+   "node_id": "up/reducer",
+   "name": "减速器",
+   "tier": "up",
+   "level": 0,
+   "order": 1,
+   "positioning": "关节精度与成本的核心，谐波/RV 双路线",
+   "localization": "partial",
+   "moat_score": 78,
+   "moat": "柔轮材料与齿形修形、RV 摆线轮磨齿设备，良率与一致性决定成本",
+   "substitution": {
+    "stage": "partial",
+    "note": "谐波已进入头部整机厂批量供货，RV 与高端谐波仍依赖纳博特斯克、哈默纳科"
+   },
+   "verify": "季度出货量与谐波减速器毛利率是否随整机放量同步抬升"
+  },
+  {
+   "node_id": "up/ball_screw",
+   "name": "丝杠与轴承",
+   "tier": "up",
+   "level": 0,
+   "order": 2,
+   "positioning": "直线关节与高承载部位，行星滚柱丝杠是增量",
+   "localization": "partial",
+   "moat_score": 72,
+   "moat": "行星滚柱丝杠的螺纹磨削与热处理，精度直接决定直线关节寿命",
+   "substitution": {
+    "stage": "partial",
+    "note": "行星滚柱丝杠仍以小批量送样为主，高精度磨床与滚柱材料靠进口"
+   },
+   "verify": "送样转定点的公告节奏，以及整机厂是否确认单机价值量口径"
+  },
+  {
+   "node_id": "up/motor",
+   "name": "电机与驱动",
+   "tier": "up",
+   "level": 0,
+   "order": 3,
+   "positioning": "无框力矩电机、伺服与驱动器，决定关节响应",
+   "localization": "partial",
+   "moat_score": 70,
+   "moat": "无框力矩电机的绕组与磁路设计；空心杯绕线设备是灵巧手的卡点",
+   "substitution": {
+    "stage": "partial",
+    "note": "无框力矩电机国产化较快，空心杯高端仍以 maxon、Faulhaber 为主"
+   },
+   "verify": "单机电机用量与单瓦成本变化，毛利率能否守住"
+  },
+  {
+   "node_id": "up/sensor",
+   "name": "编码器与传感器",
+   "tier": "up",
+   "level": 0,
+   "order": 4,
+   "positioning": "力/力矩、触觉、3D 视觉与 IMU，决定「手感」",
+   "localization": "partial",
+   "moat_score": 74,
+   "moat": "高分辨率编码器与六维力传感器的一致性标定，触觉阵列良率",
+   "substitution": {
+    "stage": "partial",
+    "note": "编码器国产替代中，六维力与电子皮肤仍处早期"
+   },
+   "verify": "是否进入整机厂 BOM 定点名单，单机传感器数量是否上升"
+  },
+  {
+   "node_id": "up/dexterous_hand",
+   "name": "灵巧手与末端执行器",
+   "tier": "up",
+   "level": 0,
+   "order": 5,
+   "positioning": "自由度与触觉集成，单机价值量高",
+   "localization": "early",
+   "moat_score": 80,
+   "moat": "自由度与触觉集成，微型丝杠/腱绳传动与指尖力控",
+   "substitution": {
+    "stage": "early",
+    "note": "整手方案未收敛，整机厂多为整手外购与自研并行"
+   },
+   "verify": "整机厂是否公开灵巧手供应商，以及单手价值量"
+  },
+  {
+   "node_id": "up/joint_module",
+   "name": "关节模组与结构件",
+   "tier": "up",
+   "level": 0,
+   "order": 6,
+   "positioning": "一体化关节、轻量化材料与精密压铸",
+   "localization": "partial",
+   "moat_score": 66,
+   "moat": "一体化关节的散热与装配精度，轻量化材料与精密压铸",
+   "substitution": {
+    "stage": "partial",
+    "note": "一体化关节多由整机厂自研，第三方模组靠成本与交付抢单"
+   },
+   "verify": "模组厂的客户集中度与单机价值量占比"
+  },
+  {
+   "node_id": "up/chip",
+   "name": "芯片与端侧算力",
+   "tier": "up",
+   "level": 0,
+   "order": 7,
+   "positioning": "端侧 SoC、MCU 与 AI 芯片，决定本地推理能力",
+   "localization": "partial",
+   "moat_score": 72,
+   "moat": "端侧 SoC 的算力功耗比与工具链，MCU 的实时控制生态",
+   "substitution": {
+    "stage": "partial",
+    "note": "训练侧算力受出口管制，端侧 SoC 国产化推进中"
+   },
+   "verify": "整机厂是否采用国产端侧方案，以及单机芯片用量"
+  },
+  {
+   "node_id": "mid/humanoid",
+   "name": "人形机器人本体",
+   "tier": "mid",
+   "level": 1,
+   "order": 1,
+   "positioning": "整机设计、量产与供应链整合能力",
+   "localization": "early",
+   "moat_score": 76,
+   "moat": "整机设计、量产良率与供应链整合，直接决定成本曲线",
+   "substitution": {
+    "stage": "early",
+    "note": "国内整机厂已小批量交付，量产良率与外供比例仍低"
+   },
+   "verify": "交付台数、单机成本与自研件比例"
+  },
+  {
+   "node_id": "mid/mobile",
+   "name": "四足 / 协作 / 移动机器人",
+   "tier": "mid",
+   "level": 1,
+   "order": 2,
+   "positioning": "具身智能的相邻形态与落地载体",
+   "localization": "partial",
+   "moat_score": 62,
+   "moat": "既有产品的现金流与场景数据，能否反哺人形研发",
+   "substitution": {
+    "stage": "partial",
+    "note": "四足与协作已商业化，人形仍靠其现金流支撑"
+   },
+   "verify": "该业务收入增速与毛利率，是否在为人形输血"
+  },
+  {
+   "node_id": "mid/control",
+   "name": "运动控制与具身大模型",
+   "tier": "mid",
+   "level": 1,
+   "order": 3,
+   "positioning": "算法、仿真与数据闭环，决定泛化能力",
+   "localization": "early",
+   "moat_score": 82,
+   "moat": "数据闭环与仿真训练，真机数据的采集成本",
+   "substitution": {
+    "stage": "early",
+    "note": "VLA 路线未收敛，多数厂商自研，第三方方案少"
+   },
+   "verify": "公开的真机数据规模与任务成功率"
+  },
+  {
+   "node_id": "down/industrial",
+   "name": "工业制造",
+   "tier": "down",
+   "level": 2,
+   "order": 1,
+   "positioning": "搬运、装配、质检等结构化场景",
+   "localization": "full",
+   "moat_score": 55,
+   "moat": "场景 know-how 与节拍要求，替代人工的 ROI 门槛",
+   "substitution": {
+    "stage": "full",
+    "note": "工业机器人已成熟，人形进入需先证明节拍与稳定性"
+   },
+   "verify": "单场景复购与投资回收期"
+  },
+  {
+   "node_id": "down/logistics",
+   "name": "物流仓储",
+   "tier": "down",
+   "level": 2,
+   "order": 2,
+   "positioning": "分拣、搬运、装卸等高频场景",
+   "localization": "full",
+   "moat_score": 50,
+   "moat": "高并发分拣的稳定性与调度系统",
+   "substitution": {
+    "stage": "full",
+    "note": "AGV/AMR 已规模应用，人形是增量形态"
+   },
+   "verify": "仓储客户从试点转商用的数量"
+  },
+  {
+   "node_id": "down/service",
+   "name": "商业服务与家庭",
+   "tier": "down",
+   "level": 2,
+   "order": 3,
+   "positioning": "导览、清洁、陪伴等非结构化场景",
+   "localization": "early",
+   "moat_score": 48,
+   "moat": "非结构化环境的泛化能力与安全成本",
+   "substitution": {
+    "stage": "early",
+    "note": "商业化最早，但客单价与复购尚未验证"
+   },
+   "verify": "单机日均任务量与故障率"
+  },
+  {
+   "node_id": "down/special",
+   "name": "特种作业",
+   "tier": "down",
+   "level": 2,
+   "order": 4,
+   "positioning": "电力、安防、巡检与危险环境替代",
+   "localization": "full",
+   "moat_score": 58,
+   "moat": "危险环境的可靠性认证与客户准入",
+   "substitution": {
+    "stage": "full",
+    "note": "电力巡检、安防等已有成熟替代方案"
+   },
+   "verify": "行业准入资质与订单口径"
+  }
+ ],
+ "edges": [
+  {
+   "src": "up/reducer",
+   "dst": "mid/humanoid",
+   "relation": "supply"
+  },
+  {
+   "src": "up/ball_screw",
+   "dst": "mid/humanoid",
+   "relation": "supply"
+  },
+  {
+   "src": "up/motor",
+   "dst": "mid/humanoid",
+   "relation": "supply"
+  },
+  {
+   "src": "up/sensor",
+   "dst": "mid/humanoid",
+   "relation": "supply"
+  },
+  {
+   "src": "up/dexterous_hand",
+   "dst": "mid/humanoid",
+   "relation": "supply"
+  },
+  {
+   "src": "up/joint_module",
+   "dst": "mid/humanoid",
+   "relation": "supply"
+  },
+  {
+   "src": "up/chip",
+   "dst": "mid/humanoid",
+   "relation": "supply"
+  },
+  {
+   "src": "mid/control",
+   "dst": "mid/humanoid",
+   "relation": "supply"
+  },
+  {
+   "src": "up/joint_module",
+   "dst": "mid/mobile",
+   "relation": "supply"
+  },
+  {
+   "src": "up/motor",
+   "dst": "mid/mobile",
+   "relation": "supply"
+  },
+  {
+   "src": "mid/control",
+   "dst": "mid/mobile",
+   "relation": "supply"
+  },
+  {
+   "src": "mid/humanoid",
+   "dst": "down/industrial",
+   "relation": "supply"
+  },
+  {
+   "src": "mid/humanoid",
+   "dst": "down/logistics",
+   "relation": "supply"
+  },
+  {
+   "src": "mid/humanoid",
+   "dst": "down/service",
+   "relation": "supply"
+  },
+  {
+   "src": "mid/humanoid",
+   "dst": "down/special",
+   "relation": "supply"
+  },
+  {
+   "src": "mid/mobile",
+   "dst": "down/industrial",
+   "relation": "supply"
+  },
+  {
+   "src": "mid/mobile",
+   "dst": "down/logistics",
+   "relation": "supply"
+  },
+  {
+   "src": "mid/mobile",
+   "dst": "down/special",
+   "relation": "supply"
+  },
+  {
+   "src": "mid/control",
+   "dst": "down/industrial",
+   "relation": "supply"
+  }
+ ],
+ "companies": [
+  {
+   "symbol": "688017.SH",
+   "name": "绿的谐波",
+   "node_id": "up/reducer",
+   "role": "leader",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：谐波减速器及金属部件82.7% / 机电一体化产品15.7%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002472.SZ",
+   "name": "双环传动",
+   "node_id": "up/reducer",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：乘用车齿轮60.4% / 工程机械齿轮10.0%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002896.SZ",
+   "name": "中大力德",
+   "node_id": "up/reducer",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：智能执行单元42.4% / 减速电机32.9%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603915.SH",
+   "name": "国茂股份",
+   "node_id": "up/reducer",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：减速机97.4% / 配件及其他2.6%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300258.SZ",
+   "name": "精锻科技",
+   "node_id": "up/reducer",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：齿轴类72.5% / 总成类23.5%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "HARMONIC.JP",
+   "name": "Harmonic Drive",
+   "node_id": "up/reducer",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "JP",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "NABTESCO.JP",
+   "name": "纳博特斯克",
+   "node_id": "up/reducer",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "JP",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "601100.SH",
+   "name": "恒立液压",
+   "node_id": "up/ball_screw",
+   "role": "leader",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2025A主营：液压油缸48.0% / 液压泵阀及马达39.5%（相关业务未单独披露）",
+   "report_date": "2025-12-31",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300580.SZ",
+   "name": "贝斯特",
+   "node_id": "up/ball_screw",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：汽车零部件92.0% / 其他(补充)3.5%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603667.SH",
+   "name": "五洲新春",
+   "node_id": "up/ball_screw",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：轴承产品55.2% / 热管理系统零部件23.5%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603009.SH",
+   "name": "北特科技",
+   "node_id": "up/ball_screw",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：底盘零部件业务61.4% / 空调压缩机业务31.0%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "000837.SZ",
+   "name": "秦川机床",
+   "node_id": "up/ball_screw",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：机床类50.6% / 零部件类36.8%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300718.SZ",
+   "name": "长盛轴承",
+   "node_id": "up/ball_screw",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：销售商品98.0% / 销售边角料1.2%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "EWELLIX.EU",
+   "name": "Ewellix",
+   "node_id": "up/ball_screw",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "EU",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300124.SZ",
+   "name": "汇川技术",
+   "node_id": "up/motor",
+   "role": "leader",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：工业自动化与数字化54.6% / 新能源汽车动力系统38.1%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603728.SH",
+   "name": "鸣志电器",
+   "node_id": "up/motor",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：控制电机及其驱动系统88.1% / 贸易类6.3%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002979.SZ",
+   "name": "雷赛智能",
+   "node_id": "up/motor",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：伺服系统类53.0% / 步进系统类30.6%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688160.SH",
+   "name": "步科股份",
+   "node_id": "up/motor",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：驱动系统72.7% / 控制系统26.4%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688320.SH",
+   "name": "禾川科技",
+   "node_id": "up/motor",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：工控产品95.9% / 机床2.5%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688698.SH",
+   "name": "伟创电气",
+   "node_id": "up/motor",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：变频器51.7% / 伺服系统及控制系统35.7%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002892.SZ",
+   "name": "科力尔",
+   "node_id": "up/motor",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：智能家居类产品72.2% / 运动控制类产品16.7%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300660.SZ",
+   "name": "江苏雷利",
+   "node_id": "up/motor",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：MA-电机及组件28.4% / 步进电机26.8%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "YASKAWA.JP",
+   "name": "安川电机",
+   "node_id": "up/motor",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "JP",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688322.SH",
+   "name": "奥比中光",
+   "node_id": "up/sensor",
+   "role": "leader",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：传感器47.3% / 整机及方案46.3%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603662.SH",
+   "name": "柯力传感",
+   "node_id": "up/sensor",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2025A主营：力学传感器及仪表系列39.8% / 工业物联网及系统集成37.8%",
+   "report_date": "2025-12-31",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300007.SZ",
+   "name": "汉威科技",
+   "node_id": "up/sensor",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：智能仪表57.6% / 传感器22.1%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688400.SH",
+   "name": "凌云光",
+   "node_id": "up/sensor",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2025A主营：智能视觉装备40.9% / 视觉系统25.3%",
+   "report_date": "2025-12-31",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603501.SH",
+   "name": "韦尔股份",
+   "node_id": "up/sensor",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：半导体设计销售76.1% / 半导体代理销售23.3%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688071.SH",
+   "name": "华依科技",
+   "node_id": "up/sensor",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2025A主营：专用设备制造行业99.2% / 其他(补充)0.8%（相关业务未单独披露）",
+   "report_date": "2025-12-31",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688052.SH",
+   "name": "纳芯微",
+   "node_id": "up/sensor",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：信号链产品39.8% / 电源管理产品34.6%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "KEYENCE.JP",
+   "name": "基恩士",
+   "node_id": "up/sensor",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "JP",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "003021.SZ",
+   "name": "兆威机电",
+   "node_id": "up/dexterous_hand",
+   "role": "leader",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：微型传动系统62.0% / 精密零件33.9%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603728.SH",
+   "name": "鸣志电器",
+   "node_id": "up/dexterous_hand",
+   "role": "related",
+   "evidence": "concept",
+   "evidence_ref": "东财F10·2026H1主营：控制电机及其驱动系统88.1% / 贸易类6.3%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002050.SZ",
+   "name": "三花智控",
+   "node_id": "up/dexterous_hand",
+   "role": "related",
+   "evidence": "concept",
+   "evidence_ref": "东财F10·2026H1主营：制冷空调电器零部件61.8% / 汽车零部件38.2%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "601689.SH",
+   "name": "拓普集团",
+   "node_id": "up/dexterous_hand",
+   "role": "related",
+   "evidence": "concept",
+   "evidence_ref": "东财F10·2026H1主营：内饰功能件33.6% / 底盘系统29.9%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "SHADOW.UK",
+   "name": "Shadow Robot",
+   "node_id": "up/dexterous_hand",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "EU",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002050.SZ",
+   "name": "三花智控",
+   "node_id": "up/joint_module",
+   "role": "leader",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：制冷空调电器零部件61.8% / 汽车零部件38.2%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "601689.SH",
+   "name": "拓普集团",
+   "node_id": "up/joint_module",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：内饰功能件33.6% / 底盘系统29.9%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300100.SZ",
+   "name": "双林股份",
+   "node_id": "up/joint_module",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：传动驱动智能60.6% / 内外饰件34.4%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603305.SH",
+   "name": "旭升集团",
+   "node_id": "up/joint_module",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：汽车类79.9% / 储能类12.0%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "600933.SH",
+   "name": "爱柯迪",
+   "node_id": "up/joint_module",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：汽车类75.6% / 电机类10.7%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "301000.SZ",
+   "name": "肇民科技",
+   "node_id": "up/joint_module",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2025A主营：精密注塑件-汽车部件83.8% / 精密注塑件-家用电器8.1%（相关业务未单独披露）",
+   "report_date": "2025-12-31",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002965.SZ",
+   "name": "祥鑫科技",
+   "node_id": "up/joint_module",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：新能源汽车精密冲压模具和金属结构件61.7% / 储能设备精密冲压模具和金属结构件15.4%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603893.SH",
+   "name": "瑞芯微",
+   "node_id": "up/chip",
+   "role": "leader",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：智能应用处理器芯片90.4% / 数模混合芯片7.5%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688099.SH",
+   "name": "晶晨股份",
+   "node_id": "up/chip",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：销售商品99.9% / 租赁服务0.1%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300458.SZ",
+   "name": "全志科技",
+   "node_id": "up/chip",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：智能终端应用处理器芯片86.9% / 其他主营业务13.1%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688256.SH",
+   "name": "寒武纪",
+   "node_id": "up/chip",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：云端产品线100.0% / 边缘产品线0.0%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603986.SH",
+   "name": "兆易创新",
+   "node_id": "up/chip",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：存储芯片85.0% / 微控制器12.4%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "09660.HK",
+   "name": "地平线",
+   "node_id": "up/chip",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "待核实：招股书/年报（港股）",
+   "report_date": null,
+   "market": "HK",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "NVDA.US",
+   "name": "NVIDIA",
+   "node_id": "up/chip",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "US",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "QCOM.US",
+   "name": "Qualcomm",
+   "node_id": "up/chip",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "US",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "09880.HK",
+   "name": "优必选",
+   "node_id": "mid/humanoid",
+   "role": "leader",
+   "evidence": "pending",
+   "evidence_ref": "待核实：年报/公告（港股）",
+   "report_date": null,
+   "market": "HK",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002747.SZ",
+   "name": "埃斯顿",
+   "node_id": "mid/humanoid",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：工业机器人及智能制造系统83.0% / 自动化核心部件及运动控制系统17.0%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002527.SZ",
+   "name": "新时达",
+   "node_id": "mid/humanoid",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：通用控制与驱动产品及系统54.3% / 机器人产品及系统24.3%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300024.SZ",
+   "name": "机器人",
+   "node_id": "mid/humanoid",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：工业机器人41.7% / 自动化装配与检测生产线及系统集成24.4%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688165.SH",
+   "name": "埃夫特",
+   "node_id": "mid/humanoid",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：智能机器人70.5% / 系统集成25.8%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002698.SZ",
+   "name": "博实股份",
+   "node_id": "mid/humanoid",
+   "role": "related",
+   "evidence": "concept",
+   "evidence_ref": "东财F10·2026H1主营：固体物料后处理智能制造装备40.8% / 运维、售后类工业服务24.8%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300607.SZ",
+   "name": "拓斯达",
+   "node_id": "mid/humanoid",
+   "role": "related",
+   "evidence": "concept",
+   "evidence_ref": "东财F10·2026H1主营：工业机器人及自动化应用系统54.9% / 注塑装备20.0%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "TSLA.US",
+   "name": "特斯拉",
+   "node_id": "mid/humanoid",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "US",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "FIGURE.UNLISTED",
+   "name": "Figure AI",
+   "node_id": "mid/humanoid",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "UNLISTED",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "1X.UNLISTED",
+   "name": "1X Technologies",
+   "node_id": "mid/humanoid",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "UNLISTED",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "AGILITY.UNLISTED",
+   "name": "Agility Robotics",
+   "node_id": "mid/humanoid",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "UNLISTED",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "BOSTON.UNLISTED",
+   "name": "Boston Dynamics",
+   "node_id": "mid/humanoid",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "UNLISTED",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002747.SZ",
+   "name": "埃斯顿",
+   "node_id": "mid/mobile",
+   "role": "related",
+   "evidence": "concept",
+   "evidence_ref": "东财F10·2026H1主营：工业机器人及智能制造系统83.0% / 自动化核心部件及运动控制系统17.0%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300607.SZ",
+   "name": "拓斯达",
+   "node_id": "mid/mobile",
+   "role": "related",
+   "evidence": "concept",
+   "evidence_ref": "东财F10·2026H1主营：工业机器人及自动化应用系统54.9% / 注塑装备20.0%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "UNITREE.UNLISTED",
+   "name": "宇树科技",
+   "node_id": "mid/mobile",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "UNLISTED",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "DEEPROBOTICS.UNLISTED",
+   "name": "云深处",
+   "node_id": "mid/mobile",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "UNLISTED",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "JAKA.UNLISTED",
+   "name": "节卡机器人",
+   "node_id": "mid/mobile",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "UNLISTED",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "ANYBOTICS.UNLISTED",
+   "name": "ANYbotics",
+   "node_id": "mid/mobile",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "UNLISTED",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002230.SZ",
+   "name": "科大讯飞",
+   "node_id": "mid/control",
+   "role": "leader",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：开放平台及消费者业务41.4% / 教育产品和服务30.0%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300496.SZ",
+   "name": "中科创达",
+   "node_id": "mid/control",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2026H1主营：商品销售及其他36.8% / 软件开发33.4%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688088.SH",
+   "name": "虹软科技",
+   "node_id": "mid/control",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026Q3主营：移动智能终端视觉解决方案78.7% / 车载AI视觉解决方案19.0%",
+   "report_date": "2026-09-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688343.SH",
+   "name": "云天励飞",
+   "node_id": "mid/control",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "东财F10·2025A主营：消费级场景业务46.6% / 企业级场景业务40.0%（相关业务未单独披露）",
+   "report_date": "2025-12-31",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "00020.HK",
+   "name": "商汤",
+   "node_id": "mid/control",
+   "role": "member",
+   "evidence": "pending",
+   "evidence_ref": "待核实：年报/公告（港股）",
+   "report_date": null,
+   "market": "HK",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "NVDA.US",
+   "name": "NVIDIA",
+   "node_id": "mid/control",
+   "role": "related",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "US",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "OPENAI.UNLISTED",
+   "name": "OpenAI",
+   "node_id": "mid/control",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "UNLISTED",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300607.SZ",
+   "name": "拓斯达",
+   "node_id": "down/industrial",
+   "role": "leader",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：工业机器人及自动化应用系统54.9% / 注塑装备20.0%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002698.SZ",
+   "name": "博实股份",
+   "node_id": "down/industrial",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：固体物料后处理智能制造装备40.8% / 运维、售后类工业服务24.8%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "002747.SZ",
+   "name": "埃斯顿",
+   "node_id": "down/industrial",
+   "role": "related",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：工业机器人及智能制造系统83.0% / 自动化核心部件及运动控制系统17.0%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688090.SH",
+   "name": "瑞松科技",
+   "node_id": "down/industrial",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：机器人自动化生产线85.3% / 机器人工作站9.7%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "FANUC.JP",
+   "name": "发那科",
+   "node_id": "down/industrial",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "JP",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "ABB.EU",
+   "name": "ABB",
+   "node_id": "down/industrial",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "EU",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300532.SZ",
+   "name": "今天国际",
+   "node_id": "down/logistics",
+   "role": "leader",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：系统综合解决方案68.4% / 机器人产品22.1%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688557.SH",
+   "name": "兰剑智能",
+   "node_id": "down/logistics",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：机器人智慧物流系统95.8% / 运营服务4.1%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603611.SH",
+   "name": "诺力股份",
+   "node_id": "down/logistics",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：智能智造装备业务63.5% / 智慧物流业务36.7%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603066.SH",
+   "name": "音飞储存",
+   "node_id": "down/logistics",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：自动化系统集成72.6% / 货架产品16.7%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "DAIFUKU.JP",
+   "name": "大福",
+   "node_id": "down/logistics",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "JP",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603486.SH",
+   "name": "科沃斯",
+   "node_id": "down/service",
+   "role": "leader",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：服务机器人59.9% / 智能生活电器39.3%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "688169.SH",
+   "name": "石头科技",
+   "node_id": "down/service",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：智能清洁产品及配件99.9% / 其他(补充)0.1%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "689009.SH",
+   "name": "九号公司",
+   "node_id": "down/service",
+   "role": "member",
+   "evidence": "concept",
+   "evidence_ref": "东财F10·2026H1主营：电动两轮车52.2% / 服务机器人及配件17.8%（相关业务未单独披露）",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "IROBOT.US",
+   "name": "iRobot",
+   "node_id": "down/service",
+   "role": "reference",
+   "evidence": "reference",
+   "evidence_ref": "公开资料（待核实）",
+   "report_date": null,
+   "market": "US",
+   "has_quote": false,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "603666.SH",
+   "name": "亿嘉和",
+   "node_id": "down/special",
+   "role": "leader",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：智能电网设备及智能自动化设备43.6% / 机器人产品33.2%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  },
+  {
+   "symbol": "300853.SZ",
+   "name": "申昊科技",
+   "node_id": "down/special",
+   "role": "member",
+   "evidence": "solid",
+   "evidence_ref": "东财F10·2026H1主营：智能监测检测及控制设备48.2% / 家庭储能27.3%",
+   "report_date": "2026-06-30",
+   "market": "A",
+   "has_quote": true,
+   "updated_at": "2026-12-16"
+  }
+ ],
+ "views": [
+  "tier",
+  "bom",
+  "body"
+ ],
+ "chain_tier": "main",
+ "draft_fields": [
+  "moat",
+  "substitution",
+  "verify"
+ ],
+ "bom_layers": [
+  {
+   "no": 1,
+   "name": "感知层",
+   "note": "力/力矩、触觉、视觉与编码器，决定「手感」与闭环精度",
+   "node_ids": [
+    "up/sensor"
+   ]
+  },
+  {
+   "no": 2,
+   "name": "末端执行",
+   "note": "灵巧手与夹爪，单机价值量最高、方案最不收敛",
+   "node_ids": [
+    "up/dexterous_hand"
+   ]
+  },
+  {
+   "no": 3,
+   "name": "关节核心件",
+   "note": "减速器、丝杠、电机与驱动，决定关节精度、寿命与成本",
+   "node_ids": [
+    "up/reducer",
+    "up/ball_screw",
+    "up/motor"
+   ]
+  },
+  {
+   "no": 4,
+   "name": "关节总成与结构",
+   "note": "一体化关节、轻量化材料与精密压铸",
+   "node_ids": [
+    "up/joint_module"
+   ]
+  },
+  {
+   "no": 5,
+   "name": "控制与算力",
+   "note": "端侧芯片做实时控制，大模型做泛化决策",
+   "node_ids": [
+    "up/chip",
+    "mid/control"
+   ]
+  },
+  {
+   "no": 6,
+   "name": "整机",
+   "note": "本体设计与量产良率，决定成本曲线",
+   "node_ids": [
+    "mid/humanoid",
+    "mid/mobile"
+   ]
+  },
+  {
+   "no": 7,
+   "name": "场景落地",
+   "note": "结构化到非结构化场景，决定谁先跑出单机经济性",
+   "node_ids": [
+    "down/industrial",
+    "down/logistics",
+    "down/service",
+    "down/special"
+   ]
+  }
+ ],
+ "body_parts": [
+  {
+   "no": 1,
+   "name": "头部总成",
+   "hint": "视觉、语音、IMU 与头部结构件",
+   "node_ids": [
+    "up/sensor",
+    "up/chip"
+   ],
+   "x": 48,
+   "y": 7
+  },
+  {
+   "no": 2,
+   "name": "关节电机与控制",
+   "hint": "无框力矩电机 + 驱动 + 编码器闭环",
+   "node_ids": [
+    "up/motor",
+    "mid/control"
+   ],
+   "x": 41.5,
+   "y": 23.5
+  },
+  {
+   "no": 3,
+   "name": "执行器（旋转/直线）",
+   "hint": "电机、减速器、编码器、驱动的模组化总成",
+   "node_ids": [
+    "up/joint_module"
+   ],
+   "x": 51,
+   "y": 28
+  },
+  {
+   "no": 4,
+   "name": "结构件",
+   "hint": "骨架、关节壳体、连接件与一体化压铸",
+   "node_ids": [
+    "up/joint_module"
+   ],
+   "x": 51,
+   "y": 45
+  },
+  {
+   "no": 5,
+   "name": "灵巧手",
+   "hint": "多指、腱绳、触觉与微型执行器",
+   "node_ids": [
+    "up/dexterous_hand"
+   ],
+   "x": 76,
+   "y": 58
+  },
+  {
+   "no": 6,
+   "name": "传感器",
+   "hint": "力矩、触觉、视觉、编码器",
+   "node_ids": [
+    "up/sensor"
+   ],
+   "x": 55,
+   "y": 12.5
+  },
+  {
+   "no": 7,
+   "name": "减速器",
+   "hint": "谐波 / RV / 行星，决定精度与成本",
+   "node_ids": [
+    "up/reducer"
+   ],
+   "x": 45.5,
+   "y": 60.5
+  },
+  {
+   "no": 8,
+   "name": "轻量化",
+   "hint": "镁铝合金、PEEK、碳纤维",
+   "node_ids": [
+    "up/joint_module"
+   ],
+   "x": 59.5,
+   "y": 50
+  },
+  {
+   "no": 9,
+   "name": "丝杠",
+   "hint": "行星滚柱丝杠、梯形丝杠与磨床",
+   "node_ids": [
+    "up/ball_screw"
+   ],
+   "x": 58,
+   "y": 72
+  },
+  {
+   "no": 10,
+   "name": "轴承",
+   "hint": "交叉滚子、薄壁、谐波专用轴承",
+   "node_ids": [
+    "up/ball_screw"
+   ],
+   "x": 46.5,
+   "y": 79
+  }
+ ],
+ "tiers": [
+  {
+   "key": "up",
+   "label": "上游 · 核心零部件",
+   "hint": "零部件决定性能与成本，国产化在验证",
+   "flow": "零部件供给本体"
+  },
+  {
+   "key": "mid",
+   "label": "中游 · 本体与系统",
+   "hint": "整机、运动控制与具身大模型",
+   "flow": "本体进入场景"
+  },
+  {
+   "key": "down",
+   "label": "下游 · 应用场景",
+   "hint": "工业、物流、服务与特种作业"
+  }
+ ]
 }

@@ -5813,6 +5813,8 @@ export interface IndustryChainBoard {
     chain_tier: 'main' | 'future'
     views: string[]
     draft_fields: string[]
+    /** 分层文案由链数据提供，缺省时前端回退具身文案 */
+    tiers?: { key: string; label: string; hint?: string; flow?: string }[]
   }
   as_of: string | null
   summary: {

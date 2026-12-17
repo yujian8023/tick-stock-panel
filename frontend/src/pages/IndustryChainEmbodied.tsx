@@ -1098,6 +1098,16 @@ export function IndustryChainEmbodied() {
     }
   }, [board.data])
 
+  // 分层标题/说明随链走：链数据给了 tiers 就用链的，否则回退具身默认文案
+  const tiers = useMemo<typeof TIERS>(() => {
+    const custom = board.data?.chain?.tiers
+    if (!custom?.length) return TIERS
+    return TIERS.map((t) => {
+      const c = custom.find((x) => x.key === t.key)
+      return c ? { ...t, label: c.label || t.label, hint: c.hint || t.hint, flow: c.flow ?? t.flow } : t
+    })
+  }, [board.data])
+
   const tierCounts = useMemo(
     () => ({ up: nodesByTier.up.length, mid: nodesByTier.mid.length, down: nodesByTier.down.length }),
     [nodesByTier],
@@ -1391,14 +1401,17 @@ export function IndustryChainEmbodied() {
             />
           ) : (
             <>
-          {TIERS.map((tier, idx) => {
+          {tiers.map((tier, idx) => {
             const nodes = nodesByTier[tier.key]
             if (nodes.length === 0) return null
             const style = TIER_STYLE[tier.key]
             const q = tierQuoted(tier.key)
-            const nextTier = TIERS[idx + 1]
+            const nextTier = tiers[idx + 1]
             const edgeKey = nextTier ? `${tier.key}>${nextTier.key}` : ''
             const edgeCount = nextTier ? (edgeCounts[edgeKey] ?? 0) : 0
+            // 层间无直连时（如芯片直供整机），改报该层到下游的跨层边数，避免显示「0 条」像断链
+            const directDown =
+              nextTier && nextTier.key !== 'down' ? (edgeCounts[`${tier.key}>down`] ?? 0) : 0
             return (
               <Fragment key={tier.key}>
                 <div>
@@ -1437,12 +1450,14 @@ export function IndustryChainEmbodied() {
                   </div>
                 </div>
 
-                {nextTier && (
+                {nextTier && (edgeCount > 0 || directDown > 0) && (
                   <div className="flex flex-col items-center gap-0.5 py-0.5 text-[10px] text-muted">
                     <div className="h-2.5 w-px bg-border" />
                     <ArrowDown className={cn('h-3.5 w-3.5', TIER_STYLE[nextTier.key].text)} />
                     <span>
-                      {tier.flow} · {edgeCount} 条供应关系
+                      {edgeCount > 0
+                        ? `${tier.flow} · ${edgeCount} 条供应关系`
+                        : `部分跨层直供下游 · ${directDown} 条供应关系`}
                     </span>
                   </div>
                 )}
