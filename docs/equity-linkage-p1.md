@@ -57,22 +57,22 @@ P0 只解决「股东明细有没有」。P1 解决「这些名字能不能连�
 | `stock_controller` | symbol, controller_name, controller_ratio, layer, node_key（5,515 行） |
 | `stock_holder` | 最新期十大股东明细 + node_key + node_type（113,190 行） |
 | `holder_node` | 节点聚合：display_name, node_type, 覆盖股票数, 合计持股比例（39,261 个） |
-| `stock_peer` | symbol_a, symbol_b, layer, evidence, weight（19,356 条） |
+| `stock_peer` | symbol_a, symbol_b, layer, evidence, weight（16,407 条，双向存边） |
 
 `data/equity/controllers/part.parquet`：全市场实控人快照。
 `data/equity/meta.json`：抓取与构建时间、失败数、各层边数。
 
-## 实测结果（2026-09-30 期）
+## 实测结果（2026-09-30 期，2026-12-18 重建后）
 
 | 指标 | 值 |
 | --- | --- |
 | 实控人有名 | 5,515 / 5,932（93.0%） |
-| 实控人集团 ≥2 只 | 321 个（其中 2–10 只 293 个） |
+| 实控人集团 ≥2 只 | 321 个（2–10 只 293 / 11–30 只 25 / 31–60 只 2 / >60 只 1）；其中企业型 194 个覆盖 621 只，国资型 127 个覆盖 961 只 |
 | 最大集团 | 国务院国资委 186 只；上海国资委 50；山东 33；深圳/北京 26 |
-| 关系边 | 19,356（controller 1,505 / controller_gov 5,051 / holder 12,800） |
-| 有权重 ≥0.6 的强边 | 2,431 条 |
-| 至少一个关联的股票 | 2,864 只（约 50%），平均 13.5 个关联 |
-| 节点类型分布 | person 21,945 / industrial 13,300 / product 3,738 / gov 119 / channel 90 / qfii 69 |
+| 关系边 | 16,407（controller 1,505 / controller_gov 5,051 / holder 9,851） |
+| 有权重 ≥0.6 的强边 | 2,429 条 |
+| 至少一个关联的股票 | 2,807 只（约 47%），平均 11.7 个关联 |
+| 节点类型分布 | person 21,945 / industrial 13,281 / product 3,757 / gov 119 / channel 90 / qfii 69 |
 
 抽查：
 
@@ -80,6 +80,17 @@ P0 只解决「股东明细有没有」。P1 解决「这些名字能不能连�
 - `600519.SH 贵州茅台` → 实控人「贵州省国资委」（5 只，0.5）；共同股东「茅台集团」（3 只，0.424）、
   「贵州金融控股」（2 只，0.6）。
 - 任一股票的 `stock_peer` 里都查不到「香港中央结算」「GOLDMAN」等通道/QFII 噪音（已验证为 0 条）。
+
+## 2026-12-18 重建：保险自有资金归类修正
+
+P1 首次建库时边数 19,356。前端联调发现「瑞众人寿保险有限责任公司-自有资金」被归为 `industrial`
+（名字里没有「保险产品/组合」等关键词），单节点覆盖 70 只标的，产生 C(n,2) 量级噪音边。
+
+修正规则（`classify_holder`）：名字含「自有资金」且含 保险/人寿/财险/养老险 → `product`；
+「高盛国际-自有资金」仍因命中 qfii 词表保持 `qfii`。
+
+重建后：`pairs 16,407`（−2,949）、`by_layer controller 1,505 / controller_gov 5,051 / holder 9,851`、
+`holder_rows 113,190`、`nodes 39,261`、`built_at 2026-12-18T16:13:02Z`，耗时 1.9 秒。
 
 ## 命令
 
@@ -93,12 +104,12 @@ python /app/scripts/equity_graph.py --coverage           # 覆盖统计
 
 ## 验证
 
-- 单测 4 组（分类样例、分层权重、噪音剔除、建库端到端）全部通过：`backend/tests/test_equity_graph.py`。
-- 实盘跑通：实控人 0 失败；图谱 19,356 边；`explain` 抽查 3 只标的，证据文本与权重符合预期。
+- 单测 5 组（分类样例、分层权重、噪音剔除、建库端到端、查询层）全部通过：`backend/tests/test_equity_graph.py`。
+- 实盘跑通：实控人 0 失败；图谱 16,407 边（重建后）；`explain` 抽查 3 只标的，证据文本与权重符合预期。
 - 噪音回归：`stock_peer` 中通道/QFII 证据 0 条；国资巨型集团无 peer 边。
 
 ## 遗留
 
-- **P2**：`GET /api/equity/linkage?symbol=`、`/api/equity/groups`、管理员重建接口；当前只有 CLI 与 sqlite。
+- ~~**P2**：`GET /api/equity/linkage?symbol=`、`/api/equity/groups`、管理员重建接口~~ → 已在 `docs/equity-linkage-p2p3.md` 落地。
 - 关系只基于最新一期；历史期（用于「关系变化」）尚未生成，需要时按 `--period` 逐年构建。
 - 转债与正股的股权关联（同一实控人）还没接，P4 做。

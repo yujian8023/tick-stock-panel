@@ -23,6 +23,7 @@ from app.api import (
     cycle,
     convertible_bond as convertible_bond_api,
     data,
+    equity as equity_api,
     ext_data,
     events,
     factors,
@@ -664,6 +665,7 @@ app.include_router(pipeline.router)
 app.include_router(data.router)
 app.include_router(ext_data.router)
 app.include_router(financials.router)
+app.include_router(equity_api.router)
 app.include_router(stock_analysis.router)
 app.include_router(market_recap.router)
 app.include_router(auction_strategy_api.router)

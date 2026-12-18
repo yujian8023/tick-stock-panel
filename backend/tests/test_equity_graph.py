@@ -14,6 +14,9 @@ from app.services.equity_graph import (
     build_graph,
     classify_holder,
     explain,
+    graph_stats,
+    query_groups,
+    query_symbol,
 )
 
 
@@ -28,6 +31,8 @@ def test_classify_holder_cases():
     assert classify_holder("贵州省人民政府国有资产监督管理委员会", "机构") == "gov"
     assert classify_holder("中央汇金资产管理有限责任公司", "机构") == "gov"
     assert classify_holder("中国贵州茅台酒厂(集团)有限责任公司", "机构") == "industrial"
+    assert classify_holder("瑞众人寿保险有限责任公司-自有资金", "机构") == "product"
+    assert classify_holder("高盛国际-自有资金", "机构") == "qfii"
     assert classify_holder("陈峰", "个人") == "person"
 
 
@@ -143,3 +148,43 @@ def test_build_graph_end_to_end(tmp_path):
     assert out["ok"] is True
     assert out["controller"][0]["controller_name"].startswith("贵州省")
     assert {p["peer"] for p in out["peers"]} == {"600036.SH", "601318.SH"}
+
+
+def test_query_layer(tmp_path):
+    root = _build_fixture(tmp_path)
+    build_graph(root)
+
+    one = query_symbol(root, "600519.SH", limit=10)
+    assert one["ok"] is True
+    assert one["name"] == "贵州茅台"
+    assert one["period_end"] == "2026-09-30"
+    assert one["controller"][0]["group_size"] >= 1
+    # 十大股东：total 在前、float 在后
+    boards = [h["board"] for h in one["holders"]]
+    assert boards == ["total", "float"]
+    assert {h["node_type"] for h in one["holders"]} == {"industrial", "channel"}
+    assert one["peer_total"] == len(one["peers"])
+    assert {p["peer"] for p in one["peers"]} == {"600036.SH", "601318.SH"}
+    assert one["peers"][0]["name"]
+
+    # 每个实控人在样本里只有 1 只，默认 min_members=2 下没有集团
+    assert query_groups(root, limit=5)["total"] == 0
+    allc = query_groups(root, min_members=1, limit=5)
+    assert allc["ok"] is True
+    assert allc["total"] == 2
+    assert {g["controller_name"] for g in allc["groups"]} == {
+        "贵州省人民政府国有资产监督管理委员会",
+        "招商局集团有限公司",
+    }
+    assert allc["groups"][0]["stocks"][0]["name"]
+    assert query_groups(root, min_members=1, q="贵州")["total"] == 1
+    assert query_groups(root, min_members=1, q="不存在")["total"] == 0
+
+    st = graph_stats(root)
+    assert st["ok"] is True
+    assert st["pairs"] == 3
+    assert st["by_layer"] == {"holder": 3}
+    assert st["nodes"] == 2
+
+    missing = query_symbol(tmp_path / "nope", "600519.SH")
+    assert missing["ok"] is False

@@ -164,6 +164,10 @@ def classify_holder(name: str, holder_type: str | None = None) -> str:
         return "channel"
     if any(t.upper() in up for t in _QFII_TOKENS):
         return "qfii"
+    # 保险「-自有资金」是保险公司的自有投资账户，按产品对待；
+    # 高盛国际-自有资金等外资自有资金仍走 qfii（上面已命中）。
+    if "自有资金" in up and any(k in up for k in ("保险", "人寿", "财险", "养老险")):
+        return "product"
     if any(t in up for t in _GOV_TOKENS):
         return "gov"
     if any(t in up for t in _PRODUCT_TOKENS):
@@ -571,3 +575,198 @@ def explain(data_dir: Path, symbol: str, *, limit: int = 15) -> dict:
     finally:
         con.close()
     return {"ok": True, "symbol": symbol, "controller": ctrl, "peers": peers, "holders": holders}
+
+
+# ---- 查询层（API 用）------------------------------------------------------
+
+_NODE_TYPE_LABEL = {
+    "person": "个人",
+    "channel": "通道",
+    "qfii": "外资",
+    "product": "产品",
+    "gov": "国资",
+    "industrial": "产业",
+}
+_LAYER_LABEL = {
+    "controller": "同实控人",
+    "controller_gov": "同国资实控人",
+    "holder": "共同股东",
+}
+
+
+def _clean_name(name: str | None) -> str | None:
+    """去掉除权除息前缀（XD/XR/DR），行情表的简称会被这些前缀挤占长度。"""
+    if not name:
+        return None
+    return re.sub(r"^(XD|XR|DR)(?=[^A-Za-z])", "", name.strip()) or None
+
+
+def _db(data_dir: Path) -> sqlite3.Connection | None:
+    path = data_dir / "equity" / "graph.sqlite"
+    if not path.exists():
+        return None
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def query_symbol(data_dir: Path, symbol: str, *, limit: int = 30) -> dict:
+    """个股关联视图：实控人 + 关联股票 + 十大股东。"""
+    con = _db(data_dir)
+    if con is None:
+        return {"ok": False, "reason": "graph.sqlite 不存在，请先构建图谱"}
+    try:
+        try:
+            ctrl = [dict(r) for r in con.execute(
+                "SELECT controller_name, controller_ratio, layer, node_key "
+                "FROM stock_controller WHERE symbol = ?",
+                (symbol,),
+            )]
+        except sqlite3.OperationalError:
+            return {"ok": False, "reason": "图谱表缺失，请重建"}
+        holders = [dict(r) for r in con.execute(
+            "SELECT holder_name, node_type, ratio, shares, rank, board, node_key "
+            "FROM stock_holder WHERE symbol = ? "
+            "ORDER BY CASE board WHEN 'total' THEN 0 ELSE 1 END, rank LIMIT 40",
+            (symbol,),
+        )]
+        raw = [dict(r) for r in con.execute(
+            """
+            SELECT symbol_b AS peer, layer, evidence, weight FROM stock_peer WHERE symbol_a = ?
+            UNION ALL
+            SELECT symbol_a AS peer, layer, evidence, weight FROM stock_peer WHERE symbol_b = ?
+            ORDER BY weight DESC
+            """,
+            (symbol, symbol),
+        )]
+        # 同一只标的可能既有「同实控人」又有「共同股东」，只保留最强的一条
+        merged: dict[str, dict] = {}
+        for r in raw:
+            cur = merged.get(r["peer"])
+            if cur is None or r["weight"] > cur["weight"]:
+                merged[r["peer"]] = r
+        peers = sorted(merged.values(), key=lambda r: r["weight"], reverse=True)[:limit]
+        total_peers = len(merged)
+        strong_peers = sum(1 for r in merged.values() if r["weight"] >= 0.6)
+        period = con.execute("SELECT MAX(period_end) FROM stock_holder").fetchone()[0]
+
+        group_size = None
+        if ctrl:
+            group_size = con.execute(
+                "SELECT COUNT(*) FROM stock_controller WHERE controller_name = ?",
+                (ctrl[0]["controller_name"],),
+            ).fetchone()[0]
+            ctrl[0]["layer_label"] = _LAYER_LABEL.get(ctrl[0]["layer"], ctrl[0]["layer"])
+            ctrl[0]["group_size"] = group_size
+    finally:
+        con.close()
+
+    names = _name_map(data_dir)
+    industry = _industry_map(data_dir)
+    for p in peers:
+        p["name"] = _clean_name(names.get(p["peer"]))
+        p["industry"] = industry.get(p["peer"])
+        p["layer_label"] = _LAYER_LABEL.get(p["layer"], p["layer"])
+    for h in holders:
+        h["node_type_label"] = _NODE_TYPE_LABEL.get(h["node_type"], h["node_type"])
+
+    return {
+        "ok": True,
+        "symbol": symbol,
+        "name": _clean_name(names.get(symbol)),
+        "industry": industry.get(symbol),
+        "period_end": period,
+        "controller": ctrl,
+        "peers": peers,
+        "peer_total": total_peers,
+        "strong_total": strong_peers,
+        "holders": holders,
+    }
+
+
+def query_groups(data_dir: Path, *, min_members: int = 2, limit: int = 50, q: str = "") -> dict:
+    """实控人集团列表：按成员数倒序，带成员代码/名称。"""
+    con = _db(data_dir)
+    if con is None:
+        return {"ok": False, "reason": "graph.sqlite 不存在"}
+    where = "controller_name LIKE ?" if q else "1=1"
+    args: list = [f"%{q}%"] if q else []
+    try:
+        rows = con.execute(
+            f"""
+            SELECT controller_name, layer, COUNT(*) AS members, GROUP_CONCAT(symbol) AS syms
+            FROM stock_controller
+            WHERE {where}
+            GROUP BY controller_name, layer
+            HAVING COUNT(*) >= ?
+            ORDER BY members DESC
+            LIMIT ?
+            """,
+            [*args, min_members, limit],
+        ).fetchall()
+        total = con.execute(
+            f"""
+            SELECT COUNT(*) FROM (
+                SELECT controller_name FROM stock_controller WHERE {where}
+                GROUP BY controller_name HAVING COUNT(*) >= ?
+            )
+            """,
+            [*args, min_members],
+        ).fetchone()[0]
+    finally:
+        con.close()
+
+    names = _name_map(data_dir)
+    industry = _industry_map(data_dir)
+    groups = []
+    for r in rows:
+        syms = (r["syms"] or "").split(",")
+        groups.append({
+            "controller_name": r["controller_name"],
+            "layer": r["layer"],
+            "layer_label": _LAYER_LABEL.get(r["layer"], r["layer"]),
+            "members": r["members"],
+            "stocks": [
+                {"symbol": s, "name": _clean_name(names.get(s)), "industry": industry.get(s)}
+                for s in syms[:20]
+            ],
+        })
+    return {"ok": True, "total": total, "groups": groups}
+
+
+def graph_stats(data_dir: Path) -> dict:
+    """覆盖统计：meta.json + sqlite 实时计数。"""
+    meta = {}
+    p = data_dir / "equity" / "meta.json"
+    if p.exists():
+        try:
+            meta = json.loads(p.read_text())
+        except Exception:  # noqa: BLE001
+            meta = {}
+    con = _db(data_dir)
+    if con is None:
+        return {"ok": False, "reason": "graph.sqlite 不存在", "meta": meta}
+    try:
+        by_layer = dict(con.execute("SELECT layer, COUNT(*) FROM stock_peer GROUP BY layer").fetchall())
+        stats = {
+            "ok": True,
+            "period_end": meta.get("period_end"),
+            "pairs": con.execute("SELECT COUNT(*) FROM stock_peer").fetchone()[0],
+            "by_layer": by_layer,
+            "strong_pairs": con.execute("SELECT COUNT(*) FROM stock_peer WHERE weight >= 0.6").fetchone()[0],
+            "stocks_with_peers": con.execute(
+                "SELECT COUNT(*) FROM (SELECT symbol_a s FROM stock_peer "
+                "UNION SELECT symbol_b FROM stock_peer)"
+            ).fetchone()[0],
+            "stocks_with_controller": con.execute("SELECT COUNT(*) FROM stock_controller").fetchone()[0],
+            "groups": con.execute(
+                "SELECT COUNT(*) FROM (SELECT controller_name FROM stock_controller "
+                "GROUP BY controller_name HAVING COUNT(*) >= 2)"
+            ).fetchone()[0],
+            "nodes": con.execute("SELECT COUNT(*) FROM holder_node").fetchone()[0],
+            "built_at": meta.get("built_at"),
+            "controllers": meta.get("controller_sync") or {},
+        }
+    finally:
+        con.close()
+    return stats
