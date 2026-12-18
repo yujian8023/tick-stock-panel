@@ -99,7 +99,20 @@ UI 只展示 `score` 与证据文本，不展示原始公式。
 
 ## 5. 存储设计
 
-新增目录 `data/equity/`，与 `financials/holders` 分离（后者是旧的单标的按需缓存，只覆盖 4 只，不能作为全市场口径）。
+**2026-10-10 修订**：`financials/holders` 已升级为按报告期整表快照（4 期全市场、450,874 行），
+财务分析与股权关联共用这一份数据，不再另建 `data/equity/holders`。原因：两处各存一份会出现
+行数与期数不一致，且 AI 财务分析（`financial_analyzer.py`）已依赖该表，分家等于同一事实两个来源。
+`data/equity/` 只保留本模块新增的内容：实控人快照（`controllers/`）、关系图（`graph.sqlite`）、
+抓取元数据（`meta.json`）。详见 `docs/holders-full-market-backfill.md`。
+
+### 5.0 holders 快照（复用财务表）
+
+`data/financials/holders/part.parquet`：`symbol, board, period_end, rank, holder_name, holder_type,
+shares, ratio, change_text, change_ratio, market_cap, notice_date, holder_code, source`。
+季末报告期才落库；按报告期整表替换；行数需与上游 `count` 对齐。
+
+股权关联在其上补两列派生字段（`holder_key` 规范化键、`holder_class` 通道/产品/产业分类），
+由 P1 的关系生成脚本运行时计算，不写回业务表，避免污染财务口径。
 
 ### 5.1 快照 parquet
 
@@ -205,7 +218,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 
 | 阶段 | 内容 | 交付 | 预估 |
 | --- | --- | --- | --- |
-| P0 | 采集器 + 规范化 + 落库 + 覆盖报告（先 2026-09-30 与 2026-06-30 两期） | `equity_holders_em.py`、`data/equity/*.parquet`、CLI 脚本 | 0.5–1 天 |
+| P0 | 采集器 + 规范化 + 落库 + 覆盖报告（2026-09-30 / 06-30 / 03-31 / 2025-12-31 四期）**已完成**，复用 `financials/holders` | `share_holders_em.sync_period`、`POST /financials/holders/sync-period`、`docs/holders-full-market-backfill.md` | 已完成 |
 | P1 | 实控人映射、股东分类、A/B/C 关系生成、强度打分 | `equity_linkage.py`、`graph.sqlite`、规则 yaml | 1 天 |
 | P2 | API + 覆盖统计 + 管理员同步入口 | `api/equity.py`、`api.ts` | 0.5 天 |
 | P3 | 前端页面：个股视图、集团视图、股东视图、关系图 | `EquityLink.tsx`、路由、导航 | 1–1.5 天 |

@@ -505,8 +505,8 @@ export function StockFinancialDetail({ symbol, name }: Props) {
                             </tr>
                           </thead>
                           <tbody>
-                            {items.map(r => (
-                              <tr key={`${r.period_end}-${r.rank}`} className="border-b border-border/40">
+                            {items.map((r, i) => (
+                              <tr key={`${r.period_end}-${r.rank}-${i}`} className="border-b border-border/40">
                                 <td className="py-1.5 px-1.5 text-[11px] text-right font-mono text-muted">{r.rank}</td>
                                 <td className="py-1.5 px-1.5 text-[11px] max-w-[260px]">
                                   <div className="truncate text-foreground" title={r.holder_name}>{r.holder_name}</div>

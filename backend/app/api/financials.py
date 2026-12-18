@@ -243,6 +243,28 @@ def backfill_holders(request: Request, symbol: str, force: bool = False,
     return ensure_symbol_holders(data_dir, symbol, force=force)
 
 
+@router.post("/holders/sync-period")
+def sync_holders_period(request: Request, period_end: str, _: dict = Depends(require_admin)):
+    """按报告期整表补齐全市场十大股东 + 十大流通股东(免费源 东方财富), 仅管理员。
+
+    一次抓一个报告期(约 114 页 × 500 行)，替换该期全部行；整期成功才写盘。
+    period_end 必须是真实报告期，如 2026-09-30。
+    """
+    from datetime import date as _date
+
+    from app.services.share_holders_em import sync_period
+
+    try:
+        period = _date.fromisoformat(period_end)
+    except ValueError:
+        raise HTTPException(400, "period_end 需为 YYYY-MM-DD")
+    if (period.month, period.day) not in {(3, 31), (6, 30), (9, 30), (12, 31)}:
+        raise HTTPException(400, "period_end 需为季度报告期(0331/0630/0930/1231)")
+
+    data_dir = request.app.state.repo.store.data_dir
+    return sync_period(data_dir, period)
+
+
 @router.post("/analyze")
 async def analyze_financials(request: Request, req: AnalyzeRequest):
     """AI 财务分析 — SSE 流式返回。
