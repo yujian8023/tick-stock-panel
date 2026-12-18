@@ -121,6 +121,20 @@ export const IconFinancials = make(
   </>,
 )
 
+
+/** 股权关联 — 实控人节点向下分叉到两只标的 (直角连线) */
+export const IconEquity = make(
+  <>
+    <rect x="9" y="3" width="6" height="4.6" />
+    <rect x="3" y="16.4" width="6" height="4.6" />
+    <rect x="15" y="16.4" width="6" height="4.6" />
+    <path d="M12 7.6V12" />
+    <path d="M6 16.4V12H18V16.4" />
+    <rect x="9.6" y="10.9" width="4.8" height="2.2" fill="currentColor" stroke="none" />
+  </>,
+)
+
+
 /** 监控中心 — 取景角 + 盘中脉冲线 */
 export const IconMonitor = make(
   <>

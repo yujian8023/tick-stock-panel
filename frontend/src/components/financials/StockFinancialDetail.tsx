@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { CalendarDays, TrendingUp, FileText, Wallet, Activity, Sparkles, AlertTriangle, Loader2, ChartPie, Users } from 'lucide-react'
+import { CalendarDays, TrendingUp, FileText, Wallet, Activity, Sparkles, AlertTriangle, Loader2, ChartPie, Users, Network } from 'lucide-react'
 import {
   useFinancialMetrics,
   useFinancialIncome,
@@ -472,6 +473,14 @@ export function StockFinancialDetail({ symbol, name }: Props) {
                   <span className="text-[11px] text-muted">
                     共 {holderPeriods.length} 期 · {holderBoard === 'total' ? '占比为占总股本' : '占比为占流通股本'}
                   </span>
+                  <Link
+                    to={`/equity-link?symbol=${encodeURIComponent(symbol)}`}
+                    className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[11px] text-secondary transition-colors hover:border-accent/40 hover:text-accent"
+                    title="按实控人 / 十大股东查看跨公司关系网"
+                  >
+                    <Network className="h-3 w-3" />
+                    股权关联
+                  </Link>
                   {holderPeriods.length > 1 && (
                     <button
                       onClick={() => setHolderExpanded(v => !v)}

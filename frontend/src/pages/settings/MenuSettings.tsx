@@ -26,6 +26,7 @@ const BUILTIN_PAGES: NavEntry[] = [
   { id: '/concept-analysis', label: '概念分析', type: 'builtin', visible: true, group: '行情分析' },
   { id: '/industry-analysis', label: '行业分析', type: 'builtin', visible: true, group: '行情分析' },
   { id: '/financials', label: '财务分析', type: 'builtin', visible: true, group: '行情分析' },
+  { id: '/equity-link', label: '股权关联', type: 'builtin', visible: true, group: '行情分析' },
   { id: '/limit-ladder', label: '连板梯队', type: 'builtin', visible: true, group: '行情分析' },
   { id: '/screener', label: '策略', type: 'builtin', visible: true, group: '量化策略' },
   { id: '/factors', label: '因子', type: 'builtin', visible: true, group: '量化策略' },

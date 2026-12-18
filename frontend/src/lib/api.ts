@@ -3314,6 +3314,75 @@ export type CbBacktestResult = {
   elapsed_s?: number
 }
 
+// ---- 股权关联 (P2, 读 data/equity/graph.sqlite) ----
+export type EquityLayer = 'controller' | 'controller_gov' | 'holder'
+export type EquityNodeType = 'person' | 'channel' | 'qfii' | 'product' | 'gov' | 'industrial'
+
+export interface EquityPeer {
+  peer: string
+  name: string | null
+  industry: string | null
+  layer: EquityLayer
+  layer_label: string
+  evidence: string
+  weight: number
+}
+
+export interface EquityHolder {
+  holder_name: string
+  node_type: EquityNodeType
+  node_type_label: string
+  ratio: number | null
+  shares: number | null
+  rank: number
+  board: 'total' | 'float'
+  node_key: string | null
+}
+
+export interface EquityController {
+  controller_name: string
+  controller_ratio: number | null
+  layer: EquityLayer
+  layer_label: string
+  group_size: number
+  node_key: string
+}
+
+export interface EquityLinkage {
+  ok: boolean
+  symbol: string
+  name: string | null
+  industry: string | null
+  period_end: string | null
+  controller: EquityController[]
+  peers: EquityPeer[]
+  peer_total: number
+  strong_total: number
+  holders: EquityHolder[]
+}
+
+export interface EquityGroup {
+  controller_name: string
+  layer: EquityLayer
+  layer_label: string
+  members: number
+  stocks: { symbol: string; name: string | null; industry: string | null }[]
+}
+
+export interface EquityStats {
+  ok: boolean
+  period_end: string | null
+  pairs: number
+  by_layer: Partial<Record<EquityLayer, number>>
+  strong_pairs: number
+  stocks_with_peers: number
+  stocks_with_controller: number
+  groups: number
+  nodes: number
+  built_at: string | null
+  controllers: Record<string, unknown>
+}
+
 export const api = {
   health: () => request<{ status: string; version: string; mode: string }>('/health'),
   // ===== 可转债打新助手（上市前） =====
@@ -4974,6 +5043,22 @@ export const api = {
     }>(`/api/financials/holders/backfill?symbol=${encodeURIComponent(symbol)}${force ? '&force=true' : ''}`, {
       method: 'POST',
     }),
+
+  // ---- 股权关联 ----
+  equityLinkage: (symbol: string, limit = 40) =>
+    request<EquityLinkage>(
+      `/api/equity/linkage?symbol=${encodeURIComponent(symbol)}&limit=${limit}`,
+    ),
+
+  equityGroups: (q = '', minMembers = 2, limit = 60) => {
+    const params = new URLSearchParams({ min_members: String(minMembers), limit: String(limit) })
+    if (q.trim()) params.set('q', q.trim())
+    return request<{ ok: boolean; total: number; groups: EquityGroup[] }>(
+      `/api/equity/groups?${params.toString()}`,
+    )
+  },
+
+  equityStats: () => request<EquityStats>('/api/equity/stats'),
 
   /** 财务质量红旗预筛(纯规则计算, 不调用 LLM) */
   financialRedflags: (symbol: string) =>

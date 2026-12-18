@@ -1,0 +1,501 @@
+/**
+ * 股权关联（P3）— 基于实控人 / 十大股东的跨公司关系网。
+ *
+ * 数据只消费后端 `/api/equity/*`（读 data/equity/graph.sqlite），前端不重算关系与权重：
+ *   controller      同一实控人（产业/个人，权重按集团规模 1.0 / 0.75 / 0.4）
+ *   controller_gov  同一国资实控人（同分档 ×0.5，超 60 只不生成 peer）
+ *   holder          共同产业股东（0.6/√(成员数-1)，通道/QFII/产品/国资不参与）
+ * 权限口径与财务分析一致（Cap.FINANCIAL）：关系由 F10 股东数据派生。
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import {
+  Building2,
+  ChevronRight,
+  Info,
+  Loader2,
+  Lock,
+  Network,
+  RefreshCw,
+  Users,
+} from 'lucide-react'
+import { PageHeader } from '@/components/PageHeader'
+import { EmptyState } from '@/components/EmptyState'
+import { LastStockChip } from '@/components/LastStockChip'
+import { StockFinancialSearch } from '@/components/financials/StockFinancialSearch'
+import { useCapabilities, useCapabilityMatrix, useIsAdmin } from '@/lib/useSharedQueries'
+import { useLastStock } from '@/lib/useLastStock'
+import { routeCapUsable } from '@/lib/capability-labels'
+import { useFinancialStatus } from '@/lib/useFinancials'
+import { api, type EquityHolder, type EquityPeer } from '@/lib/api'
+import { fmtBigNum } from '@/lib/format'
+import { setPageContext } from '@/custom/assistant/store'
+
+const cardCls =
+  'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm'
+
+const LAYER_STYLE: Record<string, string> = {
+  controller: 'border-accent/35 bg-accent/10 text-accent',
+  controller_gov: 'border-warning/35 bg-warning/10 text-warning',
+  holder: 'border-border bg-elevated/60 text-secondary',
+}
+
+const NODE_STYLE: Record<string, string> = {
+  industrial: 'text-foreground',
+  gov: 'text-warning',
+  person: 'text-accent',
+  qfii: 'text-secondary',
+  product: 'text-muted',
+  channel: 'text-muted',
+}
+
+function fmtPct(v: number | null | undefined) {
+  if (v == null || Number.isNaN(v)) return '—'
+  return `${v.toFixed(2)}%`
+}
+
+function fmtDay(v: string | null | undefined) {
+  return v ? v.slice(0, 10) : '—'
+}
+
+function LayerBadge({ layer, label }: { layer: string; label: string }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] leading-none whitespace-nowrap ${
+        LAYER_STYLE[layer] ?? LAYER_STYLE.holder
+      }`}
+    >
+      {label}
+    </span>
+  )
+}
+
+function WeightCell({ weight }: { weight: number }) {
+  const pct = Math.max(2, Math.min(100, Math.round(weight * 100)))
+  return (
+    <div className="flex items-center justify-end gap-1.5">
+      <div className="h-1 w-12 overflow-hidden rounded-full bg-elevated">
+        <div
+          className={`h-full ${weight >= 0.6 ? 'bg-accent' : 'bg-muted'}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <span className="w-8 text-right font-mono text-[11px] tabular-nums text-secondary">
+        {weight.toFixed(2)}
+      </span>
+    </div>
+  )
+}
+
+function PeerTable({
+  peers,
+  onPick,
+}: {
+  peers: EquityPeer[]
+  onPick: (symbol: string, name: string) => void
+}) {
+  if (!peers.length) {
+    return <p className="py-6 text-center text-[11px] text-muted">该股暂无关联股票（无实控人，也无共同产业股东）</p>
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[620px] text-xs">
+        <thead>
+          <tr className="border-b border-border text-muted">
+            <th className="px-1.5 py-1.5 text-left text-[11px] font-medium whitespace-nowrap">代码</th>
+            <th className="px-1.5 py-1.5 text-left text-[11px] font-medium whitespace-nowrap">名称</th>
+            <th className="px-1.5 py-1.5 text-left text-[11px] font-medium whitespace-nowrap">行业</th>
+            <th className="px-1.5 py-1.5 text-left text-[11px] font-medium whitespace-nowrap">关系</th>
+            <th className="px-1.5 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">关联度</th>
+            <th className="px-1.5 py-1.5 text-left text-[11px] font-medium whitespace-nowrap">证据</th>
+          </tr>
+        </thead>
+        <tbody>
+          {peers.map(p => (
+            <tr
+              key={`${p.peer}-${p.layer}`}
+              onClick={() => onPick(p.peer, p.name ?? p.peer)}
+              className="cursor-pointer border-b border-border/40 transition-colors hover:bg-elevated/50"
+            >
+              <td className="px-1.5 py-1.5 font-mono text-[11px] text-muted">{p.peer}</td>
+              <td className="whitespace-nowrap px-1.5 py-1.5 text-[11px] text-foreground">
+                <span className="inline-flex items-center gap-0.5">
+                  {p.name ?? '—'}
+                  <ChevronRight className="h-3 w-3 text-muted" />
+                </span>
+              </td>
+              <td className="whitespace-nowrap px-1.5 py-1.5 text-[11px] text-secondary">
+                {p.industry ?? '—'}
+              </td>
+              <td className="px-1.5 py-1.5">
+                <LayerBadge layer={p.layer} label={p.layer_label} />
+              </td>
+              <td className="px-1.5 py-1.5 text-right">
+                <WeightCell weight={p.weight} />
+              </td>
+              <td className="max-w-[240px] px-1.5 py-1.5 text-[11px] text-muted">
+                <div className="truncate" title={p.evidence}>
+                  {p.evidence}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function HolderBlock({ title, rows }: { title: string; rows: EquityHolder[] }) {
+  return (
+    <div>
+      <div className="mb-1 flex items-center gap-1.5 text-[11px] text-muted">
+        <Users className="h-3 w-3" />
+        {title}
+        <span className="text-muted/70">· {rows.length} 位</span>
+      </div>
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="border-b border-border text-muted">
+            <th className="px-1 py-1.5 text-right text-[11px] font-medium">#</th>
+            <th className="px-1 py-1.5 text-left text-[11px] font-medium">股东名称</th>
+            <th className="px-1 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">占比</th>
+            <th className="px-1 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">持股数</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((h, i) => (
+            <tr key={`${h.board}-${h.rank}-${i}`} className="border-b border-border/40">
+              <td className="px-1 py-1.5 text-right font-mono text-[11px] text-muted">{h.rank}</td>
+              <td className="px-1 py-1.5 text-[11px]">
+                <div className="max-w-[220px] truncate text-foreground" title={h.holder_name}>
+                  {h.holder_name}
+                </div>
+                <span className={`text-[10px] ${NODE_STYLE[h.node_type] ?? 'text-muted'}`}>
+                  {h.node_type_label}
+                </span>
+              </td>
+              <td className="px-1 py-1.5 text-right font-mono text-[11px] tabular-nums">
+                {fmtPct(h.ratio)}
+              </td>
+              <td className="px-1 py-1.5 text-right font-mono text-[11px] tabular-nums text-secondary">
+                {h.shares == null ? '—' : fmtBigNum(h.shares)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export function EquityLink() {
+  const isAdmin = useIsAdmin()
+  const { data: caps } = useCapabilities()
+  // 能力矩阵接口仅管理员可读, 普通用户不发起请求(否则 403 会弹全局错误提示)
+  const { data: matrix } = useCapabilityMatrix(isAdmin === true)
+  // 与财务分析页同一口径: 矩阵路由偏好 > 套餐能力 > 后端表可用状态
+  const { data: finStatus, isLoading: finLoading } = useFinancialStatus()
+  const hasFinancial = routeCapUsable(matrix, 'financial')
+    ?? (caps?.capabilities?.['financial'] != null || finStatus?.available === true)
+
+  const [searchParams] = useSearchParams()
+  const deepSymbol = useMemo(() => (searchParams.get('symbol') ?? '').trim(), [searchParams])
+  const [tab, setTab] = useState<'stock' | 'groups'>('stock')
+  const [selected, setSelected] = useState<{ symbol: string; name: string } | null>(null)
+  const { last, remember } = useLastStock('equity-link')
+  const pick = (symbol: string, name: string) => {
+    setSelected({ symbol, name })
+    setTab('stock')
+    remember(symbol, name)
+  }
+
+  // 深层链接: 财务页「股权关联」按钮带 ?symbol= 进来时直接定位
+  useEffect(() => {
+    if (!deepSymbol) return
+    setSelected(prev => (prev?.symbol === deepSymbol ? prev : { symbol: deepSymbol, name: deepSymbol }))
+  }, [deepSymbol])
+
+  const stats = useQuery({
+    queryKey: ['equity', 'stats'],
+    queryFn: () => api.equityStats(),
+    staleTime: 5 * 60_000,
+    enabled: hasFinancial,
+  })
+
+  const linkage = useQuery({
+    queryKey: ['equity', 'linkage', selected?.symbol],
+    queryFn: () => api.equityLinkage(selected!.symbol, 60),
+    enabled: hasFinancial && !!selected,
+    staleTime: 10 * 60_000,
+    retry: false,
+  })
+
+  const [groupQ, setGroupQ] = useState('')
+  const [groupQuery, setGroupQuery] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setGroupQuery(groupQ.trim()), 300)
+    return () => clearTimeout(t)
+  }, [groupQ])
+
+  const groups = useQuery({
+    queryKey: ['equity', 'groups', groupQuery],
+    queryFn: () => api.equityGroups(groupQuery, 2, 60),
+    staleTime: 5 * 60_000,
+    enabled: hasFinancial && tab === 'groups',
+  })
+
+  const lk = linkage.data
+  const strongCount = lk?.strong_total ?? 0
+
+  useEffect(() => {
+    if (!selected) return
+    setPageContext({
+      page: '股权关联',
+      route: '/equity-link',
+      page_data: {
+        symbol: selected.symbol,
+        name: lk?.name ?? selected.name,
+        industry: lk?.industry ?? null,
+        period_end: lk?.period_end ?? null,
+        controller: lk?.controller[0]?.controller_name ?? null,
+        controller_group_size: lk?.controller[0]?.group_size ?? null,
+        peer_total: lk?.peer_total ?? null,
+        top_peers: (lk?.peers ?? []).slice(0, 5).map(p => `${p.name}(${p.peer}) ${p.layer_label} ${p.weight}`).join(' | '),
+      },
+    }, '/equity-link')
+  }, [selected, lk])
+
+  const headRight = (
+    <div className="flex items-center gap-2">
+      {stats.data && (
+        <span className="hidden items-center gap-1 text-[10px] text-muted md:inline-flex">
+          <Network className="h-3 w-3" />
+          报告期 {fmtDay(stats.data.period_end)} · {stats.data.pairs.toLocaleString()} 条关系 ·{' '}
+          {stats.data.stocks_with_peers.toLocaleString()} 只有关联
+        </span>
+      )}
+      <LastStockChip stock={last} onSelect={pick} />
+    </div>
+  )
+
+  if (!hasFinancial && !finLoading) {
+    return (
+      <>
+        <PageHeader title="股权关联" subtitle="实控人 / 十大股东 · 跨公司关系网" />
+        <div className="px-8 py-10">
+          <div className="mx-auto max-w-md rounded-card border border-warning/30 bg-warning/[0.04] p-8 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-warning/10">
+              <Lock className="h-6 w-6 text-warning" />
+            </div>
+            <h3 className="mt-4 text-[16px] leading-6 font-semibold text-foreground">股权关联不可用</h3>
+            <p className="mt-2 text-xs leading-relaxed text-secondary">
+              关系网由财务 F10 十大股东与实控人派生，需要与财务分析相同的数据权限。
+            </p>
+          </div>
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="股权关联"
+        subtitle="同实控人 / 同国资实控人 / 共同产业股东 · 关系来自东方财富 F10 十大股东"
+        right={headRight}
+      />
+
+      <div className="px-4 py-3">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-border bg-elevated/30 p-0.5">
+            {([
+              ['stock', '个股关联'],
+              ['groups', '实控人集团'],
+            ] as const).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => setTab(k)}
+                className={`rounded-md px-2.5 py-1 text-[11px] transition-colors ${
+                  tab === k ? 'bg-surface text-foreground shadow-sm' : 'text-muted hover:text-secondary'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === 'stock' && (
+            <div className="w-[260px]">
+              <StockFinancialSearch onSelect={pick} assetTypes="stock" />
+            </div>
+          )}
+          {tab === 'groups' && (
+            <input
+              value={groupQ}
+              onChange={e => setGroupQ(e.target.value)}
+              placeholder="搜索实控人名称，如 航空 / 国资委"
+              className="h-7 w-[260px] rounded border border-border bg-surface px-2 text-[11px] text-foreground outline-none focus:border-accent"
+            />
+          )}
+        </div>
+
+        {tab === 'groups' ? (
+          <div className={`${cardCls} p-3`}>
+            <div className="mb-2 flex items-center gap-2 text-[11px] text-muted">
+              {groups.isFetching && <Loader2 className="h-3 w-3 animate-spin" />}
+              共 {groups.data?.total ?? 0} 个实控人集团（成员 ≥ 2 只），按成员数倒序
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border text-muted">
+                    <th className="px-1.5 py-1.5 text-left text-[11px] font-medium">实控人</th>
+                    <th className="px-1.5 py-1.5 text-left text-[11px] font-medium whitespace-nowrap">类型</th>
+                    <th className="px-1.5 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">成员</th>
+                    <th className="px-1.5 py-1.5 text-left text-[11px] font-medium">成员标的（点击跳转）</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(groups.data?.groups ?? []).map(g => (
+                    <tr key={`${g.controller_name}-${g.layer}`} className="border-b border-border/40">
+                      <td className="max-w-[260px] px-1.5 py-2 text-[11px]">
+                        <div className="truncate text-foreground" title={g.controller_name}>
+                          {g.controller_name}
+                        </div>
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <LayerBadge layer={g.layer} label={g.layer_label} />
+                      </td>
+                      <td className="px-1.5 py-2 text-right font-mono text-[11px] tabular-nums text-secondary">
+                        {g.members}
+                      </td>
+                      <td className="px-1.5 py-2">
+                        <div className="flex flex-wrap gap-1">
+                          {g.stocks.map(s => (
+                            <button
+                              key={s.symbol}
+                              onClick={() => pick(s.symbol, s.name ?? s.symbol)}
+                              className="inline-flex items-center gap-1 rounded border border-border/60 bg-elevated/40 px-1.5 py-0.5 text-[10px] text-secondary transition-colors hover:border-accent/40 hover:text-accent"
+                              title={`${s.symbol}${s.industry ? ` · ${s.industry}` : ''}`}
+                            >
+                              {s.name ?? s.symbol}
+                            </button>
+                          ))}
+                          {g.members > g.stocks.length && (
+                            <span className="px-1 text-[10px] text-muted">+{g.members - g.stocks.length}</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {groups.isError && (
+              <p className="py-6 text-center text-[11px] text-danger">集团列表加载失败，请稍后重试</p>
+            )}
+          </div>
+        ) : !selected ? (
+          <div className={cardCls}>
+            <EmptyState
+              icon={Network}
+              title="先选一只股票"
+              hint="输入代码或名称，查看它的实控人、实控人集团内其它标的、共同产业股东，以及最新一期十大股东。"
+            />
+          </div>
+        ) : linkage.isLoading ? (
+          <div className={`${cardCls} flex items-center justify-center gap-2 py-16 text-[11px] text-muted`}>
+            <Loader2 className="h-4 w-4 animate-spin" /> 正在读取关联…
+          </div>
+        ) : linkage.isError || !lk ? (
+          <div className={cardCls}>
+            <EmptyState
+              icon={Building2}
+              title="该标的没有股权关联数据"
+              hint="指数 / ETF / 无实控人且无共同产业股东的标的不会进入关系网；可换一只个股再试。"
+            />
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className={`${cardCls} p-3 md:col-span-2`}>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-[15px] font-semibold text-foreground">{lk.name ?? lk.symbol}</span>
+                  <span className="font-mono text-[11px] text-muted">{lk.symbol}</span>
+                  {lk.industry && (
+                    <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-secondary">
+                      {lk.industry}
+                    </span>
+                  )}
+                  <span className="ml-auto text-[10px] text-muted">股东报告期 {fmtDay(lk.period_end)}</span>
+                </div>
+                <div className="mt-2 text-[11px] leading-relaxed">
+                  {lk.controller.length ? (
+                    lk.controller.map(c => (
+                      <div key={c.controller_name} className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-muted">实控人</span>
+                        <span className="text-foreground">{c.controller_name}</span>
+                        {c.controller_ratio != null && (
+                          <span className="font-mono text-secondary">{fmtPct(c.controller_ratio)}</span>
+                        )}
+                        <LayerBadge layer={c.layer} label={c.layer_label} />
+                        <span className="text-muted">集团共 {c.group_size} 只</span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-muted">无实际控制人（股权分散或国资代持）</div>
+                  )}
+                </div>
+              </div>
+              <div className={`${cardCls} flex flex-col justify-center gap-1 p-3`}>
+                <div className="text-[11px] text-muted">关联股票</div>
+                <div className="flex items-baseline gap-1">
+                  <span className="font-mono text-2xl font-semibold text-foreground">{lk.peer_total}</span>
+                  <span className="text-[11px] text-muted">只</span>
+                </div>
+                <div className="text-[11px] text-secondary">
+                  其中强关联（权重 ≥ 0.60）<span className="font-mono text-accent">{strongCount}</span> 只
+                </div>
+                <div className="text-[10px] text-muted">点击关联标的可继续顺藤摸瓜</div>
+              </div>
+            </div>
+
+            <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_400px]">
+              <div className={`${cardCls} p-3`}>
+                <div className="mb-2 flex items-center gap-2">
+                  <Network className="h-3.5 w-3.5 text-accent" />
+                  <span className="text-[12px] font-medium text-foreground">关联股票</span>
+                  <span className="text-[10px] text-muted">
+                    显示前 {lk.peers.length} / {lk.peer_total} 只，按关联度降序
+                  </span>
+                  <button
+                    onClick={() => linkage.refetch()}
+                    disabled={linkage.isFetching}
+                    className="ml-auto inline-flex h-6 items-center gap-1 rounded border border-border px-1.5 text-[10px] text-secondary hover:bg-elevated disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${linkage.isFetching ? 'animate-spin' : ''}`} />
+                    刷新
+                  </button>
+                </div>
+                <PeerTable peers={lk.peers} onPick={pick} />
+                <div className="mt-2 flex items-start gap-1.5 border-t border-border/60 pt-2 text-[10px] leading-relaxed text-muted">
+                  <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
+                  <span>
+                    关联度只是关系强度（集团规模、共同股东数量、是否同行业），不代表涨跌相关性；
+                    同国资实控人分组在关联度上已折半，超过 60 只的国资集团不生成关联。
+                  </span>
+                </div>
+              </div>
+
+              <div className={`${cardCls} space-y-3 p-3`}>
+                <HolderBlock title="十大股东" rows={lk.holders.filter(h => h.board === 'total')} />
+                <HolderBlock title="十大流通股东" rows={lk.holders.filter(h => h.board === 'float')} />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
