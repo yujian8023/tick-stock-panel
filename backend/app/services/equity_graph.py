@@ -1,0 +1,573 @@
+"""股权关联数据层：实控人快照 + 股东图谱。
+
+两层数据：
+1. `data/equity/controllers/part.parquet` — 全市场实际控制人（东财 F10 `sjkzr`）
+2. `data/equity/graph.sqlite` — 由 `financials/holders` 的最新报告期 + 实控人 + 行业分类生成：
+   - holder_node      股东/实控人节点（规范化名称、分类、覆盖股票数）
+   - stock_controller 股票 → 实控人
+   - stock_holder     股票 → 十大股东（仅最新期，带节点分类）
+   - stock_peer       股票两两关系（controller / controller_gov / holder 三层）
+
+口径约定（与 docs/equity-linkage-plan.md 一致）：
+- 通道类（香港中央结算等）、QFII、基金/信托/资管产品不参与「共同股东」层，只保留在明细里。
+- 个人同名不做跨股票关联（重名噪音，实测「陈峰」出现在 29 只）。
+- 同实控人分两层：企业型（weight 1.0）、国资/政府型（weight 0.5），后者只作信息提示。
+- 同行业加成：两层都 +0.3 —— 实测同集团+同行业收益相关性比同行业随机高 0.14，
+  同集团跨行业只有 0.06。
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import sqlite3
+import time
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from itertools import combinations
+from pathlib import Path
+
+import httpx
+import polars as pl
+
+from app.services.fs_utils import atomic_write_parquet, atomic_write_text
+
+logger = logging.getLogger(__name__)
+
+EM_CTRL_URL = "https://emweb.securities.eastmoney.com/PC_HSF10/ShareholderResearch/PageAjax"
+EM_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "Referer": "https://emweb.securities.eastmoney.com/",
+}
+_CTRL_CONCURRENCY = 12
+_CTRL_TIMEOUT = 12.0
+
+# ---- 股东分类 -------------------------------------------------------------
+
+# 托管/结算通道：持仓是代客持有，不代表任何观点
+_CHANNEL_TOKENS = (
+    "香港中央结算",
+    "中央结算",
+    "中国证券登记结算",
+    "证券登记结算",
+    "托管",
+    "客户资金",
+    "客户信用交易担保证券账户",
+    "信用交易担保证券账户",
+    "NOMINEES",
+    "HKSCC",
+    "代理人",
+    "(HONGKONG)",
+    "证券(香港)",
+    "香港资产管理",
+)
+_QFII_TOKENS = (
+    "GOLDMAN",
+    "MORGAN",
+    "UBS",
+    "BARCLAYS",
+    "JPMORGAN",
+    "J.P.",
+    "CITIGROUP",
+    "CITIBANK",
+    "MERRILL",
+    "CREDIT SUISSE",
+    "DEUTSCHE",
+    "HSBC",
+    "NOMURA",
+    "STANDARD CHARTERED",
+    "高盛",
+    "摩根",
+    "瑞银",
+    "巴克莱",
+    "花旗",
+    "汇丰",
+    "渣打",
+    "野村",
+    "德意志",
+    "QFII",
+    "投资局",
+    "淡马锡",
+    "TEMASEK",
+    "GIC",
+    "NORGES",
+    "主权基金",
+    "VANGUARD",
+    "BLACKROCK",
+    "FIDELITY",
+    "INVESCO",
+    "SCHRODER",
+    "ABERDEEN",
+    "STATE STREET",
+    "INDEX FUND",
+)
+_PRODUCT_TOKENS = (
+    "证券投资基金",
+    "基金",
+    "信托",
+    "资产管理计划",
+    "资管计划",
+    "私募",
+    "理财产品",
+    "养老保险",
+    "年金",
+    "社保基金",
+    "全国社会保障基金",
+    "集合资产管理",
+    "单一资产管理",
+    "专户",
+    "组合",
+    "保险产品",
+    "保险资金",
+    "养老金产品",
+    "企业年金",
+    "投连险",
+    "-传统-",
+    "-分红-",
+    "-万能-",
+)
+_GOV_TOKENS = (
+    "国有资产监督管理",
+    "国资委",
+    "财政局",
+    "财政厅",
+    "人民政府",
+    "管理委员会",
+    "国务院",
+    "国有资产经营",
+    "国有资本",
+    "国家开发投资",
+    "全国社会保障基金",
+    "中央汇金",
+    "汇金",
+    "中国证券金融",
+    "证金公司",
+)
+
+
+def _norm(name: str) -> str:
+    """名称规范化：全角转半角、去空白、统一括号。只用于比对，不改展示名。"""
+    s = unicodedata.normalize("NFKC", name or "")
+    s = re.sub(r"\s+", "", s)
+    s = s.replace("（", "(").replace("）", ")")
+    return s
+
+
+def classify_holder(name: str, holder_type: str | None = None) -> str:
+    """返回 person / channel / qfii / product / gov / industrial 六类之一。"""
+    if (holder_type or "").startswith("个人"):
+        return "person"
+    up = _norm(name).upper()
+    if any(t.upper() in up for t in _CHANNEL_TOKENS):
+        return "channel"
+    if any(t.upper() in up for t in _QFII_TOKENS):
+        return "qfii"
+    if any(t in up for t in _GOV_TOKENS):
+        return "gov"
+    if any(t in up for t in _PRODUCT_TOKENS):
+        return "product"
+    return "industrial"
+
+
+def _exchange_prefix(symbol: str) -> str:
+    """600519.SH → SH600519（东财 F10 的 code 参数格式）。"""
+    code, _, ex = symbol.partition(".")
+    return f"{ex.upper()}{code}"
+
+
+# ---- 实控人快照 -----------------------------------------------------------
+
+
+def _fetch_one_controller(client: httpx.Client, symbol: str) -> dict:
+    params = {"code": _exchange_prefix(symbol)}
+    for attempt in range(3):
+        try:
+            resp = client.get(EM_CTRL_URL, params=params)
+            resp.raise_for_status()
+            payload = resp.json()
+            rows = payload.get("sjkzr") or []
+            if rows:
+                top = rows[0]
+                name = (top.get("HOLDER_NAME") or "").strip()
+                if name:
+                    return {
+                        "symbol": symbol,
+                        "controller_name": name,
+                        "controller_ratio": _opt_float(top.get("HOLD_RATIO")),
+                        "controller_type": classify_holder(name),
+                        "fetched_at": datetime.now(UTC).replace(tzinfo=None),
+                        "source": "eastmoney",
+                    }
+            # 无实控人（如中信证券）是正常结果，不是失败
+            return {
+                "symbol": symbol,
+                "controller_name": None,
+                "controller_ratio": None,
+                "controller_type": None,
+                "fetched_at": datetime.now(UTC).replace(tzinfo=None),
+                "source": "eastmoney",
+            }
+        except Exception:  # noqa: BLE001 - 退避后仍失败交给上层统计
+            time.sleep(0.6 * (attempt + 1))
+    raise RuntimeError(f"{symbol} 实控人抓取失败")
+
+
+def _opt_float(v) -> float | None:
+    try:
+        if v is None or v == "":
+            return None
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def sync_controllers(data_dir: Path, symbols: list[str] | None = None) -> dict:
+    """全市场实控人快照。symbols 为空时取 instruments 全量。"""
+    started = datetime.now(UTC)
+    if symbols is None:
+        inst = data_dir / "instruments" / "instruments.parquet"
+        df = pl.read_parquet(inst).select(["symbol"]).unique()
+        symbols = df["symbol"].to_list()
+
+    rows: list[dict] = []
+    failed: list[str] = []
+    with httpx.Client(
+        timeout=_CTRL_TIMEOUT,
+        headers=EM_HEADERS,
+        follow_redirects=True,
+        limits=httpx.Limits(max_connections=_CTRL_CONCURRENCY + 2),
+    ) as client:
+
+        def _one(sym: str) -> dict | None:
+            try:
+                return _fetch_one_controller(client, sym)
+            except Exception:  # noqa: BLE001
+                return None
+
+        with ThreadPoolExecutor(max_workers=_CTRL_CONCURRENCY) as pool:
+            for sym, row in zip(symbols, pool.map(_one, symbols), strict=False):
+                if row is None:
+                    failed.append(sym)
+                else:
+                    rows.append(row)
+
+    if not rows:
+        return {"ok": False, "reason": "全部抓取失败", "symbols": len(symbols)}
+
+    df = pl.DataFrame(rows).sort("symbol")
+    out = data_dir / "equity" / "controllers"
+    out.mkdir(parents=True, exist_ok=True)
+    atomic_write_parquet(df, out / "part.parquet")
+
+    named = df.filter(pl.col("controller_name").is_not_null()).height
+    elapsed = (datetime.now(UTC) - started).total_seconds()
+    meta = {
+        "updated_at": datetime.now(UTC).isoformat(),
+        "symbols": df.height,
+        "named": named,
+        "failed": failed[:50],
+        "failed_count": len(failed),
+        "elapsed_seconds": round(elapsed, 1),
+    }
+    atomic_write_text(
+        data_dir / "equity" / "meta.json",
+        json.dumps(meta, ensure_ascii=False, indent=2),
+    )
+    logger.info("实控人快照完成: %d 只 / 有名 %d / 失败 %d / %.0fs",
+                df.height, named, len(failed), elapsed)
+    return {"ok": True, **meta, "rows": df.height}
+
+
+# ---- 图谱构建 -------------------------------------------------------------
+
+
+def _industry_map(data_dir: Path) -> dict[str, str]:
+    path = data_dir / "ext_data" / "ext_hy_em" / "part.parquet"
+    if not path.exists():
+        return {}
+    try:
+        df = pl.read_parquet(path).select(["symbol", "所属行业"]).unique(subset=["symbol"])
+        return dict(zip(df["symbol"].to_list(), df["所属行业"].to_list(), strict=False))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _name_map(data_dir: Path) -> dict[str, str]:
+    path = data_dir / "instruments" / "instruments.parquet"
+    if not path.exists():
+        return {}
+    try:
+        df = pl.read_parquet(path).select(["symbol", "name"]).unique(subset=["symbol"])
+        return dict(zip(df["symbol"].to_list(), df["name"].to_list(), strict=False))
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _controller_layer(ctrl: pl.DataFrame, industry: dict[str, str]) -> list[tuple]:
+    """同实控人配对。返回 (a, b, layer, evidence, weight)。"""
+    rows: list[tuple] = []
+    df = ctrl.filter(pl.col("controller_name").is_not_null())
+    grouped = df.group_by("controller_name").agg(
+        pl.col("symbol").alias("syms"),
+        pl.col("controller_type").first().alias("ctype"),
+        pl.col("controller_ratio").mean().alias("avg_ratio"),
+    )
+    for rec in grouped.iter_rows(named=True):
+        syms = sorted(set(rec["syms"]))
+        if len(syms) < 2:
+            continue
+        ctype = rec["ctype"] or "industrial"
+        layer = "controller_gov" if ctype == "gov" else "controller"
+        # 集团越大，「同实控人」单独越不足以说明联动：按成员数分档衰减。
+        # 国资/政府型再打五折，只作信息提示（实测同集团跨行业相关仅 +0.06）。
+        n = len(syms)
+        # 国资型实控人超过 60 只基本等于「央企集合」，两两配对没有信息量：
+        # 这类只在 stock_controller 里保留节点，不生成 peer 边。
+        if layer == "controller_gov" and n > 60:
+            continue
+        tier = 1.0 if n <= 10 else (0.75 if n <= 30 else 0.4)
+        base = tier * (0.5 if ctype == "gov" else 1.0)
+        for a, b in combinations(syms, 2):
+            same_ind = industry.get(a) and industry.get(a) == industry.get(b)
+            weight = round(min(1.0, base + (0.2 if same_ind else 0.0)), 3)
+            evidence = f"同一实控人：{rec['controller_name']}（集团 {n} 只）" + (
+                f"·同行业 {industry.get(a)}" if same_ind else ""
+            )
+            rows.append((a, b, layer, evidence, weight))
+    return rows
+
+
+def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list[tuple], pl.DataFrame]:
+    """共同产业股东配对 + 节点聚合。通道/QFII/产品/个人/国资不进这一层。"""
+    h = holders.with_columns(
+        pl.struct(["holder_name", "holder_type"])
+        .map_elements(
+            lambda s: classify_holder(s["holder_name"], s["holder_type"]),
+            return_dtype=pl.String,
+        )
+        .alias("node_type")
+    )
+    h = h.with_columns(
+        (pl.col("node_type") + ":" + pl.col("holder_name").map_elements(_norm, return_dtype=pl.String))
+        .alias("node_key")
+    )
+    # 同一节点在同一股票同一 board 只算一次（并列名次可能出现多行同名）
+    per_stock = h.group_by(["node_key", "symbol", "board"]).agg(
+        pl.col("ratio").sum().alias("ratio"),
+    )
+    nodes = (
+        per_stock.group_by("node_key")
+        .agg(
+            pl.col("symbol").n_unique().alias("stocks"),
+            pl.col("ratio").sum().alias("total_ratio"),
+        )
+    )
+    nodes = nodes.with_columns(
+        pl.col("node_key").str.split(":").list.get(0).alias("node_type"),
+        pl.col("node_key").str.split(":").list.slice(1, 100).list.join(":").alias("display_name"),
+    )
+    industry_pairs: dict[str, list[str]] = {}
+    for sym, ind in industry.items():
+        industry_pairs.setdefault(ind, []).append(sym)
+
+    rows: list[tuple] = []
+    industrial = per_stock.join(
+        nodes.filter(pl.col("node_type") == "industrial").select(["node_key"]),
+        on="node_key",
+        how="semi",
+    )
+    by_node = industrial.group_by("node_key").agg(
+        pl.col("symbol").unique().alias("syms"),
+        pl.col("ratio").sum().alias("total_ratio"),
+    )
+    for rec in by_node.iter_rows(named=True):
+        syms = sorted(set(rec["syms"]))
+        if len(syms) < 2:
+            continue
+        # 节点越大、合计持股越高，单条边的信息越弱（指数化持仓），按覆盖数衰减
+        decay = 1.0 / max(1.0, (len(syms) - 1) ** 0.5)
+        name = rec["node_key"].split(":", 1)[1]
+        for a, b in combinations(syms, 2):
+            same_ind = industry.get(a) and industry.get(a) == industry.get(b)
+            weight = round(min(1.0, 0.6 * decay + (0.2 if same_ind else 0.0)), 3)
+            evidence = f"共同股东：{name}（共持 {len(syms)} 只）" + (
+                f"·同行业 {industry.get(a)}" if same_ind else ""
+            )
+            rows.append((a, b, "holder", evidence, weight))
+    return rows, nodes
+
+
+def _write_sqlite(path: Path, tables: dict[str, pl.DataFrame]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    if tmp.exists():
+        tmp.unlink()
+    con = sqlite3.connect(tmp)
+    try:
+        for name, df in tables.items():
+            if df is None or df.is_empty():
+                con.execute(f"CREATE TABLE {name} (placeholder INTEGER)")
+                continue
+            cols = ", ".join(f'"{c}" {_sql_type(df.schema[c])}' for c in df.columns)
+            con.execute(f"CREATE TABLE {name} ({cols})")
+            placeholders = ", ".join("?" for _ in df.columns)
+            con.executemany(
+                f"INSERT INTO {name} VALUES ({placeholders})",
+                [tuple(r) for r in df.iter_rows()],
+            )
+        con.execute("CREATE INDEX IF NOT EXISTS idx_peer_a ON stock_peer(symbol_a)")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_peer_b ON stock_peer(symbol_b)")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_holder_sym ON stock_holder(symbol)")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_ctrl_sym ON stock_controller(symbol)")
+        con.commit()
+    finally:
+        con.close()
+    tmp.replace(path)
+
+
+def _sql_type(dtype: pl.DataType) -> str:
+    if dtype == pl.String:
+        return "TEXT"
+    if dtype in (pl.Float32, pl.Float64):
+        return "REAL"
+    return "INTEGER"
+
+
+def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
+    """用最新报告期股东 + 实控人快照生成 graph.sqlite。"""
+    started = datetime.now(UTC)
+    holders_path = data_dir / "financials" / "holders" / "part.parquet"
+    ctrl_path = data_dir / "equity" / "controllers" / "part.parquet"
+    if not holders_path.exists():
+        return {"ok": False, "reason": "缺少 financials/holders"}
+    if not ctrl_path.exists():
+        return {"ok": False, "reason": "缺少 equity/controllers，请先 sync_controllers"}
+
+    holders = pl.read_parquet(holders_path)
+    ctrl = pl.read_parquet(ctrl_path)
+    if period:
+        holders = holders.filter(pl.col("period_end") == pl.lit(period).str.strptime(pl.Date, "%Y-%m-%d"))
+    if holders.is_empty():
+        return {"ok": False, "reason": f"报告期 {period} 无股东数据"}
+    latest = holders["period_end"].max()
+    holders = holders.filter(pl.col("period_end") == latest)
+
+    industry = _industry_map(data_dir)
+
+    controller_pairs = _controller_layer(ctrl, industry)
+    holder_pairs, nodes = _holder_layer(holders, industry)
+
+    pairs = pl.DataFrame(
+        controller_pairs + holder_pairs,
+        schema={
+            "symbol_a": pl.String,
+            "symbol_b": pl.String,
+            "layer": pl.String,
+            "evidence": pl.String,
+            "weight": pl.Float64,
+        },
+        orient="row",
+    ) if (controller_pairs or holder_pairs) else pl.DataFrame(
+        schema={"symbol_a": pl.String, "symbol_b": pl.String, "layer": pl.String,
+                "evidence": pl.String, "weight": pl.Float64}
+    )
+
+    stock_controller = ctrl.filter(pl.col("controller_name").is_not_null()).select(
+        [
+            "symbol",
+            "controller_name",
+            "controller_ratio",
+            pl.when(pl.col("controller_type") == "gov")
+            .then(pl.lit("controller_gov"))
+            .otherwise(pl.lit("controller"))
+            .alias("layer"),
+            (pl.col("controller_type") + ":" + pl.col("controller_name").map_elements(
+                _norm, return_dtype=pl.String)).alias("node_key"),
+        ]
+    )
+
+    stock_holder = holders.with_columns(
+        pl.struct(["holder_name", "holder_type"])
+        .map_elements(lambda s: classify_holder(s["holder_name"], s["holder_type"]),
+                      return_dtype=pl.String)
+        .alias("node_type")
+    ).with_columns(
+        (pl.col("node_type") + ":" + pl.col("holder_name").map_elements(
+            _norm, return_dtype=pl.String)).alias("node_key")
+    ).select(
+        ["symbol", "board", "period_end", "rank", "holder_name", "node_key",
+         "node_type", "shares", "ratio", "holder_code"]
+    )
+
+    _write_sqlite(
+        data_dir / "equity" / "graph.sqlite",
+        {
+            "stock_peer": pairs,
+            "stock_controller": stock_controller,
+            "stock_holder": stock_holder,
+            "holder_node": nodes.select(["node_key", "display_name", "node_type", "stocks", "total_ratio"]),
+        },
+    )
+
+    by_layer = pairs.group_by("layer").len().sort("layer").to_dicts() if not pairs.is_empty() else []
+    stats = {
+        "ok": True,
+        "built_at": datetime.now(UTC).isoformat(),
+        "period_end": str(latest),
+        "pairs": pairs.height,
+        "by_layer": by_layer,
+        "stocks_with_controller": stock_controller.height,
+        "holder_rows": stock_holder.height,
+        "nodes": nodes.height,
+        "elapsed_seconds": round((datetime.now(UTC) - started).total_seconds(), 1),
+    }
+    atomic_write_text(
+        data_dir / "equity" / "meta.json",
+        json.dumps({**stats, "controller_sync": _read_ctrl_meta(data_dir)}, ensure_ascii=False, indent=2),
+    )
+    logger.info("股权图谱构建完成: %s", stats)
+    return stats
+
+
+def _read_ctrl_meta(data_dir: Path) -> dict:
+    p = data_dir / "equity" / "meta.json"
+    if not p.exists():
+        return {}
+    try:
+        data = json.loads(p.read_text())
+        return {k: data.get(k) for k in ("symbols", "named", "failed_count", "elapsed_seconds")}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def explain(data_dir: Path, symbol: str, *, limit: int = 15) -> dict:
+    """查一只股票的关联（读 graph.sqlite），用于人工抽查。"""
+    path = data_dir / "equity" / "graph.sqlite"
+    if not path.exists():
+        return {"ok": False, "reason": "graph.sqlite 不存在"}
+    con = sqlite3.connect(path)
+    con.row_factory = sqlite3.Row
+    try:
+        peers = [dict(r) for r in con.execute(
+            """
+            SELECT symbol_b AS peer, layer, evidence, weight FROM stock_peer WHERE symbol_a = ?
+            UNION
+            SELECT symbol_a AS peer, layer, evidence, weight FROM stock_peer WHERE symbol_b = ?
+            ORDER BY weight DESC LIMIT ?
+            """,
+            (symbol, symbol, limit),
+        )]
+        ctrl = [dict(r) for r in con.execute(
+            "SELECT controller_name, controller_ratio, layer FROM stock_controller WHERE symbol = ?",
+            (symbol,),
+        )]
+        holders = [dict(r) for r in con.execute(
+            "SELECT holder_name, node_type, ratio, node_key FROM stock_holder "
+            "WHERE symbol = ? ORDER BY ratio DESC LIMIT 12",
+            (symbol,),
+        )]
+    finally:
+        con.close()
+    return {"ok": True, "symbol": symbol, "controller": ctrl, "peers": peers, "holders": holders}

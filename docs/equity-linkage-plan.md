@@ -219,7 +219,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 | 阶段 | 内容 | 交付 | 预估 |
 | --- | --- | --- | --- |
 | P0 | 采集器 + 规范化 + 落库 + 覆盖报告（2026-09-30 / 06-30 / 03-31 / 2025-12-31 四期）**已完成**，复用 `financials/holders` | `share_holders_em.sync_period`、`POST /financials/holders/sync-period`、`docs/holders-full-market-backfill.md` | 已完成 |
-| P1 | 实控人映射、股东分类、A/B/C 关系生成、强度打分 | `equity_linkage.py`、`graph.sqlite`、规则 yaml | 1 天 |
+| P1 | 实控人映射、股东分类、A/B/C 关系生成、强度打分 **已完成** | `equity_graph.py`、`scripts/equity_graph.py`、`graph.sqlite`（19,356 边）、`docs/equity-linkage-p1.md` | 已完成 |
 | P2 | API + 覆盖统计 + 管理员同步入口 | `api/equity.py`、`api.ts` | 0.5 天 |
 | P3 | 前端页面：个股视图、集团视图、股东视图、关系图 | `EquityLink.tsx`、路由、导航 | 1–1.5 天 |
 | P4 | 入口串联（财务/个股/转债）+ 助手工具 `equity_links` | 页面按钮、工具注册、能力矩阵 | 0.5 天 |

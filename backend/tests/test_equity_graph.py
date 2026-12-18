@@ -1,0 +1,145 @@
+"""股权关联数据层单测：股东分类、实控人分层加权、图谱建库（不打网络）。"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date, datetime
+from pathlib import Path
+
+import polars as pl
+
+from app.services.equity_graph import (
+    _controller_layer,
+    _holder_layer,
+    build_graph,
+    classify_holder,
+    explain,
+)
+
+
+def test_classify_holder_cases():
+    assert classify_holder("香港中央结算有限公司", "机构") == "channel"
+    assert classify_holder("HKSCC NOMINEES LIMITED", "机构") == "channel"
+    assert classify_holder("华泰证券股份有限公司客户信用交易担保证券账户", "机构") == "channel"
+    assert classify_holder("高盛国际-自有资金", "机构") == "qfii"
+    assert classify_holder("VANGUARD TOTAL INTERNATIONAL STOCK INDEX FUND", "机构") == "qfii"
+    assert classify_holder("中国建设银行股份有限公司-诺安多策略混合型证券投资基金", "机构") == "product"
+    assert classify_holder("中国人寿保险股份有限公司-传统-普通保险产品-005L-CT001沪", "机构") == "product"
+    assert classify_holder("贵州省人民政府国有资产监督管理委员会", "机构") == "gov"
+    assert classify_holder("中央汇金资产管理有限责任公司", "机构") == "gov"
+    assert classify_holder("中国贵州茅台酒厂(集团)有限责任公司", "机构") == "industrial"
+    assert classify_holder("陈峰", "个人") == "person"
+
+
+def _ctrl(symbol: str, name: str | None, ctype: str | None = "industrial") -> dict:
+    return {
+        "symbol": symbol,
+        "controller_name": name,
+        "controller_ratio": 30.0,
+        "controller_type": ctype,
+        "fetched_at": datetime(2026, 10, 1),
+        "source": "eastmoney",
+    }
+
+
+def test_controller_layer_tiers_and_gov_cap():
+    rows = [_ctrl(f"00000{i}.SZ", "中国航空工业集团有限公司") for i in range(1, 6)]
+    rows += [_ctrl(f"60000{i}.SH", "某省国资委", "gov") for i in range(1, 4)]
+    rows += [_ctrl(f"30000{i}.SZ", "国务院国资委", "gov") for i in range(1, 62)]
+    df = pl.DataFrame(rows)
+
+    pairs = _controller_layer(df, {"000001.SZ": "军工", "000002.SZ": "军工"})
+    ctrl = [p for p in pairs if p[2] == "controller"]
+    gov = [p for p in pairs if p[2] == "controller_gov"]
+
+    # 5 只企业集团 → C(5,2)=10 条，base 1.0；同行业 +0.2
+    assert len(ctrl) == 10
+    same_ind = [p for p in ctrl if p[0] == "000001.SZ" and p[1] == "000002.SZ"][0]
+    assert same_ind[4] == 1.0
+    cross_ind = [p for p in ctrl if {p[0], p[1]} == {"000001.SZ", "000003.SZ"}][0]
+    assert cross_ind[4] == 1.0  # 1.0 已封顶
+
+    # 3 只省级国资 → 3 条，0.5 基准
+    assert len(gov) == 3
+    assert all(p[4] == 0.5 for p in gov)
+
+    # 61 只巨型国资集团不生成 peer（只在 stock_controller 里保留）
+    assert not any("国务院国资委" in p[3] for p in pairs)
+
+
+def test_holder_layer_excludes_noise_types():
+    rows = []
+    for sym in ("600519.SH", "600036.SH", "601318.SH"):
+        rows.append({
+            "symbol": sym, "board": "total", "period_end": date(2026, 9, 30), "rank": 1,
+            "holder_name": "香港中央结算有限公司", "holder_type": "机构",
+            "shares": 1.0, "ratio": 5.0, "holder_code": None,
+        })
+        rows.append({
+            "symbol": sym, "board": "total", "period_end": date(2026, 9, 30), "rank": 2,
+            "holder_name": "贵州金融控股集团有限责任公司", "holder_type": "机构",
+            "shares": 1.0, "ratio": 2.0, "holder_code": None,
+        })
+    df = pl.DataFrame(rows)
+    pairs, nodes = _holder_layer(df, {})
+    assert all(p[2] == "holder" for p in pairs)
+    assert all("香港中央结算" not in p[3] for p in pairs)
+    # 3 只共同产业股东 → 3 条边
+    assert len(pairs) == 3
+    assert nodes.filter(pl.col("node_type") == "channel").height == 1
+
+
+def _build_fixture(tmp: Path) -> Path:
+    holders = []
+    for i, sym in enumerate(["600519.SH", "600036.SH", "601318.SH"]):
+        holders.append({
+            "symbol": sym, "board": "total", "period_end": date(2026, 9, 30), "rank": 1,
+            "holder_name": "贵州金融控股集团有限责任公司", "holder_type": "机构",
+            "shares": 1.0, "ratio": 2.0, "holder_code": "1000",
+        })
+        holders.append({
+            "symbol": sym, "board": "float", "period_end": date(2026, 9, 30), "rank": 1,
+            "holder_name": "香港中央结算有限公司", "holder_type": "机构",
+            "shares": 1.0, "ratio": 6.0, "holder_code": None,
+        })
+    (tmp / "financials" / "holders").mkdir(parents=True)
+    pl.DataFrame(holders).write_parquet(tmp / "financials" / "holders" / "part.parquet")
+
+    (tmp / "equity" / "controllers").mkdir(parents=True)
+    pl.DataFrame([
+        _ctrl("600519.SH", "贵州省人民政府国有资产监督管理委员会", "gov"),
+        _ctrl("600036.SH", "招商局集团有限公司"),
+        _ctrl("601318.SH", None, None),
+    ]).write_parquet(tmp / "equity" / "controllers" / "part.parquet")
+
+    (tmp / "instruments").mkdir(parents=True)
+    pl.DataFrame({
+        "symbol": ["600519.SH", "600036.SH", "601318.SH"],
+        "name": ["贵州茅台", "招商银行", "中国平安"],
+        "type": ["stock"] * 3,
+    }).write_parquet(tmp / "instruments" / "instruments.parquet")
+    return tmp
+
+
+def test_build_graph_end_to_end(tmp_path):
+    root = _build_fixture(tmp_path)
+    stats = build_graph(root)
+    assert stats["ok"] is True
+    assert stats["period_end"] == "2026-09-30"
+    assert stats["stocks_with_controller"] == 2
+
+    db = root / "equity" / "graph.sqlite"
+    con = sqlite3.connect(db)
+    try:
+        tables = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
+        assert {"stock_peer", "stock_controller", "stock_holder", "holder_node"} <= tables
+        assert con.execute("select count(*) from stock_holder").fetchone()[0] == 6
+        layers = dict(con.execute("select layer, count(*) from stock_peer group by 1").fetchall())
+        assert layers.get("holder") == 3
+    finally:
+        con.close()
+
+    out = explain(root, "600519.SH")
+    assert out["ok"] is True
+    assert out["controller"][0]["controller_name"].startswith("贵州省")
+    assert {p["peer"] for p in out["peers"]} == {"600036.SH", "601318.SH"}
