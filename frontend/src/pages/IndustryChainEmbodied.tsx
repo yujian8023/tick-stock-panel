@@ -193,9 +193,9 @@ function NodeBox({
         </div>
         <div>
           <div className="text-xs font-semibold tabular-nums text-foreground">
-            {node.sangao.with_financials}/{node.company_count}
+            {node.sangao.with_financials}/{Math.max(node.company_count - (counts.reference ?? 0), 0)}
           </div>
-          <div className="text-[9px] text-muted">有财务</div>
+          <div className="text-[9px] text-muted">有财务 · A 股</div>
         </div>
       </div>
 
@@ -232,7 +232,10 @@ function NodeBox({
         onClick={onShowPool}
         className="mt-1.5 flex items-center justify-between border-t border-border/60 pt-1.5 text-[10px] text-muted hover:text-accent"
       >
-        <span>共 {node.company_count} 家 · 看公司池</span>
+        <span>
+          共 {node.company_count - (counts.reference ?? 0)} 家 · 看公司池
+          {(counts.reference ?? 0) > 0 && <span className="ml-1 text-muted/60">（另海外参考 {counts.reference}）</span>}
+        </span>
         <ArrowRight className="h-3 w-3" />
       </button>
     </div>
@@ -258,6 +261,8 @@ function PoolDrawer({
   onShowQuote,
   group,
   onGroup,
+  includeRef,
+  onIncludeRef,
   onOpenCompany,
   onClearNode,
 }: {
@@ -279,6 +284,8 @@ function PoolDrawer({
   onShowQuote: () => void
   group: 'node' | 'symbol'
   onGroup: (next: 'node' | 'symbol') => void
+  includeRef: boolean
+  onIncludeRef: (next: boolean) => void
   onOpenCompany: (c: { symbol: string; name: string }) => void
   onClearNode: () => void
 }) {
@@ -401,6 +408,19 @@ function PoolDrawer({
           )}
         >
           按标的合并
+        </button>
+        <button
+          type="button"
+          onClick={() => onIncludeRef(!includeRef)}
+          title="海外/未上市标的只做位置参考、无行情无财务，默认不混进 A 股口径"
+          className={cn(
+            'rounded border px-1.5 py-0.5 text-[10px]',
+            includeRef
+              ? 'border-accent/60 bg-accent/10 text-accent'
+              : 'border-border/60 text-muted/70 hover:text-foreground',
+          )}
+        >
+          {includeRef ? '含海外' : '仅 A 股'}
         </button>
         {hasCaliber && (
           <button
@@ -1136,6 +1156,8 @@ export function IndustryChainEmbodied() {
   const [auditKey, setAuditKey] = useState<string | null>(null)
   const [poolOpen, setPoolOpen] = useState(false)
   const [group, setGroup] = useState<'node' | 'symbol'>('node')
+  // 海外/未上市只做位置参考，默认不进公司池，避免把 A 股口径的真料率与三高比例稀释
+  const [includeRef, setIncludeRef] = useState(false)
 
   const board = useQuery({
     queryKey: QK.industryChainBoard(chainId),
@@ -1158,8 +1180,9 @@ export function IndustryChainEmbodied() {
       page,
       size: PAGE_SIZE,
       group,
+      include_reference: includeRef ? undefined : false,
     }),
-    [nodeId, evidence, sort, page, group],
+    [nodeId, evidence, sort, page, group, includeRef],
   )
 
   const list = useQuery({
@@ -1608,6 +1631,8 @@ export function IndustryChainEmbodied() {
           })
         }}
         group={group}
+        includeRef={includeRef}
+        onIncludeRef={setIncludeRef}
         onGroup={(next) => {
           setGroup(next)
           setPage(1)

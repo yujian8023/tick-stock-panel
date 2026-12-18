@@ -486,6 +486,7 @@ def list_companies(
     size: int = 50,
     group: str = "node",
     chain_id: str = CHAIN_ID,
+    include_reference: bool = True,
 ) -> dict[str, Any]:
     chain = load_chain(data_dir, chain_id)
     nodes, _ = _index_chain(chain)
@@ -494,6 +495,9 @@ def list_companies(
     rows = []
     for c in chain.get("companies", []):
         node = nodes.get(c["node_id"], {})
+        # 海外/未上市的参考级只做位置参考，默认不进 A 股口径的公司池
+        if not include_reference and c.get("evidence") == "reference":
+            continue
         if node_id and c["node_id"] != node_id:
             continue
         if tier and node.get("tier") != tier:

@@ -5687,6 +5687,7 @@ export const api = {
       page?: number
       size?: number
       group?: 'node' | 'symbol'
+      include_reference?: boolean
     },
     chainId = 'embodied',
   ) => {
