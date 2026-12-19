@@ -201,6 +201,50 @@ def classify_holder(name: str, holder_type: str | None = None) -> str:
     return "industrial"
 
 
+# 资管/创投/PE 类股东：默认不进「共同产业股东」层（它们是产品，不是产业方），
+# 但用户明确要求「宁愿留干扰项也别丢」，所以单独建一个低置信层保留它们。
+_FIN_HOLDER_TOKENS = (
+    "资产管理",
+    "资本管理",
+    "股权投资",
+    "创业投资",
+    "投资合伙企业",
+    "私募",
+    "资管",
+    "信托",
+    "投资管理",
+    "投资控股",
+)
+# 公募基金 / ETF / 保险产品 / 社保 / 年金 是指数化持仓，纳入只会制造团块，仍排除
+# 只排除「产品化」的宽口径持仓：公募基金、ETF、保险产品、社保/年金组合。
+# 不能按「基金」「银行」「证券」整词排除，否则会把「XX股权投资基金合伙企业」
+# 「XX资产管理」这类真正的资管/创投主体一起误杀。
+_BROAD_FUND_TOKENS = (
+    "证券投资基金",
+    "交易型开放式",
+    "ETF",
+    "指数基金",
+    "货币基金",
+    "保险产品",
+    "保险资金",
+    "养老金",
+    "企业年金",
+    "社保基金",
+    "社会保障基金",
+    "理财产品",
+    "组合",
+    "-自有资金",
+)
+_FIN_NODE_CAP = 30
+
+
+def _is_fin_holder(name: str) -> bool:
+    up = _norm(name).upper()
+    if any(t.upper() in up for t in _BROAD_FUND_TOKENS):
+        return False
+    return any(t.upper() in up for t in _FIN_HOLDER_TOKENS)
+
+
 def _exchange_prefix(symbol: str) -> str:
     """600519.SH → SH600519（东财 F10 的 code 参数格式）。"""
     code, _, ex = symbol.partition(".")
@@ -532,6 +576,39 @@ def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list
     return rows, nodes
 
 
+def _finance_layer(
+    holders: pl.DataFrame,
+    industry: dict[str, str],
+    taken: set[tuple[str, str]],
+) -> list[tuple]:
+    """资管/创投/PE 共同持仓（低置信层）。只与已有边去重，不参与强度排序。"""
+    h = holders if "node_type" in holders.columns else _with_node_type(holders)
+    per_stock = h.group_by(["node_key", "symbol", "board"]).agg(pl.col("ratio").sum().alias("ratio"))
+    rows: list[tuple] = []
+    nodes = per_stock.filter(pl.col("node_key").str.starts_with("product:")).group_by("node_key").agg(
+        pl.col("symbol").unique().alias("syms")
+    )
+    for rec in nodes.iter_rows(named=True):
+        name = rec["node_key"].split(":", 1)[1]
+        if not _is_fin_holder(name):
+            continue
+        syms = sorted(set(rec["syms"]))
+        n = len(syms)
+        if not 2 <= n <= _FIN_NODE_CAP:
+            continue
+        base = 0.3 if n <= 5 else (0.2 if n <= 15 else 0.1)
+        for a, b in combinations(syms, 2):
+            if (a, b) in taken:
+                continue
+            same_ind = bool(industry.get(a)) and industry.get(a) == industry.get(b)
+            weight = round(min(0.35, base + (0.05 if same_ind else 0.0)), 3)
+            evidence = f"资管/创投共同持仓：{name}（共持 {n} 只，低置信）" + (
+                f"·同行业 {industry.get(a)}" if same_ind else ""
+            )
+            rows.append((a, b, "holder_fin", evidence, weight))
+    return rows
+
+
 def _write_sqlite(path: Path, tables: dict[str, pl.DataFrame]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -602,9 +679,11 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     taken = {(a, b) if a < b else (b, a) for a, b, *_ in controller_pairs + holder_pairs}
     anchors = group_anchors(ctrl, holders)
     group_pairs, _ = _group_layer(anchors, industry, taken)
+    taken |= {(a, b) if a < b else (b, a) for a, b, *_ in group_pairs}
+    fin_pairs = _finance_layer(holders, industry, taken)
 
     pairs = pl.DataFrame(
-        controller_pairs + holder_pairs + group_pairs,
+        controller_pairs + holder_pairs + group_pairs + fin_pairs,
         schema={
             "symbol_a": pl.String,
             "symbol_b": pl.String,
@@ -613,7 +692,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             "weight": pl.Float64,
         },
         orient="row",
-    ) if (controller_pairs or holder_pairs or group_pairs) else pl.DataFrame(
+    ) if (controller_pairs or holder_pairs or group_pairs or fin_pairs) else pl.DataFrame(
         schema={"symbol_a": pl.String, "symbol_b": pl.String, "layer": pl.String,
                 "evidence": pl.String, "weight": pl.Float64}
     )
@@ -731,6 +810,7 @@ _LAYER_LABEL = {
     "controller_gov": "同国资实控人",
     "group": "同集团",
     "holder": "共同股东",
+    "holder_fin": "资管/创投持仓",
 }
 
 

@@ -10,6 +10,7 @@ import polars as pl
 
 from app.services.equity_graph import (
     _controller_layer,
+    _finance_layer,
     _group_layer,
     _holder_layer,
     build_graph,
@@ -139,6 +140,35 @@ def test_group_layer_bridges_disclosure_gap():
     assert {a, b} == {"000881.SZ", "003816.SZ"}
     assert "中国广核集团有限公司" in evidence and "集团 2 只" in evidence
     assert weight == 0.6
+
+
+def test_finance_layer_keeps_amc_but_not_broad_funds():
+    """资管/创投共同持仓单独成低置信层：AMC/私募保留，公募 ETF/保险产品仍排除。"""
+    holders = pl.DataFrame([
+        {"symbol": "001390.SZ", "board": "total", "period_end": date(2026, 9, 30), "rank": 2,
+         "holder_name": "芜湖京城创业投资有限公司-北京城建一期(芜湖)股权投资基金合伙企业(有限合伙)",
+         "holder_type": "机构", "shares": 1.0, "ratio": 6.89, "holder_code": None},
+        {"symbol": "001388.SZ", "board": "total", "period_end": date(2026, 9, 30), "rank": 2,
+         "holder_name": "芜湖京城创业投资有限公司-北京城建一期(芜湖)股权投资基金合伙企业(有限合伙)",
+         "holder_type": "机构", "shares": 1.0, "ratio": 4.1, "holder_code": None},
+        {"symbol": "600000.SH", "board": "total", "period_end": date(2026, 9, 30), "rank": 1,
+         "holder_name": "中国建设银行股份有限公司-诺安多策略混合型证券投资基金",
+         "holder_type": "机构", "shares": 1.0, "ratio": 3.0, "holder_code": None},
+        {"symbol": "600036.SH", "board": "total", "period_end": date(2026, 9, 30), "rank": 1,
+         "holder_name": "中国建设银行股份有限公司-诺安多策略混合型证券投资基金",
+         "holder_type": "机构", "shares": 1.0, "ratio": 2.0, "holder_code": None},
+    ])
+    pairs = _finance_layer(holders, {"001390.SZ": "饲料", "001388.SZ": "电网设备"}, set())
+    assert len(pairs) == 1
+    a, b, layer, evidence, weight = pairs[0]
+    assert layer == "holder_fin"
+    assert {a, b} == {"001390.SZ", "001388.SZ"}
+    assert "低置信" in evidence
+    assert weight < 0.6
+    # 同行业加分后仍封顶在 0.35
+    assert weight <= 0.35
+    # 已有边（taken）不重复出
+    assert _finance_layer(holders, {}, {("001388.SZ", "001390.SZ")}) == []
 
 
 def _build_fixture(tmp: Path) -> Path:

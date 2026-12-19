@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.services.equity_graph import (  # noqa: E402
+    _finance_layer,
     _group_layer,
     _norm,
     _with_node_type,
@@ -43,7 +44,7 @@ from app.services.equity_graph import (  # noqa: E402
 )
 
 SEED = 20261219
-SAMPLE = {"controller": 100, "controller_gov": 100, "group": 100, "holder": 50}
+SAMPLE = {"controller": 100, "controller_gov": 100, "group": 100, "holder": 50, "holder_fin": 100}
 CORR_DAYS = 120
 CORR_CAP = 250
 BASE_SAME_IND = 2000
@@ -173,6 +174,26 @@ def _expected_group(
     return out
 
 
+def _expected_fin(
+    holders: pl.DataFrame,
+    industry: dict[str, str],
+    taken: set[tuple[str, str]],
+) -> dict[tuple, dict]:
+    """资管/创投低置信层：直接复用建图函数，避免口径漂移。"""
+    rows = _finance_layer(_with_node_type(holders), industry, taken)
+    out: dict[tuple, dict] = {}
+    for a, b, layer, evidence, weight in rows:
+        name = evidence.split("：", 1)[1].split("（", 1)[0]
+        out[(a, b, layer, name)] = {
+            "layer": layer,
+            "weight": weight,
+            "name": name,
+            "group_size": 0,
+            "same_ind": f"·同行业" in evidence,
+        }
+    return out
+
+
 def _expected_holder(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[dict[tuple, dict], dict[str, dict]]:
     h = holders.with_columns(
         pl.struct(["holder_name", "holder_type"])
@@ -238,7 +259,9 @@ def _flags(sample: dict, layer: str, expected: dict, names: dict[str, str], node
     if expected.get("name") and _norm(expected["name"]) not in _norm(sample["evidence"]):
         errors.append("evidence_mismatch")
 
-    if layer == "group":
+    if layer == "holder_fin":
+        info.append("low_confidence_layer")
+    elif layer == "group":
         name = expected.get("name") or ""
         if expected.get("group_size", 0) > 30:
             risks.append("huge_group")
@@ -313,10 +336,12 @@ def structural_audit(
         for a, b, _layer, _n in list(expected_ctrl) + list(expected_holder)
     }
     expected_group = _expected_group(ctrl, holders, industry, taken)
+    taken |= {(a, b) if a < b else (b, a) for a, b, _layer, _n in expected_group}
+    expected_fin = _expected_fin(holders, industry, taken)
 
     expected_list: dict[tuple, list[dict]] = defaultdict(list)
     for (a, b, layer, _name), val in {
-        **expected_ctrl, **expected_holder, **expected_group
+        **expected_ctrl, **expected_holder, **expected_group, **expected_fin
     }.items():
         expected_list[(a, b, layer)].append(val)
     stored_groups: dict[tuple, list[dict]] = defaultdict(list)
@@ -395,7 +420,9 @@ def structural_audit(
     def suspicion(row: dict) -> tuple:
         exp = _match_expected(row, expected_list)
         score = 0
-        if row["layer"] == "group":
+        if row["layer"] == "holder_fin":
+            score += 0
+        elif row["layer"] == "group":
             score += 1 if (exp.get("group_size", 0) > 30) else 0
         elif row["layer"] == "holder":
             score += max(0, exp.get("group_size", 0) - 10)
@@ -552,7 +579,8 @@ def correlation_audit(
         key = f"{row['layer']}_{'same' if same_ind else 'cross'}_ind"
         if key not in {"controller_same_ind", "controller_cross_ind", "controller_gov_same_ind",
                        "controller_gov_cross_ind", "group_same_ind", "group_cross_ind",
-                       "holder_same_ind", "holder_cross_ind"}:
+                       "holder_same_ind", "holder_cross_ind",
+                       "holder_fin_same_ind", "holder_fin_cross_ind"}:
             continue
         buckets[key].append(row)
 
@@ -662,10 +690,10 @@ def correlation_audit(
         return out
 
     comparisons = {}
-    for key in ("controller_same_ind", "controller_gov_same_ind", "group_same_ind", "holder_same_ind"):
+    for key in ("controller_same_ind", "controller_gov_same_ind", "group_same_ind", "holder_same_ind", "holder_fin_same_ind"):
         if measured.get(key, {}).get("values") and measured["baseline_same_ind"]["values"]:
             comparisons[key] = boot_diff(measured["baseline_same_ind"], measured[key])
-    for key in ("controller_cross_ind", "controller_gov_cross_ind", "group_cross_ind", "holder_cross_ind"):
+    for key in ("controller_cross_ind", "controller_gov_cross_ind", "group_cross_ind", "holder_cross_ind", "holder_fin_cross_ind"):
         if measured.get(key, {}).get("values") and measured["baseline_cross_ind"]["values"]:
             comparisons[key] = boot_diff(measured["baseline_cross_ind"], measured[key])
 

@@ -41,6 +41,7 @@ const LAYER_STYLE: Record<string, string> = {
   controller_gov: 'border-warning/35 bg-warning/10 text-warning',
   group: 'border-accent/25 bg-accent/5 text-accent/90',
   holder: 'border-border bg-elevated/60 text-secondary',
+  holder_fin: 'border-border/70 bg-elevated/30 text-muted',
 }
 
 const NODE_STYLE: Record<string, string> = {
@@ -305,7 +306,7 @@ export function EquityLink() {
     <>
       <PageHeader
         title="股权关联"
-        subtitle="同实控人 / 同国资实控人 / 同集团 / 共同产业股东 · 关系来自东方财富 F10 十大股东"
+        subtitle="同实控人 / 同国资实控人 / 同集团 / 共同产业股东 / 资管·创投持仓（低置信） · 关系来自东方财富 F10 十大股东"
         right={headRight}
       />
 
@@ -485,7 +486,7 @@ export function EquityLink() {
                   <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
                   <span>
                     关联度只是关系强度（集团规模、共同股东数量、是否同行业），不代表涨跌相关性；
-                    同国资实控人分组在关联度上已折半；超过 60 只的国资集团只保留同行业弱关联；同集团用第一大产业股东补齐披露口径差异。
+                    同国资实控人分组在关联度上已折半；超过 60 只的国资集团只保留同行业弱关联；同集团用第一大产业股东补齐披露口径差异；资管/创投持仓为低置信层（权重 ≤0.35），宁可多连也不丢线索。
                   </span>
                 </div>
               </div>

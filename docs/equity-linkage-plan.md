@@ -31,7 +31,7 @@
 > 企业型实控人集团 **194 个覆盖 621 只**、国资型 **127 个覆盖 961 只**（合计 321 个），
 > 关系边 **12,892**（controller 1,505 / controller_gov 5,051 / holder 6,336），强边 2,356，
 > 有至少一个关联的标的 2,563 只。口径见 `docs/equity-linkage-p1.md`，清理与审计见 `docs/equity-linkage.md`。
-> P6.1 更新（2026-12-19）：12,999 条边（group 集团层 121 条），2,438 只有关联，见 `docs/equity-linkage-p6.md`。
+> P6.2 更新（2026-12-19）：15,585 条边（group 121 条、holder_fin 2,586 条），2,877 只有关联，见 `docs/equity-linkage-p6.md` §9。
 
 关联有效性（119 个交易日日收益，2026-06 至今）：
 
