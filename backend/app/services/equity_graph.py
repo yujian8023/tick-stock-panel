@@ -1116,8 +1116,23 @@ def _db(data_dir: Path) -> sqlite3.Connection | None:
     return con
 
 
-def query_symbol(data_dir: Path, symbol: str, *, limit: int = 30) -> dict:
-    """个股关联视图：实控人 + 关联股票 + 十大股东。"""
+LAYER_KEYS = tuple(_LAYER_LABEL)
+
+
+def query_symbol(
+    data_dir: Path,
+    symbol: str,
+    *,
+    limit: int = 30,
+    layers: set[str] | None = None,
+    min_weight: float = 0.0,
+) -> dict:
+    """个股关联视图：实控人 + 关联股票 + 十大股东。
+
+    layers / min_weight 在截断到 limit 之前生效，保证「只看某层」「只看强关联」
+    时拿到的是该条件下的完整结果，而不是前 N 条里再筛。
+    peer_layers / peer_total_all 始终按未筛选全集统计，用于筛选条的计数。
+    """
     con = _db(data_dir)
     if con is None:
         return {"ok": False, "reason": "graph.sqlite 不存在，请先构建图谱"}
@@ -1161,13 +1176,18 @@ def query_symbol(data_dir: Path, symbol: str, *, limit: int = 30) -> dict:
             cur = merged.get(r["peer"])
             if cur is None or r["weight"] > cur["weight"]:
                 merged[r["peer"]] = r
-        peers = sorted(merged.values(), key=lambda r: r["weight"], reverse=True)[:limit]
-        total_peers = len(merged)
+        # 分层计数、全集总数、强关联数都按未筛选全集统计（筛选条与概览卡要稳定）
+        peer_total_all = len(merged)
         strong_peers = sum(1 for r in merged.values() if r["weight"] >= 0.6)
-        # 分层计数用去重后的全集（peers 只是前 limit 条，不能拿来统计）
         peer_layers: dict[str, int] = {}
         for r in merged.values():
             peer_layers[r["layer"]] = peer_layers.get(r["layer"], 0) + 1
+        if layers:
+            merged = {k: v for k, v in merged.items() if v["layer"] in layers}
+        if min_weight > 0:
+            merged = {k: v for k, v in merged.items() if v["weight"] >= min_weight}
+        peers = sorted(merged.values(), key=lambda r: r["weight"], reverse=True)[:limit]
+        total_peers = len(merged)
         period = con.execute("SELECT MAX(period_end) FROM stock_holder").fetchone()[0]
 
         group_size = None
@@ -1208,8 +1228,10 @@ def query_symbol(data_dir: Path, symbol: str, *, limit: int = 30) -> dict:
         "controller": ctrl,
         "peers": peers,
         "peer_total": total_peers,
+        "peer_total_all": peer_total_all,
         "strong_total": strong_peers,
         "peer_layers": peer_layers,
+        "filters": {"layers": sorted(layers) if layers else [], "min_weight": min_weight},
         "holders": holders,
     }
 

@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   Building2,
   ChevronRight,
+  Filter,
   Info,
   Loader2,
   Lock,
@@ -29,7 +30,7 @@ import { useCapabilities, useCapabilityMatrix, useIsAdmin } from '@/lib/useShare
 import { useLastStock } from '@/lib/useLastStock'
 import { routeCapUsable } from '@/lib/capability-labels'
 import { useFinancialStatus } from '@/lib/useFinancials'
-import { api, type EquityHolder, type EquityPeer } from '@/lib/api'
+import { api, type EquityHolder, type EquityLayer, type EquityPeer } from '@/lib/api'
 import { fmtBigNum } from '@/lib/format'
 import { setPageContext } from '@/custom/assistant/store'
 
@@ -45,6 +46,17 @@ const LAYER_STYLE: Record<string, string> = {
   holder: 'border-border bg-elevated/60 text-secondary',
   holder_fin: 'border-border/70 bg-elevated/30 text-muted',
 }
+
+// 与后端 _LAYER_LABEL 的建图层一一对应；顺序即强弱：实控人 → 集团 → 持股 → 持仓
+const LAYER_CHIPS: { key: EquityLayer; label: string }[] = [
+  { key: 'controller', label: '同实控人' },
+  { key: 'controller_gov', label: '同国资' },
+  { key: 'group', label: '同集团' },
+  { key: 'soe_group', label: '同国企' },
+  { key: 'shareholder_listed', label: '上市持股' },
+  { key: 'holder', label: '共同股东' },
+  { key: 'holder_fin', label: '资管持仓' },
+]
 
 const NODE_STYLE: Record<string, string> = {
   industrial: 'text-foreground',
@@ -63,6 +75,13 @@ function fmtPct(v: number | null | undefined) {
 function fmtDay(v: string | null | undefined) {
   return v ? v.slice(0, 10) : '—'
 }
+
+const chipCls = (on: boolean) =>
+  `inline-flex h-6 items-center gap-1 rounded-full border px-2 text-[10px] leading-none transition-colors ${
+    on
+      ? 'border-accent/45 bg-accent/10 text-accent'
+      : 'border-border bg-elevated/30 text-muted hover:border-accent/30 hover:text-secondary'
+  }`
 
 function LayerBadge({ layer, label }: { layer: string; label: string }) {
   return (
@@ -96,12 +115,18 @@ function WeightCell({ weight }: { weight: number }) {
 function PeerTable({
   peers,
   onPick,
+  emptyText,
 }: {
   peers: EquityPeer[]
   onPick: (symbol: string, name: string) => void
+  emptyText?: string
 }) {
   if (!peers.length) {
-    return <p className="py-6 text-center text-[11px] text-muted">该股暂无关联股票（无实控人，也无共同产业股东）</p>
+    return (
+      <p className="py-6 text-center text-[11px] text-muted">
+        {emptyText ?? '该股暂无关联股票（无实控人，也无共同产业股东）'}
+      </p>
+    )
   }
   return (
     <div className="overflow-x-auto">
@@ -215,10 +240,15 @@ export function EquityLink() {
   const deepSymbol = useMemo(() => (searchParams.get('symbol') ?? '').trim(), [searchParams])
   const [tab, setTab] = useState<'stock' | 'groups'>('stock')
   const [selected, setSelected] = useState<{ symbol: string; name: string } | null>(null)
+  const [layer, setLayer] = useState<EquityLayer | 'all'>('all')
+  const [strongOnly, setStrongOnly] = useState(false)
   const { last, remember } = useLastStock('equity-link')
   const pick = (symbol: string, name: string) => {
     setSelected({ symbol, name })
     setTab('stock')
+    // 换股后计数与关系分布都变了，筛选回到「全部」，避免误以为该股没有某类关系
+    setLayer('all')
+    setStrongOnly(false)
     remember(symbol, name)
   }
 
@@ -236,8 +266,12 @@ export function EquityLink() {
   })
 
   const linkage = useQuery({
-    queryKey: ['equity', 'linkage', selected?.symbol],
-    queryFn: () => api.equityLinkage(selected!.symbol, 60),
+    queryKey: ['equity', 'linkage', selected?.symbol, layer, strongOnly],
+    queryFn: () =>
+      api.equityLinkage(selected!.symbol, 60, {
+        layers: layer === 'all' ? undefined : [layer],
+        minWeight: strongOnly ? 0.6 : 0,
+      }),
     enabled: hasFinancial && !!selected,
     staleTime: 10 * 60_000,
     retry: false,
@@ -259,6 +293,8 @@ export function EquityLink() {
 
   const lk = linkage.data
   const strongCount = lk?.strong_total ?? 0
+  const totalAll = lk?.peer_total_all ?? lk?.peer_total ?? 0
+  const filtered = layer !== 'all' || strongOnly
 
   useEffect(() => {
     if (!selected) return
@@ -462,9 +498,14 @@ export function EquityLink() {
               <div className={`${cardCls} flex flex-col justify-center gap-1 p-3`}>
                 <div className="text-[11px] text-muted">关联股票</div>
                 <div className="flex items-baseline gap-1">
-                  <span className="font-mono text-2xl font-semibold text-foreground">{lk.peer_total}</span>
+                  <span className="font-mono text-2xl font-semibold text-foreground">{totalAll}</span>
                   <span className="text-[11px] text-muted">只</span>
                 </div>
+                {filtered && (
+                  <div className="text-[10px] text-muted">
+                    当前筛选 <span className="font-mono text-secondary">{lk.peer_total}</span> 只
+                  </div>
+                )}
                 <div className="text-[11px] text-secondary">
                   其中强关联（权重 ≥ 0.60）<span className="font-mono text-accent">{strongCount}</span> 只
                 </div>
@@ -478,7 +519,10 @@ export function EquityLink() {
                   <Network className="h-3.5 w-3.5 text-accent" />
                   <span className="text-[12px] font-medium text-foreground">关联股票</span>
                   <span className="text-[10px] text-muted">
-                    显示前 {lk.peers.length} / {lk.peer_total} 只，按关联度降序
+                    {filtered
+                      ? `筛选后 ${lk.peer_total} 只（全部 ${totalAll} 只）`
+                      : `显示前 ${lk.peers.length} / ${lk.peer_total} 只`}
+                    ，按关联度降序
                   </span>
                   <button
                     onClick={() => linkage.refetch()}
@@ -489,7 +533,65 @@ export function EquityLink() {
                     刷新
                   </button>
                 </div>
-                <PeerTable peers={lk.peers} onPick={pick} />
+
+                <div className="mb-2 flex flex-wrap items-center gap-1">
+                  <Filter className="mr-0.5 h-3 w-3 text-muted" />
+                  <button onClick={() => setLayer('all')} className={chipCls(layer === 'all')}>
+                    全部
+                    <span className="font-mono tabular-nums">{totalAll}</span>
+                  </button>
+                  {LAYER_CHIPS.map(c => {
+                    const n = lk.peer_layers?.[c.key] ?? 0
+                    const on = layer === c.key
+                    return (
+                      <button
+                        key={c.key}
+                        onClick={() => setLayer(on ? 'all' : c.key)}
+                        disabled={!n && !on}
+                        title={n ? `${c.label} ${n} 只` : `该股没有「${c.label}」关系`}
+                        className={`${chipCls(on)} disabled:cursor-default disabled:opacity-35`}
+                      >
+                        {c.label}
+                        {/* 只看强关联时不再显示分层计数：计数是整层口径，会被误读成筛选后数量 */}
+                        {n > 0 && !strongOnly && (
+                          <span className="font-mono tabular-nums">{n}</span>
+                        )}
+                      </button>
+                    )
+                  })}
+                  <span className="mx-1 h-3 w-px bg-border" />
+                  <button
+                    onClick={() => setStrongOnly(v => !v)}
+                    className={chipCls(strongOnly)}
+                    title="只保留关联度 ≥ 0.60 的强关联"
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${strongOnly ? 'bg-accent' : 'bg-muted'}`}
+                    />
+                    只看强关联 ≥0.60
+                  </button>
+                  {filtered && (
+                    <button
+                      onClick={() => {
+                        setLayer('all')
+                        setStrongOnly(false)
+                      }}
+                      className="h-6 rounded-full px-1.5 text-[10px] text-muted underline-offset-2 hover:text-secondary hover:underline"
+                    >
+                      清除
+                    </button>
+                  )}
+                </div>
+
+                <PeerTable
+                  peers={lk.peers}
+                  onPick={pick}
+                  emptyText={
+                    totalAll > 0
+                      ? '当前筛选下没有关联股票，切回「全部」或关闭强关联即可'
+                      : undefined
+                  }
+                />
                 <div className="mt-2 flex items-start gap-1.5 border-t border-border/60 pt-2 text-[10px] leading-relaxed text-muted">
                   <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
                   <span>

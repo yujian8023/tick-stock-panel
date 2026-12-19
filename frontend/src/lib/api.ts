@@ -3370,7 +3370,12 @@ export interface EquityLinkage {
   controller: EquityController[]
   peers: EquityPeer[]
   peer_total: number
+  /** 未筛选的关联标的总数（筛选条「全部」计数） */
+  peer_total_all?: number
   strong_total: number
+  /** 去重后每层各有多少只（不受当前筛选影响） */
+  peer_layers?: Partial<Record<EquityLayer, number>>
+  filters?: { layers: EquityLayer[]; min_weight: number }
   holders: EquityHolder[]
 }
 
@@ -5058,10 +5063,16 @@ export const api = {
     }),
 
   // ---- 股权关联 ----
-  equityLinkage: (symbol: string, limit = 40) =>
-    request<EquityLinkage>(
-      `/api/equity/linkage?symbol=${encodeURIComponent(symbol)}&limit=${limit}`,
-    ),
+  equityLinkage: (
+    symbol: string,
+    limit = 40,
+    opts: { layers?: EquityLayer[]; minWeight?: number } = {},
+  ) => {
+    const params = new URLSearchParams({ symbol, limit: String(limit) })
+    if (opts.layers?.length) params.set('layers', opts.layers.join(','))
+    if (opts.minWeight) params.set('min_weight', String(opts.minWeight))
+    return request<EquityLinkage>(`/api/equity/linkage?${params.toString()}`)
+  },
 
   equityGroups: (q = '', minMembers = 2, limit = 60) => {
     const params = new URLSearchParams({ min_members: String(minMembers), limit: String(limit) })

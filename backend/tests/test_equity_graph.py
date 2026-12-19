@@ -255,6 +255,26 @@ def test_query_layer(tmp_path):
     # 分层计数覆盖去重后的全集（助手工具按它报「同实控人/共同股东各多少」）
     assert one["peer_layers"] == {"holder": 2}
     assert sum(one["peer_layers"].values()) == one["peer_total"]
+    assert one["peer_total_all"] == one["peer_total"]
+
+    # 筛选在 limit 之前生效：筛掉整层后为空，但全集计数不变
+    none_layer = query_symbol(root, "600519.SH", limit=10, layers={"controller"})
+    assert none_layer["ok"] is True
+    assert none_layer["peers"] == []
+    assert none_layer["peer_total"] == 0
+    assert none_layer["peer_total_all"] == 2
+    assert none_layer["peer_layers"] == {"holder": 2}
+
+    same_layer = query_symbol(root, "600519.SH", limit=10, layers={"holder"})
+    assert {p["peer"] for p in same_layer["peers"]} == {"600036.SH", "601318.SH"}
+
+    # holder 层 3 只共持，权重 0.6/√2≈0.424：阈值 0.42 保留、0.5 清空
+    assert query_symbol(root, "600519.SH", limit=10, min_weight=0.42)["peer_total"] == 2
+    assert query_symbol(root, "600519.SH", limit=10, min_weight=0.5)["peer_total"] == 0
+
+    # limit 截断仍按关联度降序，且不影响 peer_total
+    assert len(query_symbol(root, "600519.SH", limit=1)["peers"]) == 1
+    assert query_symbol(root, "600519.SH", limit=1)["peer_total"] == 2
 
     # 每个实控人在样本里只有 1 只，默认 min_members=2 下没有集团
     assert query_groups(root, limit=5)["total"] == 0

@@ -28,15 +28,30 @@ def get_linkage(
     request: Request,
     symbol: str,
     limit: int = Query(30, ge=5, le=200),
+    layers: str = Query("", description="逗号分隔的关系层，如 controller,soe_group；空=全部"),
+    min_weight: float = Query(0.0, ge=0, le=1, description="最小关联度，0.6=只看强关联"),
 ):
-    """个股股权关联：实控人、关联股票（含证据与权重）、十大股东明细。"""
+    """个股股权关联：实控人、关联股票（含证据与权重）、十大股东明细。
+
+    layers / min_weight 在 limit 之前生效，筛选后为空也不算「无数据」。
+    """
     _require_financial(request.app.state.capabilities)
     if "." not in symbol:
         raise HTTPException(400, "symbol 需带交易所后缀, 如 600519.SH")
-    out = equity_graph.query_symbol(_data_dir(request), symbol, limit=limit)
+    layer_set = {s.strip() for s in layers.split(",") if s.strip()}
+    unknown = layer_set - set(equity_graph.LAYER_KEYS)
+    if unknown:
+        raise HTTPException(400, f"未知关系层: {','.join(sorted(unknown))}")
+    out = equity_graph.query_symbol(
+        _data_dir(request),
+        symbol,
+        limit=limit,
+        layers=layer_set or None,
+        min_weight=min_weight,
+    )
     if not out.get("ok"):
         raise HTTPException(503, out.get("reason") or "股权图谱不可用")
-    if not out["controller"] and not out["peers"]:
+    if not out["controller"] and not out.get("peer_total_all"):
         # 图谱里没有这只：可能是指数/ETF，或该股无实控人且无共同产业股东
         raise HTTPException(404, f"{symbol} 无股权关联数据")
     return out
