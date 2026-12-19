@@ -11,6 +11,7 @@ import polars as pl
 from app.services.holder_taxonomy import classify_holder as classify_taxonomy
 from app.services.equity_graph import (
     _company_names,
+    _live_symbol_map,
     _controller_layer,
     _finance_layer,
     _group_layer,
@@ -321,6 +322,9 @@ def test_company_names_prefers_live_code(tmp_path):
     key = _norm("上海医药集团股份有限公司")
     assert _company_names(tmp_path, {"600849.SH": 0, "601607.SH": 80})[key][0] == "601607.SH"
     assert _company_names(tmp_path, {"600849.SH": 40, "601607.SH": 80})[key][0] == "601607.SH"
+    # 旧代码整行剔除：建图前把 600849 映射到 601607，避免「自己连自己」
+    stale = _live_symbol_map(tmp_path, {"600849.SH": 0, "601607.SH": 80})
+    assert stale == {"600849.SH": "601607.SH"}
 
 
 def test_holder_taxonomy_two_axes():

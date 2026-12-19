@@ -39,6 +39,7 @@ from app.services.equity_graph import (  # noqa: E402
     _company_names,
     _finance_layer,
     _group_layer,
+    _live_symbol_map,
     _norm,
     _shareholder_listed_layer,
     _soe_group_layer,
@@ -825,6 +826,11 @@ def main() -> int:
     names = _name_map(data_dir)
     holders, period = _latest_holders(data_dir)
     ctrl = pl.read_parquet(data_dir / "equity" / "controllers" / "part.parquet")
+    # 与建图一致：剔除更名留下的旧代码，否则审计会把冗余边当成缺失
+    stale = _live_symbol_map(data_dir, _holder_counts(str(data_dir)))
+    if stale:
+        holders = holders.filter(~pl.col("symbol").is_in(list(stale)))
+        ctrl = ctrl.filter(~pl.col("symbol").is_in(list(stale)))
 
     report: dict = {
         "generated_at": datetime.now(UTC).isoformat(),

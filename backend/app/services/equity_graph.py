@@ -621,6 +621,32 @@ def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list
 _SOE_GROUP_CAP = 25
 
 
+def _live_symbol_map(
+    data_dir: Path, holder_counts: dict[str, int] | None = None
+) -> dict[str, str]:
+    """同全称旧代码 → 现用代码（如 000022 深赤湾A → 001872 招商港口）。
+
+    更名/重组后数据源仍会保留旧代码，且旧代码在实控人快照里也占一行，
+    会和现用代码产生「自己关联自己」的冗余边。按股东表行数取披露更全的代码。
+    """
+    path = data_dir / "equity" / "company_names" / "part.parquet"
+    if not path.exists():
+        return {}
+    try:
+        df = pl.read_parquet(path).select(["symbol", "full_name"])
+    except Exception:  # noqa: BLE001
+        return {}
+    counts = holder_counts or {}
+    best: dict[str, tuple[int, str]] = {}
+    rows = [(sym, _norm(full)) for sym, full in df.iter_rows() if full]
+    for sym, key in rows:
+        n = counts.get(sym, 0)
+        cur = best.get(key)
+        if cur is None or n > cur[0]:
+            best[key] = (n, sym)
+    return {sym: best[key][1] for sym, key in rows if best[key][1] != sym}
+
+
 def _company_names(
     data_dir: Path, holder_counts: dict[str, int] | None = None
 ) -> dict[str, tuple[str, str]]:
@@ -884,6 +910,11 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     # 全量行数用于消歧同全称的旧代码（不能被下面的报告期过滤截断）
     holder_counts = dict(holders.group_by("symbol").len().iter_rows())
     ctrl = pl.read_parquet(ctrl_path)
+    # 更名留下的旧代码不是独立标的：整行剔除，避免同实控人层出现「自己连自己」
+    stale = _live_symbol_map(data_dir, holder_counts)
+    if stale:
+        holders = holders.filter(~pl.col("symbol").is_in(list(stale)))
+        ctrl = ctrl.filter(~pl.col("symbol").is_in(list(stale)))
     if period:
         holders = holders.filter(pl.col("period_end") == pl.lit(period).str.strptime(pl.Date, "%Y-%m-%d"))
     if holders.is_empty():
