@@ -241,6 +241,8 @@ _BROAD_FUND_TOKENS = (
     "组合",
     "-自有资金",
 )
+# 主动型资管：可成低置信边。公募/ETF/保险/社保/年金/QFII/通道不成边。
+_FIN_SUBTYPES = ("pe_vc", "amc", "broker_am", "trust", "bank")
 _FIN_NODE_CAP = 30
 
 
@@ -623,14 +625,24 @@ def _finance_layer(
 ) -> list[tuple]:
     """资管/创投/PE 共同持仓（低置信层）。只与已有边去重，不参与强度排序。"""
     h = holders if "node_type" in holders.columns else _with_node_type(holders)
+    if "subtype" not in h.columns:
+        h = _with_identity(h) if "holder_type" in h.columns else h
     per_stock = h.group_by(["node_key", "symbol", "board"]).agg(pl.col("ratio").sum().alias("ratio"))
+    # 有身份列时按 subtype 判定（更稳），没有时退回名称 token
+    fin_keys: set[str] | None = None
+    if "subtype" in h.columns:
+        fin_keys = set(
+            h.filter(pl.col("subtype").is_in(list(_FIN_SUBTYPES)))
+            .select("node_key").unique().to_series().to_list()
+        )
     rows: list[tuple] = []
     nodes = per_stock.filter(pl.col("node_key").str.starts_with("product:")).group_by("node_key").agg(
         pl.col("symbol").unique().alias("syms")
     )
     for rec in nodes.iter_rows(named=True):
         name = rec["node_key"].split(":", 1)[1]
-        if not _is_fin_holder(name):
+        keep = rec["node_key"] in fin_keys if fin_keys is not None else _is_fin_holder(name)
+        if not keep:
             continue
         syms = sorted(set(rec["syms"]))
         n = len(syms)

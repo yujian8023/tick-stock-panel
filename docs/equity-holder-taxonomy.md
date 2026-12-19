@@ -127,6 +127,6 @@ confidence   判定依据   A=源字段直给  B=名称强规则  C=名称推断
 ## 7. 下一步
 
 1. `data/equity/soe_registry.parquet`：国资委央企名录（含集团-上市公司映射）+ 各省国资委出资企业名录，替换字号推断，把 `central_soe` / `local_soe` 提到 A/B 级。
-2. `equity_graph._finance_layer` 从「名称 token 判 PE/VC」切到 `subtype == pe_vc`，会把「投资中心 / 投资合伙企业」纳入低置信层，边数会变，需要单独一轮回归。
+2. ~~`equity_graph._finance_layer` 从「名称 token 判 PE/VC」切到 `subtype`~~ —— 已完成（P6.4，见 `equity-linkage-p6.md` §10）：按 `pe_vc/amc/broker_am/trust/bank` 判，边数 15,585 → 18,393，强边 2,377 不变。
 3. 用 `identity` 做关联权限：通道/QFII 不成边、公募/保险/社保不成边（当前已按名称排除，改成按 subtype 更稳）。
 4. 用户提出的「集团成员企业表」仍待接：301516 中远通（深圳核电实业 31.97%）这类实控人字段漏披露的，需要靠集团成员表补。
