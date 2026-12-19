@@ -14,6 +14,8 @@ from app.services.equity_graph import (
     _finance_layer,
     _group_layer,
     _holder_layer,
+    _norm,
+    _shareholder_listed_layer,
     _soe_group_layer,
     _with_identity,
     _with_node_type,
@@ -273,6 +275,34 @@ def test_query_layer(tmp_path):
 
     missing = query_symbol(tmp_path / "nope", "600519.SH")
     assert missing["ok"] is False
+
+
+def test_shareholder_listed_layer():
+    """上市公司直接持股：全称精确匹配、排除自持与 <1% 财务投资。"""
+    names = {_norm("上海汽车集团股份有限公司"): ("600104.SH", "上汽集团")}
+    holders = pl.DataFrame(
+        {
+            "symbol": ["600741.SH", "600741.SH", "601963.SH", "600104.SH", "600104.SH", "600104.SH"],
+            "board": ["total", "float", "total", "total", "float", "total"],
+            "holder_name": [
+                "上海汽车集团股份有限公司", "上海汽车集团股份有限公司",
+                "上海汽车集团股份有限公司", "上海汽车集团股份有限公司",
+                "上海汽车集团股份有限公司", "上海汽车集团股份有限公司",
+            ],
+            "holder_type": ["机构"] * 6,
+            "ratio": [58.3, 58.3, 6.7, 100.0, 100.0, 0.5],
+            "rank": [1, 1, 2, 1, 1, 9],
+        }
+    )
+    # 自持（600104 持有自己）与 <1%（第 6 行）都不应出边；双榜同一笔取 max 后只出 0.75
+    rows = _shareholder_listed_layer(holders, names, {}, set())
+    assert {(a, b) for a, b, *_ in rows} == {("600104.SH", "600741.SH"), ("600104.SH", "601963.SH")}
+    top = max(rows, key=lambda r: r[4])
+    assert top[0] == "600104.SH" and top[3].startswith("上市公司持股：上汽集团(600104.SH)")
+    assert top[4] == 0.75
+    # 已在 controller/holder 层连过的对不再重复出边
+    assert _shareholder_listed_layer(holders, names, {}, {("600104.SH", "600741.SH")}) != []
+    assert len(_shareholder_listed_layer(holders, names, {}, {("600104.SH", "600741.SH")})) == 1
 
 
 def test_holder_taxonomy_two_axes():

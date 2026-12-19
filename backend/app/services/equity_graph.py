@@ -621,6 +621,78 @@ def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list
 _SOE_GROUP_CAP = 25
 
 
+def _company_names(data_dir: Path) -> dict[str, tuple[str, str]]:
+    """上市公司全称（归一后）→ (symbol, 简称)。数据由 scripts/sync_company_names.py 抓取。"""
+    path = data_dir / "equity" / "company_names" / "part.parquet"
+    if not path.exists():
+        return {}
+    try:
+        df = pl.read_parquet(path).select(["symbol", "full_name", "short_name"])
+    except Exception:  # noqa: BLE001
+        return {}
+    out: dict[str, tuple[str, str]] = {}
+    for sym, full, short in df.iter_rows():
+        if full:
+            out.setdefault(_norm(full), (sym, short or full))
+    return out
+
+
+def _shareholder_listed_layer(
+    holders: pl.DataFrame,
+    names: dict[str, tuple[str, str]],
+    industry: dict[str, str],
+    taken: set[tuple[str, str]],
+) -> list[tuple]:
+    """股东本身就是另一家上市公司：直接持股关系。
+
+    holder 层要求「同一股东名共持多只」，这里是一对一控股（如 上汽集团 持 601963），
+    旧层结构上覆盖不到。名称用东财 F10 公司全称精确匹配，不做模糊推断。
+    """
+    if not names:
+        return []
+    h = holders if "node_type" in holders.columns else _with_node_type(holders)
+    per = (
+        h.filter(pl.col("node_type") == "industrial")
+        .with_columns(pl.col("holder_name").map_elements(_norm, return_dtype=pl.String).alias("nm"))
+        .with_columns(
+            pl.col("nm").replace_strict(
+                {k: v[0] for k, v in names.items()}, default=None, return_dtype=pl.String
+            ).alias("holder_sym")
+        )
+        .drop_nulls("holder_sym")
+        # 十大股东与十大流通股东重复披露：同一(股东,股票)取 max
+        .group_by(["holder_sym", "nm", "symbol"])
+        .agg(pl.col("ratio").max().alias("ratio"))
+        .filter(pl.col("holder_sym") != pl.col("symbol"))
+    )
+    rows: list[tuple] = []
+    for rec in per.iter_rows(named=True):
+        a, b = rec["holder_sym"], rec["symbol"]
+        key = (a, b) if a < b else (b, a)
+        if key in taken:
+            continue
+        ratio = float(rec["ratio"] or 0.0)
+        if ratio < 1.0:
+            continue
+        if ratio >= 50:
+            base = 0.75
+        elif ratio >= 20:
+            base = 0.65
+        elif ratio >= 5:
+            base = 0.5
+        else:
+            base = 0.35
+        same_ind = bool(industry.get(a)) and industry.get(a) == industry.get(b)
+        weight = round(min(0.8, base + (0.05 if same_ind else 0.0)), 3)
+        short = names.get(rec["nm"], (a, a))[1]
+        evidence = f"上市公司持股：{short}({a}) 持有 {ratio:.1f}%" + (
+            f"·同行业 {industry.get(a)}" if same_ind else ""
+        )
+        rows.append((a, b, "shareholder_listed", evidence, weight))
+    return rows
+
+
+
 def _soe_group_layer(
     holders: pl.DataFrame,
     industry: dict[str, str],
@@ -824,6 +896,10 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     )
     # group 只做「补断裂」：同实控人、共同产业股东已有的股票对不再重复出边
     taken = {(a, b) if a < b else (b, a) for a, b, *_ in controller_pairs + holder_pairs}
+    # 上市公司直接持股：一对一控股，holder 层（同名共持多只）覆盖不到，
+    # 证据最硬，排在 group/soe_group 之前优先成边
+    listed_pairs = _shareholder_listed_layer(holders, _company_names(data_dir), industry, taken)
+    taken |= {(a, b) if a < b else (b, a) for a, b, *_ in listed_pairs}
     anchors = group_anchors(ctrl, holders)
     group_pairs, _ = _group_layer(anchors, industry, taken)
     taken |= {(a, b) if a < b else (b, a) for a, b, *_ in group_pairs}
@@ -832,7 +908,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     fin_pairs = _finance_layer(holders, industry, taken)
 
     pairs = pl.DataFrame(
-        controller_pairs + holder_pairs + group_pairs + soe_pairs + fin_pairs,
+        controller_pairs + holder_pairs + listed_pairs + group_pairs + soe_pairs + fin_pairs,
         schema={
             "symbol_a": pl.String,
             "symbol_b": pl.String,
@@ -841,7 +917,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             "weight": pl.Float64,
         },
         orient="row",
-    ) if (controller_pairs or holder_pairs or group_pairs or soe_pairs or fin_pairs) else pl.DataFrame(
+    ) if (controller_pairs or holder_pairs or listed_pairs or group_pairs or soe_pairs or fin_pairs) else pl.DataFrame(
         schema={"symbol_a": pl.String, "symbol_b": pl.String, "layer": pl.String,
                 "evidence": pl.String, "weight": pl.Float64}
     )
@@ -971,6 +1047,7 @@ _LAYER_LABEL = {
     "group": "同集团",
     "soe_group": "同国企集团",
     "holder": "共同股东",
+    "shareholder_listed": "上市公司持股",
     "holder_fin": "资管/创投持仓",
 }
 

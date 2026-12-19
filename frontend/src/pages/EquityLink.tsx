@@ -40,6 +40,8 @@ const LAYER_STYLE: Record<string, string> = {
   controller: 'border-accent/35 bg-accent/10 text-accent',
   controller_gov: 'border-warning/35 bg-warning/10 text-warning',
   group: 'border-accent/25 bg-accent/5 text-accent/90',
+  soe_group: 'border-warning/25 bg-warning/5 text-warning/90',
+  shareholder_listed: 'border-success/30 bg-success/10 text-success',
   holder: 'border-border bg-elevated/60 text-secondary',
   holder_fin: 'border-border/70 bg-elevated/30 text-muted',
 }
@@ -312,7 +314,7 @@ export function EquityLink() {
     <>
       <PageHeader
         title="股权关联"
-        subtitle="同实控人 / 同国资实控人 / 同集团 / 同国企集团 / 共同产业股东 / 资管·创投持仓（低置信） · 关系来自东方财富 F10 十大股东"
+        subtitle="同实控人 / 同国资实控人 / 同集团 / 同国企集团 / 上市公司持股 / 共同产业股东 / 资管·创投持仓（低置信） · 关系来自东方财富 F10 十大股东"
         right={headRight}
       />
 

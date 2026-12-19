@@ -35,9 +35,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.services.equity_graph import (  # noqa: E402
+    _company_names,
     _finance_layer,
     _group_layer,
     _norm,
+    _shareholder_listed_layer,
     _soe_group_layer,
     _with_node_type,
     classify_holder,
@@ -46,7 +48,7 @@ from app.services.equity_graph import (  # noqa: E402
 
 SEED = 20261219
 SAMPLE = {"controller": 100, "controller_gov": 100, "group": 100, "holder": 50,
-          "soe_group": 40, "holder_fin": 100}
+          "shareholder_listed": 50, "soe_group": 40, "holder_fin": 100}
 CORR_DAYS = 120
 CORR_CAP = 250
 BASE_SAME_IND = 2000
@@ -176,6 +178,34 @@ def _expected_group(
     return out
 
 
+def _expected_listed(
+    holders: pl.DataFrame,
+    data_dir: Path,
+    industry: dict[str, str],
+    taken: set[tuple[str, str]],
+) -> dict[tuple, dict]:
+    """上市公司直接持股层：复用建图函数，避免口径漂移。"""
+    rows = _shareholder_listed_layer(
+        _with_node_type(holders), _company_names(data_dir), industry, taken
+    )
+    out: dict[tuple, dict] = {}
+    for a, b, layer, evidence, weight in rows:
+        name = evidence.split("：", 1)[1].split("（", 1)[0]
+        try:
+            held = float(evidence.split("持有 ", 1)[1].split("%", 1)[0])
+        except Exception:  # noqa: BLE001
+            held = None
+        out[(a, b, layer, name)] = {
+            "layer": layer,
+            "weight": weight,
+            "name": name,
+            "group_size": 0,
+            "same_ind": "·同行业" in evidence,
+            "held_ratio": held,
+        }
+    return out
+
+
 def _expected_soe(
     holders: pl.DataFrame,
     industry: dict[str, str],
@@ -284,6 +314,13 @@ def _flags(sample: dict, layer: str, expected: dict, names: dict[str, str], node
 
     if layer == "holder_fin":
         info.append("low_confidence_layer")
+    elif layer == "shareholder_listed":
+        # 直接持股层：持股 ≥1% 才出边，1~3% 只作信息提示，不算风险
+        ratio = expected.get("held_ratio")
+        if ratio is not None and ratio < 3:
+            info.append("small_holding")
+        if ratio is not None and ratio >= 50:
+            info.append("controlling_stake")
     elif layer == "soe_group":
         info.append("soe_umbrella_layer")
     elif layer == "group":
@@ -360,6 +397,8 @@ def structural_audit(
         (a, b) if a < b else (b, a)
         for a, b, _layer, _n in list(expected_ctrl) + list(expected_holder)
     }
+    expected_listed = _expected_listed(holders, data_dir, industry, taken)
+    taken |= {(a, b) if a < b else (b, a) for a, b, _layer, _n in expected_listed}
     expected_group = _expected_group(ctrl, holders, industry, taken)
     taken |= {(a, b) if a < b else (b, a) for a, b, _layer, _n in expected_group}
     expected_soe = _expected_soe(holders, industry, taken)
@@ -368,7 +407,8 @@ def structural_audit(
 
     expected_list: dict[tuple, list[dict]] = defaultdict(list)
     for (a, b, layer, _name), val in {
-        **expected_ctrl, **expected_holder, **expected_group, **expected_soe, **expected_fin
+        **expected_ctrl, **expected_holder, **expected_listed, **expected_group,
+        **expected_soe, **expected_fin
     }.items():
         expected_list[(a, b, layer)].append(val)
     stored_groups: dict[tuple, list[dict]] = defaultdict(list)

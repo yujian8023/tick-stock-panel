@@ -3315,7 +3315,14 @@ export type CbBacktestResult = {
 }
 
 // ---- 股权关联 (P2, 读 data/equity/graph.sqlite) ----
-export type EquityLayer = 'controller' | 'controller_gov' | 'group' | 'holder' | 'holder_fin'
+export type EquityLayer =
+  | 'controller'
+  | 'controller_gov'
+  | 'group'
+  | 'soe_group'
+  | 'holder'
+  | 'shareholder_listed'
+  | 'holder_fin'
 export type EquityNodeType = 'person' | 'channel' | 'qfii' | 'product' | 'gov' | 'industrial'
 
 export interface EquityPeer {
