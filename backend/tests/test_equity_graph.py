@@ -14,6 +14,9 @@ from app.services.equity_graph import (
     _finance_layer,
     _group_layer,
     _holder_layer,
+    _soe_group_layer,
+    _with_identity,
+    _with_node_type,
     build_graph,
     classify_holder,
     explain,
@@ -322,3 +325,51 @@ def test_holder_taxonomy_two_axes():
     # 破产处置账户是特殊账户，不是产业资本
     assert c("江苏舜天船舶股份有限公司破产企业财产处置专用账户", "其它")["subtype"] == "special_account"
 
+
+
+def test_soe_registry_and_group_layer():
+    from app.services.soe_registry import lookup, stats
+
+    st = stats()
+    assert st["central"] >= 90, st
+    assert st["local"] >= 300, st
+    assert st["provinces"] >= 18, st
+
+    # 名录精确命中 + 简称/字号前缀（子公司）
+    assert lookup("中国广核集团有限公司").level == "central"
+    assert lookup("中广核核技术应用有限公司").name == "中国广核集团有限公司"
+    assert lookup("深圳市核电实业开发有限公司").level == "central"  # 中远通 301516 控股股东
+    assert lookup("浙江省能源集团电力开发有限公司").province == "浙江"
+    assert lookup("上海建工集团股份有限公司").level == "local"
+    # 撞名民企不能被名录吃掉
+    assert lookup("中核钛白股份有限公司") is None
+    assert lookup("中国建设银行股份有限公司") is None
+
+    c = classify_taxonomy
+    assert c("浙江省能源集团有限公司", "机构")["confidence"] == "B"
+    assert c("中广核核技术应用有限公司", "机构")["ownership"] == "central"
+
+    # 同国企集团层：两个不同子公司各自持股，也能按集团口径连边
+    holders = pl.DataFrame(
+        {
+            "symbol": ["000881.SZ", "000881.SZ", "301516.SZ", "301516.SZ", "600001.SH"],
+            "board": ["十大股东"] * 5,
+            "period_end": [date(2026, 9, 30)] * 5,
+            "rank": [1, 2, 1, 2, 1],
+            "holder_name": [
+                "中广核核技术应用有限公司",
+                "香港中央结算有限公司",
+                "深圳市核电实业开发有限公司",
+                "香港中央结算有限公司",
+                "张三",
+            ],
+            "holder_type": ["机构", "机构", "机构", "机构", "个人"],
+            "shares": [1, 1, 1, 1, 1],
+            "ratio": [58.2, 3.0, 32.0, 2.0, 50.0],
+        }
+    )
+    holders = _with_node_type(holders)
+    holders = _with_identity(holders)
+    rows = _soe_group_layer(holders, {}, set())
+    pairs = {(a, b): w for a, b, _l, _e, w in rows}
+    assert pairs.get(("000881.SZ", "301516.SZ")) == 0.6, rows

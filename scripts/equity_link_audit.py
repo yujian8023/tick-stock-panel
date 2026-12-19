@@ -38,13 +38,15 @@ from app.services.equity_graph import (  # noqa: E402
     _finance_layer,
     _group_layer,
     _norm,
+    _soe_group_layer,
     _with_node_type,
     classify_holder,
     group_anchors,
 )
 
 SEED = 20261219
-SAMPLE = {"controller": 100, "controller_gov": 100, "group": 100, "holder": 50, "holder_fin": 100}
+SAMPLE = {"controller": 100, "controller_gov": 100, "group": 100, "holder": 50,
+          "soe_group": 40, "holder_fin": 100}
 CORR_DAYS = 120
 CORR_CAP = 250
 BASE_SAME_IND = 2000
@@ -174,6 +176,27 @@ def _expected_group(
     return out
 
 
+def _expected_soe(
+    holders: pl.DataFrame,
+    industry: dict[str, str],
+    taken: set[tuple[str, str]],
+) -> dict[tuple, dict]:
+    """同国企集团层：直接复用建图函数，避免口径漂移。"""
+    rows = _soe_group_layer(_with_node_type(holders), industry, taken)
+    out: dict[tuple, dict] = {}
+    for a, b, layer, evidence, weight in rows:
+        name = evidence.split("：", 1)[1].split("（", 1)[0]
+        out[(a, b, layer, name)] = {
+            "layer": layer,
+            "weight": weight,
+            "name": name,
+            "group_size": 0,
+            "same_ind": "·同行业" in evidence,
+            "soe_umbrella": True,
+        }
+    return out
+
+
 def _expected_fin(
     holders: pl.DataFrame,
     industry: dict[str, str],
@@ -261,6 +284,8 @@ def _flags(sample: dict, layer: str, expected: dict, names: dict[str, str], node
 
     if layer == "holder_fin":
         info.append("low_confidence_layer")
+    elif layer == "soe_group":
+        info.append("soe_umbrella_layer")
     elif layer == "group":
         name = expected.get("name") or ""
         if expected.get("group_size", 0) > 30:
@@ -337,11 +362,13 @@ def structural_audit(
     }
     expected_group = _expected_group(ctrl, holders, industry, taken)
     taken |= {(a, b) if a < b else (b, a) for a, b, _layer, _n in expected_group}
+    expected_soe = _expected_soe(holders, industry, taken)
+    taken |= {(a, b) if a < b else (b, a) for a, b, _layer, _n in expected_soe}
     expected_fin = _expected_fin(holders, industry, taken)
 
     expected_list: dict[tuple, list[dict]] = defaultdict(list)
     for (a, b, layer, _name), val in {
-        **expected_ctrl, **expected_holder, **expected_group, **expected_fin
+        **expected_ctrl, **expected_holder, **expected_group, **expected_soe, **expected_fin
     }.items():
         expected_list[(a, b, layer)].append(val)
     stored_groups: dict[tuple, list[dict]] = defaultdict(list)

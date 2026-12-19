@@ -618,6 +618,89 @@ def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list
     return rows, nodes
 
 
+_SOE_GROUP_CAP = 25
+
+
+def _soe_group_layer(
+    holders: pl.DataFrame,
+    industry: dict[str, str],
+    taken: set[tuple[str, str]],
+) -> list[tuple]:
+    """同一国企集团（国资委名录口径）旗下的不同上市公司配对。
+
+    与 holder 层的区别：holder 要求**同一个股东名称**共持，这里用名录归并
+    「浙江省能源集团物资公司」「浙江省能源集团电力开发」等不同子公司到同一集团。
+    """
+    from .soe_registry import lookup as _soe_lookup
+
+    h = holders if "node_type" in holders.columns else _with_node_type(holders)
+    per_stock = h.filter(pl.col("node_type") == "industrial").group_by(
+        ["node_key", "symbol", "board"]
+    ).agg(pl.col("ratio").sum().alias("ratio"))
+    names = sorted(
+        {k.split(":", 1)[1] for k in per_stock["node_key"].unique().to_list() if ":" in k}
+    )
+    mapping = {}
+    for n in names:
+        e = _soe_lookup(n)
+        if e is not None:
+            mapping[n] = e
+    if not mapping:
+        return []
+    with_grp = per_stock.with_columns(
+        pl.col("node_key").str.split(":").list.slice(1, 100).list.join(":").alias("nm")
+    ).with_columns(
+        pl.col("nm").replace_strict(
+            {k: v.name for k, v in mapping.items()}, default=None, return_dtype=pl.String
+        ).alias("grp"),
+        pl.col("nm").replace_strict(
+            {k: v.level for k, v in mapping.items()}, default=None, return_dtype=pl.String
+        ).alias("lvl"),
+        pl.col("nm").replace_strict(
+            {k: v.province for k, v in mapping.items()}, default=None, return_dtype=pl.String
+        ).alias("prov"),
+    ).drop_nulls("grp")
+    if with_grp.is_empty():
+        return []
+    by_sym = with_grp.group_by(["grp", "lvl", "prov", "symbol"]).agg(
+        pl.col("ratio").sum().alias("ratio")
+    )
+    by_grp = by_sym.group_by(["grp", "lvl", "prov"]).agg(
+        pl.col("symbol").unique().alias("syms"),
+        pl.struct(["symbol", "ratio"]).alias("items"),
+    )
+    rows: list[tuple] = []
+    for rec in by_grp.iter_rows(named=True):
+        # 同一股票可能同时出现在十大股东与十大流通股东，合计会超 100%，按 100 截断
+        ratio_of = {it["symbol"]: min(100.0, it["ratio"] or 0.0) for it in rec["items"]}
+        syms = sorted(set(rec["syms"]))
+        n = len(syms)
+        if not 2 <= n <= _SOE_GROUP_CAP:
+            continue
+        tag = "央企" if rec["lvl"] == "central" else f"{rec['prov']}国企"
+        for a, b in combinations(syms, 2):
+            if (a, b) in taken:
+                continue
+            # 集团合计持股取两侧较弱的一边定档：控盘 20%+ 强，1% 以下不算关联
+            stake = min(float(ratio_of.get(a, 0.0)), float(ratio_of.get(b, 0.0)))
+            if stake < 1.0:
+                continue
+            if stake >= 20.0:
+                base = 0.6 if rec["lvl"] == "central" else 0.55
+            elif stake >= 5.0:
+                base = 0.4
+            else:
+                base = 0.25
+            same_ind = bool(industry.get(a)) and industry.get(a) == industry.get(b)
+            weight = round(min(0.65, base + (0.05 if same_ind else 0.0)), 3)
+            evidence = (
+                f"同一国企集团：{rec['grp']}（{tag}，集团口径共持 {n} 只，"
+                f"两侧合计持股 {a} {ratio_of.get(a, 0):.1f}% / {b} {ratio_of.get(b, 0):.1f}%）"
+            ) + (f"·同行业 {industry.get(a)}" if same_ind else "")
+            rows.append((a, b, "soe_group", evidence, weight))
+    return rows
+
+
 def _finance_layer(
     holders: pl.DataFrame,
     industry: dict[str, str],
@@ -739,10 +822,12 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     anchors = group_anchors(ctrl, holders)
     group_pairs, _ = _group_layer(anchors, industry, taken)
     taken |= {(a, b) if a < b else (b, a) for a, b, *_ in group_pairs}
+    soe_pairs = _soe_group_layer(holders, industry, taken)
+    taken |= {(a, b) if a < b else (b, a) for a, b, *_ in soe_pairs}
     fin_pairs = _finance_layer(holders, industry, taken)
 
     pairs = pl.DataFrame(
-        controller_pairs + holder_pairs + group_pairs + fin_pairs,
+        controller_pairs + holder_pairs + group_pairs + soe_pairs + fin_pairs,
         schema={
             "symbol_a": pl.String,
             "symbol_b": pl.String,
@@ -751,7 +836,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             "weight": pl.Float64,
         },
         orient="row",
-    ) if (controller_pairs or holder_pairs or group_pairs or fin_pairs) else pl.DataFrame(
+    ) if (controller_pairs or holder_pairs or group_pairs or soe_pairs or fin_pairs) else pl.DataFrame(
         schema={"symbol_a": pl.String, "symbol_b": pl.String, "layer": pl.String,
                 "evidence": pl.String, "weight": pl.Float64}
     )
@@ -879,6 +964,7 @@ _LAYER_LABEL = {
     "controller": "同实控人",
     "controller_gov": "同国资实控人",
     "group": "同集团",
+    "soe_group": "同国企集团",
     "holder": "共同股东",
     "holder_fin": "资管/创投持仓",
 }

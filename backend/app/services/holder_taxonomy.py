@@ -581,6 +581,15 @@ def _ownership(n: str, u: str) -> tuple[str, str]:
     短字号（中核/中航/大唐…）只做前缀匹配，避免「中核钛白」这类误判；
     长品牌（中广核/招商局/华润…）才允许包含匹配。
     """
+    # 0) 国企名录优先：命中即 B 级（名录来自国资委官方发布，见 soe_registry）
+    try:
+        from .soe_registry import lookup as _soe_lookup
+
+        hit = _soe_lookup(n)
+        if hit is not None:
+            return hit.level, "B"
+    except Exception:  # 名录缺失不应影响分类主流程
+        pass
     for token in _CENTRAL_SOE_STRONG:
         if token in n:
             return "central", "C"
