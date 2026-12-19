@@ -57,7 +57,7 @@ P0 只解决「股东明细有没有」。P1 解决「这些名字能不能连�
 | `stock_controller` | symbol, controller_name, controller_ratio, layer, node_key（5,515 行） |
 | `stock_holder` | 最新期十大股东明细 + node_key + node_type（113,190 行） |
 | `holder_node` | 节点聚合：display_name, node_type, 覆盖股票数, 合计持股比例（39,261 个） |
-| `stock_peer` | symbol_a, symbol_b, layer, evidence, weight（16,407 条，双向存边） |
+| `stock_peer` | symbol_a, symbol_b, layer, evidence, weight（12,892 条，双向存边） |
 
 `data/equity/controllers/part.parquet`：全市场实控人快照。
 `data/equity/meta.json`：抓取与构建时间、失败数、各层边数。
@@ -69,10 +69,10 @@ P0 只解决「股东明细有没有」。P1 解决「这些名字能不能连�
 | 实控人有名 | 5,515 / 5,932（93.0%） |
 | 实控人集团 ≥2 只 | 321 个（2–10 只 293 / 11–30 只 25 / 31–60 只 2 / >60 只 1）；其中企业型 194 个覆盖 621 只，国资型 127 个覆盖 961 只 |
 | 最大集团 | 国务院国资委 186 只；上海国资委 50；山东 33；深圳/北京 26 |
-| 关系边 | 16,407（controller 1,505 / controller_gov 5,051 / holder 9,851） |
-| 有权重 ≥0.6 的强边 | 2,429 条 |
-| 至少一个关联的股票 | 2,807 只（约 47%），平均 11.7 个关联 |
-| 节点类型分布 | person 21,945 / industrial 13,281 / product 3,757 / gov 119 / channel 90 / qfii 69 |
+| 关系边 | 12,892（controller 1,505 / controller_gov 5,051 / holder 6,336） |
+| 有权重 ≥0.6 的强边 | 2,356 条 |
+| 至少一个关联的股票 | 2,563 只（约 43%），平均 10.1 个关联 |
+| 节点类型分布 | person 21,945 / industrial 11,940 / product 4,907 / channel 281 / gov 119 / qfii 69 |
 
 抽查：
 
@@ -92,6 +92,13 @@ P1 首次建库时边数 19,356。前端联调发现「瑞众人寿保险有限�
 重建后：`pairs 16,407`（−2,949）、`by_layer controller 1,505 / controller_gov 5,051 / holder 9,851`、
 `holder_rows 113,190`、`nodes 39,261`、`built_at 2026-12-18T16:13:02Z`，耗时 1.9 秒。
 
+## 2026-12-19 清理：金融/托管股东不再算「共同产业股东」
+
+P5 误连审计发现，券商、银行分支、保险、AMC、回购专用证券账户等被当成产业股东，
+制造大量无意义的两两关系（广发证券单节点覆盖 36 只）。已扩充 `_PRODUCT_TOKENS` / `_CHANNEL_TOKENS`，
+重新建库后 holder 边 9,851 → 6,336，总边 16,407 → 12,892；「国新投资」「山东省国有资产投资控股」
+等国资投资平台仍保留 industrial。审计方法与相关性结论见 `docs/equity-linkage.md`。
+
 ## 命令
 
 ```bash
@@ -105,7 +112,7 @@ python /app/scripts/equity_graph.py --coverage           # 覆盖统计
 ## 验证
 
 - 单测 5 组（分类样例、分层权重、噪音剔除、建库端到端、查询层）全部通过：`backend/tests/test_equity_graph.py`。
-- 实盘跑通：实控人 0 失败；图谱 16,407 边（重建后）；`explain` 抽查 3 只标的，证据文本与权重符合预期。
+- 实盘跑通：实控人 0 失败；图谱 12,892 边（2026-12-19 清理后）；`explain` 抽查 3 只标的，证据文本与权重符合预期。
 - 噪音回归：`stock_peer` 中通道/QFII 证据 0 条；国资巨型集团无 peer 边。
 
 ## 遗留

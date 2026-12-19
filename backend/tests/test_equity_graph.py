@@ -33,6 +33,15 @@ def test_classify_holder_cases():
     assert classify_holder("中国贵州茅台酒厂(集团)有限责任公司", "机构") == "industrial"
     assert classify_holder("瑞众人寿保险有限责任公司-自有资金", "机构") == "product"
     assert classify_holder("高盛国际-自有资金", "机构") == "qfii"
+    # P5 审计补：券商/银行/保险/AMC 是金融持仓，不是「共同产业股东」
+    assert classify_holder("广发证券股份有限公司", "机构") == "product"
+    assert classify_holder("国新证券股份有限公司", "机构") == "product"
+    assert classify_holder("招商银行股份有限公司深圳分行", "机构") == "channel"
+    assert classify_holder("中国信达资产管理股份有限公司", "机构") == "product"
+    assert classify_holder("莱赛激光科技股份有限公司回购专用证券账户", "机构") == "channel"
+    # 国资平台/产业投资控股不能被「资产管理」「投资」误伤
+    assert classify_holder("国新投资有限公司", "机构") == "industrial"
+    assert classify_holder("山东省国有资产投资控股有限公司", "机构") == "industrial"
     assert classify_holder("陈峰", "个人") == "person"
 
 

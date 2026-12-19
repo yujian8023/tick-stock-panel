@@ -29,8 +29,8 @@
 
 > 上表是可行性阶段的小样本实测。P0 全市场回补 + P1 建库后复测（2026-09-30 期，2026-12-18 重建）：
 > 企业型实控人集团 **194 个覆盖 621 只**、国资型 **127 个覆盖 961 只**（合计 321 个），
-> 关系边 **16,407**（controller 1,505 / controller_gov 5,051 / holder 9,851），强边 2,429，
-> 有至少一个关联的标的 2,807 只。口径见 `docs/equity-linkage-p1.md`。
+> 关系边 **12,892**（controller 1,505 / controller_gov 5,051 / holder 6,336），强边 2,356，
+> 有至少一个关联的标的 2,563 只。口径见 `docs/equity-linkage-p1.md`，清理与审计见 `docs/equity-linkage.md`。
 
 关联有效性（119 个交易日日收益，2026-06 至今）：
 
@@ -224,7 +224,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 | 阶段 | 内容 | 交付 | 预估 |
 | --- | --- | --- | --- |
 | P0 | 采集器 + 规范化 + 落库 + 覆盖报告（2026-09-30 / 06-30 / 03-31 / 2025-12-31 四期）**已完成**，复用 `financials/holders` | `share_holders_em.sync_period`、`POST /financials/holders/sync-period`、`docs/holders-full-market-backfill.md` | 已完成 |
-| P1 | 实控人映射、股东分类、A/B/C 关系生成、强度打分 **已完成** | `equity_graph.py`、`scripts/equity_graph.py`、`graph.sqlite`（16,407 边）、`docs/equity-linkage-p1.md` | 已完成 |
+| P1 | 实控人映射、股东分类、A/B/C 关系生成、强度打分 **已完成** | `equity_graph.py`、`scripts/equity_graph.py`、`graph.sqlite`（12,892 边）、`docs/equity-linkage-p1.md` | 已完成 |
 | P2 | API + 覆盖统计 + 管理员同步入口 **已完成** | `backend/app/api/equity.py`（4 个端点）、`api.ts` 类型与方法、`docs/equity-linkage-p2p3.md` | 已完成 |
 | P3 | 前端页面：个股视图、集团视图、股东视图、关系图 **已完成（关系图暂缓）** | `pages/EquityLink.tsx`、路由、导航、菜单设置、财务页入口 | 已完成 |
 | P4 | 入口串联（财务/个股/转债）+ 助手工具 `equity_links` | 页面按钮、工具注册、能力矩阵 | 0.5 天 |
