@@ -188,12 +188,13 @@ def load_ref() -> list[dict]:
     return json.loads(raw)["stocks"]
 
 
-def to_symbol(code: str) -> str:
+def to_symbol(code: str) -> str | None:
     if code.startswith(("688", "689", "60", "90")):
         return f"{code}.SH"
     if code.startswith(("00", "30", "20")):
         return f"{code}.SZ"
-    return f"{code}.BJ"
+    # 北交所（8xx / 4xx / 920）：东财 F10 主营取不到，占比无法核验，不进产业研究池
+    return None
 
 
 MARKET_CODE = {
@@ -226,6 +227,12 @@ def to_overseas_symbol(code: str, market: str) -> str:
     if mc == "JP":
         return f"{code}.T"
     return code
+
+
+def is_excluded_name(name: str) -> bool:
+    """ST/*ST 个股不纳入产业研究池。"""
+    n = (name or "").upper().replace(" ", "")
+    return n.startswith(("ST", "*ST", "SST", "S*ST", "PT"))
 
 
 def map_segment(seg: str) -> str | None:
@@ -295,6 +302,8 @@ def main() -> None:
         code = s["code"]
         if not re.fullmatch(r"\d{6}", code) or s.get("market") == "A股·待上市":
             continue
+        if is_excluded_name(s.get("name", "")) or to_symbol(code) is None:
+            continue  # ST/*ST 与北交所不进池
         cand.setdefault(code, s)
 
     todo, skipped = [], []
