@@ -24,6 +24,7 @@ import sqlite3
 import sys
 from collections import defaultdict
 from datetime import UTC, datetime
+from functools import lru_cache
 from itertools import combinations
 from math import sqrt
 from pathlib import Path
@@ -178,6 +179,16 @@ def _expected_group(
     return out
 
 
+@lru_cache(maxsize=4)
+def _holder_counts(data_dir: str) -> dict[str, int]:
+    """全量股东表按代码计数，用于消歧同全称的旧代码（口径与建图一致）。"""
+    path = Path(data_dir) / "financials" / "holders" / "part.parquet"
+    if not path.exists():
+        return {}
+    df = pl.read_parquet(path, columns=["symbol"])
+    return dict(df.group_by("symbol").len().iter_rows())
+
+
 def _expected_listed(
     holders: pl.DataFrame,
     data_dir: Path,
@@ -186,7 +197,10 @@ def _expected_listed(
 ) -> dict[tuple, dict]:
     """上市公司直接持股层：复用建图函数，避免口径漂移。"""
     rows = _shareholder_listed_layer(
-        _with_node_type(holders), _company_names(data_dir), industry, taken
+        _with_node_type(holders),
+        _company_names(data_dir, _holder_counts(str(data_dir))),
+        industry,
+        taken,
     )
     out: dict[tuple, dict] = {}
     for a, b, layer, evidence, weight in rows:
@@ -643,11 +657,20 @@ def correlation_audit(
         if not usable(a, b):
             continue
         same_ind = bool(industry.get(a)) and industry.get(a) == industry.get(b)
-        key = f"{row['layer']}_{'same' if same_ind else 'cross'}_ind"
+        side = "same" if same_ind else "cross"
+        if row["layer"] == "shareholder_listed":
+            # 直接持股层按持股比例分档：>=20% / 5-20% / 1-5%（权重已含同行业 +0.05）
+            tier = "high" if row["weight"] >= 0.65 else ("mid" if row["weight"] >= 0.45 else "low")
+            key = f"shareholder_listed_{tier}_{side}_ind"
+        else:
+            key = f"{row['layer']}_{side}_ind"
         if key not in {"controller_same_ind", "controller_cross_ind", "controller_gov_same_ind",
                        "controller_gov_cross_ind", "group_same_ind", "group_cross_ind",
                        "holder_same_ind", "holder_cross_ind",
-                       "holder_fin_same_ind", "holder_fin_cross_ind"}:
+                       "holder_fin_same_ind", "holder_fin_cross_ind",
+                       "shareholder_listed_high_same_ind", "shareholder_listed_high_cross_ind",
+                       "shareholder_listed_mid_same_ind", "shareholder_listed_mid_cross_ind",
+                       "shareholder_listed_low_same_ind", "shareholder_listed_low_cross_ind"}:
             continue
         buckets[key].append(row)
 
@@ -757,10 +780,12 @@ def correlation_audit(
         return out
 
     comparisons = {}
-    for key in ("controller_same_ind", "controller_gov_same_ind", "group_same_ind", "holder_same_ind", "holder_fin_same_ind"):
+    for key in ("controller_same_ind", "controller_gov_same_ind", "group_same_ind", "holder_same_ind", "holder_fin_same_ind",
+                "shareholder_listed_high_same_ind", "shareholder_listed_mid_same_ind", "shareholder_listed_low_same_ind"):
         if measured.get(key, {}).get("values") and measured["baseline_same_ind"]["values"]:
             comparisons[key] = boot_diff(measured["baseline_same_ind"], measured[key])
-    for key in ("controller_cross_ind", "controller_gov_cross_ind", "group_cross_ind", "holder_cross_ind", "holder_fin_cross_ind"):
+    for key in ("controller_cross_ind", "controller_gov_cross_ind", "group_cross_ind", "holder_cross_ind", "holder_fin_cross_ind",
+                "shareholder_listed_high_cross_ind", "shareholder_listed_mid_cross_ind", "shareholder_listed_low_cross_ind"):
         if measured.get(key, {}).get("values") and measured["baseline_cross_ind"]["values"]:
             comparisons[key] = boot_diff(measured["baseline_cross_ind"], measured[key])
 

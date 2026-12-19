@@ -621,8 +621,15 @@ def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list
 _SOE_GROUP_CAP = 25
 
 
-def _company_names(data_dir: Path) -> dict[str, tuple[str, str]]:
-    """上市公司全称（归一后）→ (symbol, 简称)。数据由 scripts/sync_company_names.py 抓取。"""
+def _company_names(
+    data_dir: Path, holder_counts: dict[str, int] | None = None
+) -> dict[str, tuple[str, str]]:
+    """上市公司全称（归一后）→ (symbol, 简称)。数据由 scripts/sync_company_names.py 抓取。
+
+    更名/重组会留下同全称的旧代码（如 600849 上药转换 vs 601607 上海医药、
+    000022 深赤湾A vs 001872 招商港口）。按股东表行数取「仍在正常披露」的代码，
+    旧代码在最新报告期通常没有或只有很少股东记录。
+    """
     path = data_dir / "equity" / "company_names" / "part.parquet"
     if not path.exists():
         return {}
@@ -630,11 +637,17 @@ def _company_names(data_dir: Path) -> dict[str, tuple[str, str]]:
         df = pl.read_parquet(path).select(["symbol", "full_name", "short_name"])
     except Exception:  # noqa: BLE001
         return {}
-    out: dict[str, tuple[str, str]] = {}
+    counts = holder_counts or {}
+    best: dict[str, tuple[int, str, str]] = {}
     for sym, full, short in df.iter_rows():
-        if full:
-            out.setdefault(_norm(full), (sym, short or full))
-    return out
+        if not full:
+            continue
+        key = _norm(full)
+        n = counts.get(sym, 0)
+        cur = best.get(key)
+        if cur is None or n > cur[0]:
+            best[key] = (n, sym, short or full)
+    return {k: (sym, short) for k, (_, sym, short) in best.items()}
 
 
 def _shareholder_listed_layer(
@@ -868,6 +881,8 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         return {"ok": False, "reason": "缺少 equity/controllers，请先 sync_controllers"}
 
     holders = pl.read_parquet(holders_path)
+    # 全量行数用于消歧同全称的旧代码（不能被下面的报告期过滤截断）
+    holder_counts = dict(holders.group_by("symbol").len().iter_rows())
     ctrl = pl.read_parquet(ctrl_path)
     if period:
         holders = holders.filter(pl.col("period_end") == pl.lit(period).str.strptime(pl.Date, "%Y-%m-%d"))
@@ -898,7 +913,9 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     taken = {(a, b) if a < b else (b, a) for a, b, *_ in controller_pairs + holder_pairs}
     # 上市公司直接持股：一对一控股，holder 层（同名共持多只）覆盖不到，
     # 证据最硬，排在 group/soe_group 之前优先成边
-    listed_pairs = _shareholder_listed_layer(holders, _company_names(data_dir), industry, taken)
+    listed_pairs = _shareholder_listed_layer(
+        holders, _company_names(data_dir, holder_counts), industry, taken
+    )
     taken |= {(a, b) if a < b else (b, a) for a, b, *_ in listed_pairs}
     anchors = group_anchors(ctrl, holders)
     group_pairs, _ = _group_layer(anchors, industry, taken)

@@ -10,6 +10,7 @@ import polars as pl
 
 from app.services.holder_taxonomy import classify_holder as classify_taxonomy
 from app.services.equity_graph import (
+    _company_names,
     _controller_layer,
     _finance_layer,
     _group_layer,
@@ -303,6 +304,23 @@ def test_shareholder_listed_layer():
     # 已在 controller/holder 层连过的对不再重复出边
     assert _shareholder_listed_layer(holders, names, {}, {("600104.SH", "600741.SH")}) != []
     assert len(_shareholder_listed_layer(holders, names, {}, {("600104.SH", "600741.SH")})) == 1
+
+
+def test_company_names_prefers_live_code(tmp_path):
+    """同全称的旧代码（上药转换 600849）不能抢走 601607 的持股关系。"""
+    d = tmp_path / "equity" / "company_names"
+    d.mkdir(parents=True)
+    pl.DataFrame(
+        {
+            "symbol": ["600849.SH", "601607.SH"],
+            "full_name": ["上海医药集团股份有限公司"] * 2,
+            "short_name": ["上药转换", "上海医药"],
+            "as_of": ["2026-12-19"] * 2,
+        }
+    ).write_parquet(d / "part.parquet")
+    key = _norm("上海医药集团股份有限公司")
+    assert _company_names(tmp_path, {"600849.SH": 0, "601607.SH": 80})[key][0] == "601607.SH"
+    assert _company_names(tmp_path, {"600849.SH": 40, "601607.SH": 80})[key][0] == "601607.SH"
 
 
 def test_holder_taxonomy_two_axes():
