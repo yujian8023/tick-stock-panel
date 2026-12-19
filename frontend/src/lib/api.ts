@@ -3379,6 +3379,42 @@ export interface EquityLinkage {
   holders: EquityHolder[]
 }
 
+export interface EquityHolderProfile {
+  node_key: string
+  display_name: string
+  node_type: EquityNodeType
+  node_type_label: string
+  identity?: string
+  identity_label?: string
+  subtype?: string
+  subtype_label?: string
+  ownership?: string
+  ownership_label?: string
+  confidence?: string
+  stocks: number
+  total_ratio: number
+}
+
+export interface EquityHolderHolding {
+  symbol: string
+  name: string | null
+  industry: string | null
+  ratio: number | null
+  shares: number | null
+  rank: number | null
+  period_end: string | null
+  boards: ('total' | 'float')[]
+}
+
+export interface EquityHolderDetail {
+  ok: boolean
+  holder: EquityHolderProfile
+  holdings: EquityHolderHolding[]
+  holding_total: number
+  sum_ratio: number
+  max_ratio: number | null
+}
+
 export interface EquityGroup {
   controller_name: string
   layer: EquityLayer
@@ -5083,6 +5119,19 @@ export const api = {
   },
 
   equityStats: () => request<EquityStats>('/api/equity/stats'),
+
+  equityHolder: (params: { key?: string; name?: string; limit?: number }) => {
+    const q = new URLSearchParams()
+    if (params.key) q.set('key', params.key)
+    if (params.name) q.set('name', params.name)
+    if (params.limit) q.set('limit', String(params.limit))
+    return request<EquityHolderDetail>(`/api/equity/holder?${q.toString()}`)
+  },
+
+  equityHolderSearch: (q: string, limit = 20) =>
+    request<{ ok: boolean; total: number; holders: EquityHolderProfile[] }>(
+      `/api/equity/holders?q=${encodeURIComponent(q)}&limit=${limit}`,
+    ),
 
   /** 财务质量红旗预筛(纯规则计算, 不调用 LLM) */
   financialRedflags: (symbol: string) =>

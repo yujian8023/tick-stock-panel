@@ -555,3 +555,89 @@ P6.7 新增 `shareholder_listed` 层：判据是**股东名称 = 某家 A 股上
 
 接口直测：`layers=soe_group&min_weight=0.6` 返回 200、`peer_total=0` / `peer_total_all=25`；
 `layers=nope` 返回 400。本次只改查询与展示，未重建图谱，19,144 条边不变。
+
+## 17. P6.12 股东板块：点股东名进入「名下个股」
+
+### 17.1 问题
+
+股权关联页的十大股东 / 十大流通股东表里，股东名只是一段文本。用户看到
+「重庆渝富资本运营集团有限公司」这类跨多只股票的大股东，无法从当前股票跳到
+「它到底还持有谁」；反过来从个股出发也找不到股东维度的落点。这不是数据缺失，
+而是展示层缺一个入口。
+
+### 17.2 数据基础
+
+已有两张表即可支撑，不需要重建图谱：
+
+| 表 | 关键列 | 用途 |
+| --- | --- | --- |
+| `holder_node` | `node_key`、`display_name`、`node_type`、`identity`、`subtype`、`ownership`、`confidence`、`stocks`、`total_ratio` | 股东节点与身份标签，搜索按此表 |
+| `stock_holder` | `symbol`、`board`、`period_end`、`rank`、`holder_name`、`node_key`、`shares`、`ratio` | 股东 → 个股的逐条披露 |
+
+同一股东在「十大股东」与「十大流通股东」会重复出现，同一只股票最多两条；
+股东板块按 `symbol` 聚合，取 `MAX(ratio)`、`MAX(shares)`、`MIN(rank)`，名次取两榜中较靠前的一次。
+
+### 17.3 后端
+
+`backend/app/services/equity_graph.py`：
+
+- `search_holders(data_dir, q, limit=20)`：按 `display_name LIKE '%q%'` 查 `holder_node`，
+  按 `stocks DESC, total_ratio DESC` 排序；返回节点身份字段与 `stocks`。
+- `query_holder(data_dir, key=None, name=None, limit=200)`：优先 `node_key` 精确命中，
+  key 失效（改名/重建后）回退按 `display_name` 再查一次；持仓按 `symbol` 聚合，
+  `boards` 规范成 `total` 在前、`float` 在后。返回 `holder`、`holdings`、`holding_total`、
+  `sum_ratio`、`max_ratio`。
+- 排序为 `MAX(ratio) DESC, symbol`；`limit` 默认 200，香港中央结算这类 3,000+ 只的通道股东
+  只展示前 200 只，`holding_total` 始终是聚合后的真实只数，页面明确写「200 只」而不是总数。
+
+`backend/app/api/equity.py` 新增两条只读路由：
+
+| 路由 | 参数 | 行为 |
+| --- | --- | --- |
+| `GET /api/equity/holder` | `key`、`name`、`limit` | 未找到 404，读失败 503 |
+| `GET /api/equity/holders` | `q`、`limit` | 空 `q` 返回空列表，不报错 |
+
+两条路由与财务分析同权限。
+
+### 17.4 前端
+
+- 新增页 `frontend/src/pages/EquityHolder.tsx`，路由 `/equity-holder`，已加入 `CORE_ROUTE_PATHS`
+  （与股权关联同级的预加载链路）：
+  - 无 `key`/`name` 时是搜索落地页：输入框 + 300ms 防抖，结果行显示股东名、身份标签、
+    覆盖只数，点行进入详情；同时在页脚提示「也可以在股权关联页直接点股东名」。
+  - 详情头部：股东名 + `ownership`/`subtype`/`identity` 三枚徽章 + 报告期 +
+    「持股 N 只 / 单只最高 / 披露合计（跨股票相加，仅作规模参考）」。
+  - 「名下个股」表：代码、名称、行业、持股比例、持股数、名次、榜单徽章（十大股东 / 流通股东），
+    点行跳 `/equity-link?symbol=`，形成「股东 → 个股 → 关联股票」的闭环。
+  - 页面把股东与持仓前 5 写入助手页面上下文（`setPageContext`），助手可直接引用。
+- `frontend/src/pages/EquityLink.tsx` 的 `HolderBlock` 增加 `onPickHolder`：十大股东与
+  十大流通股东两处股东名都由 `<div>` 改为 `<button>`，hover 出现下划线并转 accent 色，
+  `title` 写明「查看该股东名下个股」，点击 `navigate('/equity-holder?key=<node_key>&name=<holder_name>')`。
+- `frontend/src/lib/api.ts` 新增 `equityHolder`、`equityHolderSearch` 与三个返回类型。
+
+### 17.5 验证
+
+单测：`test_query_layer` 增加股东板块断言（3 只持仓、`max_ratio` 2.0、`boards` 仅 `total`）；
+新增 `test_holder_detail_dedups_boards`，往夹具追加一条 `float` 行，验证按 `symbol` 去重、
+比例取较高值、名次取较前；12/12 通过。前端 `npx tsc -b` 通过。
+
+页面实测（2026-12-19，`?v=` 强刷，外网 beta）：
+
+| 路径 | 结果 |
+| --- | --- |
+| 601963 → 点十大股东「重庆渝富资本运营集团有限公司」 | 跳 `/equity-holder`，持股 6 只，单只最高 29.51%，持仓表 600369 29.51%/1、603766 15.52%/2、601963 11.67%/3、601077 8.70%/2、000736 2.53%/2、920059 2.03%/9，与库内逐行一致 |
+| 6 只持仓点「渝农商行」行 | 回到 `/equity-link?symbol=601077.SH`，13 条关联、强关联 2 条，与 P6.11 口径一致 |
+| `/equity-holder`（无参数）输入「渝富」 | 出 7 条候选（渝富运营集团 6 只 / 渝富控股 3 只 / 5 只专项基金各 1 只），点首行进入同一详情页 |
+| 000881 → 点十大股东「中广核核技术应用有限公司」 | 持股 1 只：000881 28.67%、名次 1、双榜；与「它只直接持有中广核技」的事实一致 |
+| 000881 → 点十大股东「香港中央结算有限公司」 | 持股 3,038 只，页面展示前 200 只，单只最高 28.22%（601811 新华文轩）；`holding_total` 未被截断 |
+
+### 17.6 已知边界
+
+- 股东板块只回答「这个股东**直接**披露持有谁」。中广核技的母公司「中国广核集团有限公司」
+  直接持有的是 003816（58.89%），与 000881 的集团关系由股权关联页的「同集团 / 同国企集团」
+  层表达，不在股东板块重复展开；这是层职责划分，不是漏关联。
+- `holder_node.total_ratio` 在建图时把双榜重复计了一次（如中国广核集团 117.78% 实为 58.89% × 2）。
+  该列只用于搜索结果排序，且重复是系统性的，排序不受影响；股东详情的「披露合计」是
+  去重后现算的，不受此影响。后续重建图谱时可顺手改为按 `symbol` 去重后再求和。
+- 搜索是 `LIKE` 前缀/子串匹配，不做拼音与简称扩展；「广核」能命中「中国广核集团」，
+  「中广核」命中不了同名不同写法的节点，需要按全称或关键字搜。

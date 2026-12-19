@@ -9,7 +9,7 @@
  * 权限口径与财务分析一致（Cap.FINANCIAL）：关系由 F10 股东数据派生。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   Building2,
@@ -177,7 +177,15 @@ function PeerTable({
   )
 }
 
-function HolderBlock({ title, rows }: { title: string; rows: EquityHolder[] }) {
+function HolderBlock({
+  title,
+  rows,
+  onPickHolder,
+}: {
+  title: string
+  rows: EquityHolder[]
+  onPickHolder: (h: EquityHolder) => void
+}) {
   return (
     <div>
       <div className="mb-1 flex items-center gap-1.5 text-[11px] text-muted">
@@ -199,9 +207,13 @@ function HolderBlock({ title, rows }: { title: string; rows: EquityHolder[] }) {
             <tr key={`${h.board}-${h.rank}-${i}`} className="border-b border-border/40">
               <td className="px-1 py-1.5 text-right font-mono text-[11px] text-muted">{h.rank}</td>
               <td className="px-1 py-1.5 text-[11px]">
-                <div className="max-w-[220px] truncate text-foreground" title={h.holder_name}>
+                <button
+                  onClick={() => onPickHolder(h)}
+                  title={`${h.holder_name} · 查看该股东名下个股`}
+                  className="block max-w-[220px] truncate text-left text-foreground underline-offset-2 hover:text-accent hover:underline"
+                >
                   {h.holder_name}
-                </div>
+                </button>
                 <span className={`text-[10px] ${NODE_STYLE[h.node_type] ?? 'text-muted'}`}>
                   {h.subtype_label || h.node_type_label}
                 </span>
@@ -237,6 +249,7 @@ export function EquityLink() {
     ?? (caps?.capabilities?.['financial'] != null || finStatus?.available === true)
 
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
   const deepSymbol = useMemo(() => (searchParams.get('symbol') ?? '').trim(), [searchParams])
   const [tab, setTab] = useState<'stock' | 'groups'>('stock')
   const [selected, setSelected] = useState<{ symbol: string; name: string } | null>(null)
@@ -250,6 +263,13 @@ export function EquityLink() {
     setLayer('all')
     setStrongOnly(false)
     remember(symbol, name)
+  }
+
+  // 点十大股东里的股东名 → 股东板块（名下全部 A 股持仓）；node_key 用于同名归一，缺失时退回名称匹配
+  const openHolder = (h: EquityHolder) => {
+    const p = new URLSearchParams({ name: h.holder_name })
+    if (h.node_key) p.set('key', h.node_key)
+    navigate(`/equity-holder?${p.toString()}`)
   }
 
   // 深层链接: 财务页「股权关联」按钮带 ?symbol= 进来时直接定位
@@ -602,8 +622,16 @@ export function EquityLink() {
               </div>
 
               <div className={`${cardCls} space-y-3 p-3`}>
-                <HolderBlock title="十大股东" rows={lk.holders.filter(h => h.board === 'total')} />
-                <HolderBlock title="十大流通股东" rows={lk.holders.filter(h => h.board === 'float')} />
+                <HolderBlock
+                  title="十大股东"
+                  rows={lk.holders.filter(h => h.board === 'total')}
+                  onPickHolder={openHolder}
+                />
+                <HolderBlock
+                  title="十大流通股东"
+                  rows={lk.holders.filter(h => h.board === 'float')}
+                  onPickHolder={openHolder}
+                />
               </div>
             </div>
           </div>

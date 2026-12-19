@@ -27,7 +27,9 @@ from app.services.equity_graph import (
     group_anchors,
     graph_stats,
     query_groups,
+    query_holder,
     query_symbol,
+    search_holders,
 )
 
 
@@ -297,6 +299,49 @@ def test_query_layer(tmp_path):
 
     missing = query_symbol(tmp_path / "nope", "600519.SH")
     assert missing["ok"] is False
+
+    # 股东板块：同一股东名下的股票按每只取最高比例去重（双榜不重复计）
+    h = query_holder(root, name="贵州金融控股集团有限责任公司")
+    assert h["ok"] is True
+    assert h["holder"]["node_key"] == "industrial:贵州金融控股集团有限责任公司"
+    assert h["holding_total"] == 3
+    assert {x["symbol"] for x in h["holdings"]} == {"600519.SH", "600036.SH", "601318.SH"}
+    assert h["max_ratio"] == 2.0
+    assert all(x["boards"] == ["total"] for x in h["holdings"])
+
+    h2 = query_holder(root, key="industrial:贵州金融控股集团有限责任公司")
+    assert h2["holding_total"] == 3
+    # key 失效时按名称回退
+    h3 = query_holder(root, key="industrial:不存在", name="贵州金融控股集团有限责任公司")
+    assert h3["ok"] is True and h3["holding_total"] == 3
+
+    assert search_holders(root, q="贵州金融")["total"] == 1
+    assert search_holders(root, q="不存在")["total"] == 0
+    assert query_holder(root, name="不存在")["ok"] is False
+
+
+def test_holder_detail_dedups_boards(tmp_path):
+    """同一股东在双榜出现时，股东板块按每只股票一行、比例取高、名次取前。"""
+    root = _build_fixture(tmp_path)
+    path = root / "financials" / "holders" / "part.parquet"
+    df = pl.read_parquet(path)
+    extra = df.filter(pl.col("symbol") == "600519.SH").head(1).with_columns(
+        board=pl.lit("float"),
+        holder_name=pl.lit("贵州金融控股集团有限责任公司"),
+        ratio=pl.lit(1.5, dtype=pl.Float64),
+        shares=pl.lit(0.5, dtype=pl.Float64),
+        rank=pl.lit(2, dtype=pl.Int64),
+    )
+    pl.concat([df, extra]).write_parquet(path)
+    build_graph(root)
+
+    h = query_holder(root, name="贵州金融控股集团有限责任公司")
+    assert h["holding_total"] == 3
+    one = [x for x in h["holdings"] if x["symbol"] == "600519.SH"][0]
+    assert one["boards"] == ["total", "float"]
+    assert one["ratio"] == 2.0
+    assert one["rank"] == 1
+    assert h["holder"]["stocks"] == 3
 
 
 def test_shareholder_listed_layer():

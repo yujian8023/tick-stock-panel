@@ -57,6 +57,38 @@ def get_linkage(
     return out
 
 
+@router.get("/holder")
+def get_holder(
+    request: Request,
+    key: str = Query("", description="holder_node.node_key，如 industrial:中国广核集团有限公司"),
+    name: str = Query("", description="股东展示名；无 key 时按名称精确匹配"),
+    limit: int = Query(200, ge=1, le=1000),
+):
+    """股东板块：身份画像 + 名下 A 股持仓（双榜按每只取最高比例）。"""
+    _require_financial(request.app.state.capabilities)
+    out = equity_graph.query_holder(
+        _data_dir(request), key=key.strip() or None, name=name.strip() or None, limit=limit
+    )
+    if not out.get("ok"):
+        reason = out.get("reason") or "查询失败"
+        raise HTTPException(404 if reason == "未找到该股东" else 503, reason)
+    return out
+
+
+@router.get("/holders")
+def search_holders(
+    request: Request,
+    q: str = Query("", description="股东名关键词"),
+    limit: int = Query(20, ge=1, le=100),
+):
+    """股东节点搜索（十大股东口径），按覆盖股票数倒序。"""
+    _require_financial(request.app.state.capabilities)
+    out = equity_graph.search_holders(_data_dir(request), q=q, limit=limit)
+    if not out.get("ok"):
+        raise HTTPException(503, out.get("reason") or "股权图谱不可用")
+    return out
+
+
 @router.get("/groups")
 def get_groups(
     request: Request,

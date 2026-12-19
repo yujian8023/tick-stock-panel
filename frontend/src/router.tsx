@@ -23,6 +23,7 @@ const TReplay = lazy(() => import('./pages/TReplay').then(m => ({ default: m.TRe
 const Factors = lazy(() => import('./pages/Factors').then(m => ({ default: m.Factors })))
 const Financials = lazy(() => import('./pages/Financials').then(m => ({ default: m.Financials })))
 const EquityLink = lazy(() => import('./pages/EquityLink').then(m => ({ default: m.EquityLink })))
+const EquityHolder = lazy(() => import('./pages/EquityHolder').then(m => ({ default: m.EquityHolder })))
 const Data = lazy(() => import('./pages/Data').then(m => ({ default: m.Data })))
 const Monitor = lazy(() => import('./pages/Monitor').then(m => ({ default: m.Monitor })))
 const Lots = lazy(() => import('./pages/Lots').then(m => ({ default: m.Lots })))
@@ -80,6 +81,7 @@ const CORE_ROUTE_PATHS = new Set([
   '/mining',
   '/financials',
   '/equity-link',
+  '/equity-holder',
   '/data',
   '/monitor',
   '/limit-ladder',
@@ -302,6 +304,7 @@ export const router = createBrowserRouter([
       { path: 'mining', element: <MiningRedirect /> },
       { path: 'financials', element: <Financials /> },
       { path: 'equity-link', element: <EquityLink /> },
+      { path: 'equity-holder', element: <EquityHolder /> },
       { path: 'data', element: <Data /> },
       { path: 'monitor', element: <Monitor /> },
       { path: 'lots', element: <Lots /> },

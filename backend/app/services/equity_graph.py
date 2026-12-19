@@ -1286,6 +1286,122 @@ def query_groups(data_dir: Path, *, min_members: int = 2, limit: int = 50, q: st
     return {"ok": True, "total": total, "groups": groups}
 
 
+def _holder_row_to_dict(r: sqlite3.Row | dict) -> dict:
+    d = dict(r)
+    d["node_type_label"] = _NODE_TYPE_LABEL.get(d.get("node_type") or "", d.get("node_type") or "")
+    d["subtype_label"] = SUBTYPE_LABELS.get(d.get("subtype") or "", d["node_type_label"])
+    d["identity_label"] = IDENTITY_LABELS.get(d.get("identity") or "", "")
+    d["ownership_label"] = OWNERSHIP_LABELS.get(d.get("ownership") or "", "")
+    return d
+
+
+def search_holders(data_dir: Path, *, q: str, limit: int = 20) -> dict:
+    """按股东名搜节点（十大股东口径），按覆盖股票数倒序。"""
+    q = (q or "").strip()
+    if not q:
+        return {"ok": True, "total": 0, "holders": []}
+    con = _db(data_dir)
+    if con is None:
+        return {"ok": False, "reason": "graph.sqlite 不存在"}
+    try:
+        rows = con.execute(
+            "SELECT node_key, display_name, node_type, identity, subtype, ownership, "
+            "confidence, stocks, total_ratio FROM holder_node "
+            "WHERE display_name LIKE ? ORDER BY stocks DESC, total_ratio DESC LIMIT ?",
+            (f"%{q}%", limit),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {"ok": False, "reason": "图谱表缺失，请重建"}
+    finally:
+        con.close()
+    return {"ok": True, "total": len(rows), "holders": [_holder_row_to_dict(r) for r in rows]}
+
+
+def query_holder(
+    data_dir: Path, *, key: str | None = None, name: str | None = None, limit: int = 200
+) -> dict:
+    """股东板块：节点画像 + 名下 A 股持仓（双榜按每只取最高比例去重）。
+
+    优先用 node_key（同名不同写法会在建图时归一到同一 key），没有 key 时按展示名精确匹配。
+    """
+    con = _db(data_dir)
+    if con is None:
+        return {"ok": False, "reason": "graph.sqlite 不存在"}
+    key = (key or "").strip()
+    name = (name or "").strip()
+    if not key and not name:
+        return {"ok": False, "reason": "需要 key 或 name"}
+    try:
+        if key:
+            node = con.execute(
+                "SELECT node_key, display_name, node_type, identity, subtype, ownership, "
+                "confidence, stocks, total_ratio FROM holder_node WHERE node_key = ?",
+                (key,),
+            ).fetchone()
+            if node is None:
+                # key 可能来自旧库/别处，回退按名字找
+                node = con.execute(
+                    "SELECT node_key, display_name, node_type, identity, subtype, ownership, "
+                    "confidence, stocks, total_ratio FROM holder_node "
+                    "WHERE display_name = ? ORDER BY stocks DESC LIMIT 1",
+                    (name,),
+                ).fetchone()
+        else:
+            node = con.execute(
+                "SELECT node_key, display_name, node_type, identity, subtype, ownership, "
+                "confidence, stocks, total_ratio FROM holder_node "
+                "WHERE display_name = ? ORDER BY stocks DESC LIMIT 1",
+                (name,),
+            ).fetchone()
+        if node is None:
+            return {"ok": False, "reason": "未找到该股东"}
+        node_key = node["node_key"]
+        rows = con.execute(
+            """
+            SELECT symbol,
+                   MAX(ratio) AS ratio,
+                   MAX(shares) AS shares,
+                   MIN(rank) AS rank,
+                   MAX(period_end) AS period_end,
+                   GROUP_CONCAT(DISTINCT board) AS boards
+            FROM stock_holder WHERE node_key = ?
+            GROUP BY symbol
+            ORDER BY ratio DESC, symbol
+            LIMIT ?
+            """,
+            (node_key, limit),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {"ok": False, "reason": "图谱表缺失，请重建"}
+    finally:
+        con.close()
+
+    names = _name_map(data_dir)
+    industry = _industry_map(data_dir)
+    holdings = []
+    for r in rows:
+        boards = (r["boards"] or "").split(",")
+        holdings.append({
+            "symbol": r["symbol"],
+            "name": _clean_name(names.get(r["symbol"])),
+            "industry": industry.get(r["symbol"]),
+            "ratio": r["ratio"],
+            "shares": r["shares"],
+            "rank": r["rank"],
+            "period_end": r["period_end"],
+            "boards": [b for b in ("total", "float") if b in boards],
+        })
+    prof = _holder_row_to_dict(node)
+    return {
+        "ok": True,
+        "holder": prof,
+        "holdings": holdings,
+        "holding_total": len(holdings),
+        "sum_ratio": round(sum((h["ratio"] or 0) for h in holdings), 2),
+        "max_ratio": max((h["ratio"] or 0) for h in holdings) if holdings else None,
+    }
+
+
 def graph_stats(data_dir: Path) -> dict:
     """覆盖统计：meta.json + sqlite 实时计数。"""
     meta = {}
