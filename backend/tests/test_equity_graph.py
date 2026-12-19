@@ -8,6 +8,7 @@ from pathlib import Path
 
 import polars as pl
 
+from app.services.holder_taxonomy import classify_holder as classify_taxonomy
 from app.services.equity_graph import (
     _controller_layer,
     _finance_layer,
@@ -269,3 +270,55 @@ def test_query_layer(tmp_path):
 
     missing = query_symbol(tmp_path / "nope", "600519.SH")
     assert missing["ok"] is False
+
+
+def test_holder_taxonomy_two_axes():
+    """身份分类：主体性质 × 所有权，覆盖长尾与历史误判。"""
+    def c(name, ht=None):
+        return classify_taxonomy(name, ht)
+
+    r = c("王均金", "个人")
+    assert (r["identity"], r["subtype"], r["ownership"]) == ("person", "natural_person", "na")
+
+    assert c("香港中央结算有限公司", "机构")["subtype"] == "custodian"
+    # 去空格后仍要能命中外资 token（历史 bug：STATE STREET 永远匹配不上）
+    assert c("STATE STREET CORPORATION", "机构")["subtype"] == "foreign_inst"
+    assert c("Cambridge Industries Company Limited", "机构")["subtype"] == "foreign_industrial"
+
+    assert c("华夏成长证券投资基金", "证券投资基金")["subtype"] == "public_fund"
+    assert c("中国人寿保险股份有限公司-传统-普通保险产品", "保险产品")["subtype"] == "insurance"
+    assert c("全国社会保障基金理事会", "全国社保基金")["subtype"] == "social_security"
+    assert c("招商银行股份有限公司", "机构")["subtype"] == "bank"
+    assert c("中国信达资产管理股份有限公司", "金融")["subtype"] == "amc"
+    assert c("员工持股计划", "员工持股计划")["subtype"] == "esop"
+    assert c("中国证券登记结算有限责任公司", "机构")["subtype"] == "custodian"
+
+    # 中广核汇联：资金属性是 PE，所有权是央企——两个维度要同时给出
+    r = c("深圳市中广核汇联二号新能源股权投资合伙企业(有限合伙)", "投资公司")
+    assert (r["identity"], r["subtype"], r["ownership"]) == ("finance", "pe_vc", "central")
+
+    # 投资中心/投资合伙企业是原来漏掉的长尾
+    assert c("上海浦东引领区投资中心(有限合伙)", "其它")["subtype"] == "pe_vc"
+
+    # 名称不可靠时给 C 级，但至少把央企/地方国企分开
+    assert c("中信兴业投资集团有限公司", "投资公司")["subtype"] == "central_soe"
+    assert c("中国广核集团有限公司", "机构")["subtype"] == "central_soe"
+    assert c("廊坊市投资控股集团有限公司", "机构")["subtype"] == "local_soe"
+    assert c("宁波顺网强控股有限公司", "其它")["subtype"] == "private_industrial"
+
+    # 私募产品名里也带「证券投资基金」，但不能算公募
+    assert c("上海歌汝私募基金管理有限公司-歌汝酋长一号私募证券投资基金", "私募基金")["subtype"] == "pe_vc"
+    # 基金产品名里带「国有资本运营」，不能当国资监管机构
+    assert c("河南国有资本运营集团私募基金管理有限公司-河南天工至诚产业发展基金合伙企业(有限合伙)", "机构")["subtype"] == "pe_vc"
+    assert c("台州市椒江区国有资本运营集团有限公司", "其它")["subtype"] == "local_soe"
+    assert c("中央汇金投资有限责任公司", "投资公司")["subtype"] == "gov_agency"
+
+    # 地方资管公司归「资管/AMC」，所有权待核时不能硬写成央企
+    r = c("长沙湘江资产管理有限公司", "其它")
+    assert (r["identity"], r["subtype"], r["ownership"]) == ("finance", "amc", "unknown")
+    # 「总工会劳动服务公司」是集体企业，不能因为带「工会」就算员工持股
+    assert c("大连市总工会劳动服务公司", "其它")["subtype"] == "private_industrial"
+
+    # 破产处置账户是特殊账户，不是产业资本
+    assert c("江苏舜天船舶股份有限公司破产企业财产处置专用账户", "其它")["subtype"] == "special_account"
+

@@ -3332,6 +3332,12 @@ export interface EquityHolder {
   holder_name: string
   node_type: EquityNodeType
   node_type_label: string
+  identity?: string
+  identity_label?: string
+  subtype?: string
+  subtype_label?: string
+  ownership?: string
+  ownership_label?: string
   ratio: number | null
   shares: number | null
   rank: number

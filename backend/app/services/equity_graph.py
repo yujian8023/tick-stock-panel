@@ -32,6 +32,12 @@ import httpx
 import polars as pl
 
 from app.services.fs_utils import atomic_write_parquet, atomic_write_text
+from app.services.holder_taxonomy import (
+    IDENTITY_LABELS,
+    OWNERSHIP_LABELS,
+    SUBTYPE_LABELS,
+    classify_holder as classify_holder_taxonomy,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -432,6 +438,40 @@ def _with_node_type(holders: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _with_identity(holders: pl.DataFrame) -> pl.DataFrame:
+    """给每行股东挂 identity / subtype / ownership / confidence（按唯一股东去重后 join）。"""
+    keys = holders.select(["holder_name", "holder_type"]).unique()
+    recs = [
+        {
+            "holder_name": n,
+            "holder_type": ht,
+            "identity": r["identity"],
+            "subtype": r["subtype"],
+            "ownership": r["ownership"],
+            "confidence": r["confidence"],
+        }
+        for n, ht in keys.iter_rows()
+        for r in [classify_holder_taxonomy(n, ht)]
+    ]
+    tax = pl.DataFrame(
+        recs,
+        schema={
+            "holder_name": pl.String,
+            "holder_type": pl.String,
+            "identity": pl.String,
+            "subtype": pl.String,
+            "ownership": pl.String,
+            "confidence": pl.String,
+        },
+    )
+    return holders.join(tax, on=["holder_name", "holder_type"], how="left").with_columns(
+        pl.col("identity").fill_null("unknown"),
+        pl.col("subtype").fill_null("unknown"),
+        pl.col("ownership").fill_null("unknown"),
+        pl.col("confidence").fill_null("C"),
+    )
+
+
 # ---- 集团层（P6）----------------------------------------------------------
 
 _GROUP_RATIO_FLOOR = 3.0      # 第一大产业股东最低持股：低于此不足以代表集团归属
@@ -666,6 +706,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
 
     industry = _industry_map(data_dir)
     holders = _with_node_type(holders)
+    holders = _with_identity(holders)
     ctrl = ctrl.with_columns(
         pl.when(pl.col("controller_type") == "gov")
         .then(pl.lit("controller_gov"))
@@ -675,6 +716,12 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
 
     controller_pairs = _controller_layer(ctrl, industry)
     holder_pairs, nodes = _holder_layer(holders, industry)
+    nodes = nodes.join(
+        holders.select(["node_key", "identity", "subtype", "ownership", "confidence"])
+        .unique(subset=["node_key"]),
+        on="node_key",
+        how="left",
+    )
     # group 只做「补断裂」：同实控人、共同产业股东已有的股票对不再重复出边
     taken = {(a, b) if a < b else (b, a) for a, b, *_ in controller_pairs + holder_pairs}
     anchors = group_anchors(ctrl, holders)
@@ -710,7 +757,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
 
     stock_holder = holders.select(
         ["symbol", "board", "period_end", "rank", "holder_name", "node_key",
-         "node_type", "shares", "ratio", "holder_code"]
+         "node_type", "identity", "subtype", "ownership", "shares", "ratio", "holder_code"]
     )
 
     _write_sqlite(
@@ -719,7 +766,10 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             "stock_peer": pairs,
             "stock_controller": stock_controller,
             "stock_holder": stock_holder,
-            "holder_node": nodes.select(["node_key", "display_name", "node_type", "stocks", "total_ratio"]),
+            "holder_node": nodes.select([
+                "node_key", "display_name", "node_type", "identity", "subtype",
+                "ownership", "confidence", "stocks", "total_ratio",
+            ]),
             "stock_group": pl.DataFrame(
                 [
                     {"symbol": r["symbol"], "group_name": r["group"],
@@ -743,6 +793,14 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         "stocks_with_controller": stock_controller.height,
         "holder_rows": stock_holder.height,
         "nodes": nodes.height,
+        "identity_counts": {
+            r["identity"]: r["len"]
+            for r in nodes.group_by("identity").len().sort("len", descending=True).to_dicts()
+        },
+        "subtype_counts": {
+            r["subtype"]: r["len"]
+            for r in nodes.group_by("subtype").len().sort("len", descending=True).to_dicts()
+        },
         "elapsed_seconds": round((datetime.now(UTC) - started).total_seconds(), 1),
     }
     atomic_write_text(
@@ -844,12 +902,22 @@ def query_symbol(data_dir: Path, symbol: str, *, limit: int = 30) -> dict:
             )]
         except sqlite3.OperationalError:
             return {"ok": False, "reason": "图谱表缺失，请重建"}
-        holders = [dict(r) for r in con.execute(
-            "SELECT holder_name, node_type, ratio, shares, rank, board, node_key "
-            "FROM stock_holder WHERE symbol = ? "
-            "ORDER BY CASE board WHEN 'total' THEN 0 ELSE 1 END, rank LIMIT 40",
-            (symbol,),
-        )]
+        try:
+            holder_rows = con.execute(
+                "SELECT holder_name, node_type, identity, subtype, ownership, ratio, shares, "
+                "rank, board, node_key FROM stock_holder WHERE symbol = ? "
+                "ORDER BY CASE board WHEN 'total' THEN 0 ELSE 1 END, rank LIMIT 40",
+                (symbol,),
+            )
+        except sqlite3.OperationalError:
+            # 旧库没有身份列时退化为原查询，避免整页 500
+            holder_rows = con.execute(
+                "SELECT holder_name, node_type, ratio, shares, rank, board, node_key "
+                "FROM stock_holder WHERE symbol = ? "
+                "ORDER BY CASE board WHEN 'total' THEN 0 ELSE 1 END, rank LIMIT 40",
+                (symbol,),
+            )
+        holders = [dict(r) for r in holder_rows]
         raw = [dict(r) for r in con.execute(
             """
             SELECT symbol_b AS peer, layer, evidence, weight FROM stock_peer WHERE symbol_a = ?
@@ -899,6 +967,9 @@ def query_symbol(data_dir: Path, symbol: str, *, limit: int = 30) -> dict:
         p["layer_label"] = _LAYER_LABEL.get(p["layer"], p["layer"])
     for h in holders:
         h["node_type_label"] = _NODE_TYPE_LABEL.get(h["node_type"], h["node_type"])
+        h["subtype_label"] = SUBTYPE_LABELS.get(h.get("subtype") or "", h["node_type_label"])
+        h["identity_label"] = IDENTITY_LABELS.get(h.get("identity") or "", "")
+        h["ownership_label"] = OWNERSHIP_LABELS.get(h.get("ownership") or "", "")
 
     return {
         "ok": True,

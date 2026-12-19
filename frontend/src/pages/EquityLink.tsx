@@ -176,8 +176,14 @@ function HolderBlock({ title, rows }: { title: string; rows: EquityHolder[] }) {
                   {h.holder_name}
                 </div>
                 <span className={`text-[10px] ${NODE_STYLE[h.node_type] ?? 'text-muted'}`}>
-                  {h.node_type_label}
+                  {h.subtype_label || h.node_type_label}
                 </span>
+                {(h.ownership === 'central' || h.ownership === 'local') &&
+                  h.ownership_label !== h.subtype_label && (
+                    <span className="ml-1 rounded-sm border border-accent/30 px-1 text-[9px] text-accent">
+                      {h.ownership_label}
+                    </span>
+                  )}
               </td>
               <td className="px-1 py-1.5 text-right font-mono text-[11px] tabular-nums">
                 {fmtPct(h.ratio)}
