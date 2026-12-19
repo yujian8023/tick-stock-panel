@@ -1,10 +1,10 @@
 {
   "chain_id": "ai_compute",
   "name": "AI 算力产业链",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "status": "draft",
   "updated_at": "2026-12-19",
-  "notes": "12 环节由参考站 528 个 segment 归并而来；证据先统一 pending，逐家跑东财 F10 主营构成后升级。 2026-12-17 补入长鑫科技（688825.SH，7 月科创板上市，DRAM 原厂）。 2026-12-17 新增 band 视图（权重迁移带，五档，环节内可分化）。 2026-12-17 补入海外参考 Lumentum（LITE.US）。 2026-12-17 按参考站 AI算力 链全量补齐 A 股 117 只（先 pending）。 2026-12-18 把参考站「AI基建/英伟达链/昇腾链/存储链/封装链」一并纳入（此前只取 chain=AI算力），补 A 股 127 只，全链 375 条；电力运营/核电/铀/天然气/电网侧设备/金属冶炼/端侧硬件归其它链不收。 2026-12-18 海外参考全量补入（453 只，含台/日/韩/欧/港，按公司名去重，evidence=reference）；并按主业纠正 19 处环节归属（江丰电子/雅克科技/深南电路/华海诚科/芯碁微装等），补 5 只 A 股（大族激光、上海贝岭、八亿时空、金橙子、特发信息）。\n口径修订：剔除炬芯科技（音频 SoC，非算力芯片）、大地熊（钕铁硼磁材，非 PCB）；星网锐捷、锐捷网络改为交换机整机挂下游整机侧。",
+  "notes": "12 环节由参考站 528 个 segment 归并而来；证据先统一 pending，逐家跑东财 F10 主营构成后升级。 2026-12-17 补入长鑫科技（688825.SH，7 月科创板上市，DRAM 原厂）。 2026-12-17 新增 band 视图（权重迁移带，五档，环节内可分化）。 2026-12-17 补入海外参考 Lumentum（LITE.US）。 2026-12-17 按参考站 AI算力 链全量补齐 A 股 117 只（先 pending）。 2026-12-18 把参考站「AI基建/英伟达链/昇腾链/存储链/封装链」一并纳入（此前只取 chain=AI算力），补 A 股 127 只，全链 375 条；电力运营/核电/铀/天然气/电网侧设备/金属冶炼/端侧硬件归其它链不收。 2026-12-18 海外参考全量补入（453 只，含台/日/韩/欧/港，按公司名去重，evidence=reference）；并按主业纠正 19 处环节归属（江丰电子/雅克科技/深南电路/华海诚科/芯碁微装等），补 5 只 A 股（大族激光、上海贝岭、八亿时空、金橙子、特发信息）。\n口径修订：剔除炬芯科技（音频 SoC，非算力芯片）、大地熊（钕铁硼磁材，非 PCB）；星网锐捷、锐捷网络改为交换机整机挂下游整机侧。\n剔除：北交所 6 条（吉和昌 920193、戈碧迦 920438、凯德石英 920179/835179 重复、硅烷科技 920402、曙光数创 872808）与 *ST超华 002288——北交所东财 F10 主营取不到、口径无法核验，ST 个股不纳入产业研究池。",
   "nodes": [
     {
       "node_id": "up/chip",
@@ -1958,38 +1958,12 @@
       "updated_at": "2026-12-17"
     },
     {
-      "symbol": "920193.BJ",
-      "name": "吉和昌",
-      "node_id": "up/material",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06主营以「新能源电池材料」等为主，本环节业务未单独披露占比",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-17",
-      "pending_reason": "generic"
-    },
-    {
       "symbol": "688603.SH",
       "name": "天承科技",
       "node_id": "up/material",
       "role": "member",
       "evidence": "pending",
       "evidence_ref": "东财F10·2026-06主营以「沉铜电镀专用化学品」等为主，本环节业务未单独披露占比",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-17",
-      "pending_reason": "generic"
-    },
-    {
-      "symbol": "920438.BJ",
-      "name": "戈碧迦",
-      "node_id": "up/package",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06主营以「光学玻璃」等为主，本环节业务未单独披露占比",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -2320,19 +2294,6 @@
       "pending_reason": "generic"
     },
     {
-      "symbol": "920179.BJ",
-      "name": "凯德石英",
-      "node_id": "up/material",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06主营以「半导体集成电路芯片用石英产品」等为主，本环节业务未单独披露占比",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-17",
-      "pending_reason": "generic"
-    },
-    {
       "symbol": "603505.SH",
       "name": "金石资源",
       "node_id": "up/material",
@@ -2381,19 +2342,6 @@
       "has_quote": true,
       "updated_at": "2026-12-17",
       "pending_reason": "low_share"
-    },
-    {
-      "symbol": "920402.BJ",
-      "name": "硅烷科技",
-      "node_id": "up/material",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06主营以「气体、危化品及多晶硅收入」等为主，本环节业务未单独披露占比",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-17",
-      "pending_reason": "generic"
     },
     {
       "symbol": "COHR.US",
@@ -3215,19 +3163,6 @@
       "pending_reason": "generic"
     },
     {
-      "symbol": "872808.BJ",
-      "name": "曙光数创",
-      "node_id": "mid/cooling",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
-      "report_date": null,
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-17",
-      "pending_reason": "no_disclosure"
-    },
-    {
       "symbol": "EQIX.US",
       "name": "Equinix",
       "node_id": "down/idc",
@@ -3495,19 +3430,6 @@
       "has_quote": true,
       "updated_at": "2026-12-18",
       "pending_reason": "generic"
-    },
-    {
-      "symbol": "002288.SZ",
-      "name": "*ST超华",
-      "node_id": "mid/pcb",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
-      "report_date": null,
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-18",
-      "pending_reason": "no_disclosure"
     },
     {
       "symbol": "002364.SZ",
@@ -4987,19 +4909,6 @@
       "symbol": "688820.SH",
       "name": "盛合晶微",
       "node_id": "up/package",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
-      "report_date": null,
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-18",
-      "pending_reason": "no_disclosure"
-    },
-    {
-      "symbol": "835179.BJ",
-      "name": "凯德石英",
-      "node_id": "up/equipment",
       "role": "member",
       "evidence": "pending",
       "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
