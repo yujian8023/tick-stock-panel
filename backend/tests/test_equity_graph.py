@@ -138,7 +138,7 @@ def test_group_layer_bridges_disclosure_gap():
     assert layer == "group"
     assert {a, b} == {"000881.SZ", "003816.SZ"}
     assert "中国广核集团有限公司" in evidence and "集团 2 只" in evidence
-    assert weight == 0.8
+    assert weight == 0.6
 
 
 def _build_fixture(tmp: Path) -> Path:

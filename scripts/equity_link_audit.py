@@ -308,7 +308,10 @@ def structural_audit(
     node_types = _stored_node_types(data_dir)
     expected_ctrl = _expected_controller(ctrl, industry)
     expected_holder, nodes = _expected_holder(holders, industry)
-    taken = {(a, b) if a < b else (b, a) for a, b, _layer, _n in expected_ctrl}
+    taken = {
+        (a, b) if a < b else (b, a)
+        for a, b, _layer, _n in list(expected_ctrl) + list(expected_holder)
+    }
     expected_group = _expected_group(ctrl, holders, industry, taken)
 
     expected_list: dict[tuple, list[dict]] = defaultdict(list)

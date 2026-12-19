@@ -458,7 +458,9 @@ def _group_layer(
         if len(syms) < 2:
             continue
         n = len(syms)
-        tier = 0.8 if n <= 10 else (0.6 if n <= 30 else 0.35)
+        # 权重按 P6 复测压档：集团层跨行业残差约 +0.07，弱于 controller 层（+0.22），
+        # 原先 0.8 顶档没有相关性支撑，且 0.8/0.6 两档实测中位数无单调差异。
+        tier = 0.6 if n <= 10 else (0.5 if n <= 30 else 0.35)
         ratio = max(r["ratio"] for r in recs)
         sources = {r["source"] for r in recs}
         if "controller" in sources and sources <= {"controller"}:
@@ -472,7 +474,7 @@ def _group_layer(
                 if (a, b) in taken:
                     continue
                 same_ind = industry.get(a) and industry.get(a) == industry.get(b)
-                weight = round(min(1.0, tier + (0.2 if same_ind else 0.0)), 3)
+                weight = round(min(0.7, tier + (0.1 if same_ind else 0.0)), 3)
                 detail = f"{tag}持股 {ratio:.1f}%" if tag != "实控人" else "实控人"
                 evidence = f"同一集团：{gname}（集团 {n} 只，{detail}）" + (
                     f"·同行业 {industry.get(a)}" if same_ind else ""
@@ -596,7 +598,8 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
 
     controller_pairs = _controller_layer(ctrl, industry)
     holder_pairs, nodes = _holder_layer(holders, industry)
-    taken = {(a, b) if a < b else (b, a) for a, b, *_ in controller_pairs}
+    # group 只做「补断裂」：同实控人、共同产业股东已有的股票对不再重复出边
+    taken = {(a, b) if a < b else (b, a) for a, b, *_ in controller_pairs + holder_pairs}
     anchors = group_anchors(ctrl, holders)
     group_pairs, _ = _group_layer(anchors, industry, taken)
 
