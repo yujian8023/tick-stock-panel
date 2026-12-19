@@ -1328,7 +1328,7 @@ export function IndustryChainEmbodied() {
         title="产业研究"
         subtitle={
           board.data
-            ? `${board.data.chain.name} · 人工主数据 v${board.data.chain.version} · 数据日 ${board.data.as_of ?? '无行情'} · ${summary?.company_count ?? 0} 个标的`
+            ? `${board.data.chain.name} · 人工主数据 v${board.data.chain.version} · 主数据日 ${board.data.chain.updated_at} · 行情 ${board.data.as_of ?? '无行情'} · ${summary?.company_count ?? 0} 个标的`
             : '产业研究 · 加载中'
         }
         right={
