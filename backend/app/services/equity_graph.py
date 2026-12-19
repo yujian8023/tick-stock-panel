@@ -634,9 +634,11 @@ def _soe_group_layer(
     from .soe_registry import lookup as _soe_lookup
 
     h = holders if "node_type" in holders.columns else _with_node_type(holders)
+    # 十大股东与十大流通股东会重复披露同一笔持股：同一股东在同一股票只取 max，
+    # 否则集团合计持股会被放大近一倍（曾出现上汽口径 601963 = 6.65+6.63 = 13.3%）
     per_stock = h.filter(pl.col("node_type") == "industrial").group_by(
-        ["node_key", "symbol", "board"]
-    ).agg(pl.col("ratio").sum().alias("ratio"))
+        ["node_key", "symbol"]
+    ).agg(pl.col("ratio").max().alias("ratio"))
     names = sorted(
         {k.split(":", 1)[1] for k in per_stock["node_key"].unique().to_list() if ":" in k}
     )
@@ -674,9 +676,12 @@ def _soe_group_layer(
         # 同一股票可能同时出现在十大股东与十大流通股东，合计会超 100%，按 100 截断
         ratio_of = {it["symbol"]: min(100.0, it["ratio"] or 0.0) for it in rec["items"]}
         syms = sorted(set(rec["syms"]))
-        n = len(syms)
-        if not 2 <= n <= _SOE_GROUP_CAP:
+        if len(syms) < 2:
             continue
+        if len(syms) > _SOE_GROUP_CAP:
+            # 巨型集团（上海国盛、四川发展这类）不整组丢弃，只保留集团持股最重的前 N 只，
+            # 否则一旦名录补全新子公司、标的数超过上限，整组关联会全部消失
+            syms = sorted(syms, key=lambda s: -ratio_of[s])[:_SOE_GROUP_CAP]
         tag = "央企" if rec["lvl"] == "central" else f"{rec['prov']}国企"
         for a, b in combinations(syms, 2):
             if (a, b) in taken:
@@ -694,7 +699,7 @@ def _soe_group_layer(
             same_ind = bool(industry.get(a)) and industry.get(a) == industry.get(b)
             weight = round(min(0.65, base + (0.05 if same_ind else 0.0)), 3)
             evidence = (
-                f"同一国企集团：{rec['grp']}（{tag}，集团口径共持 {n} 只，"
+                f"同一国企集团：{rec['grp']}（{tag}，集团口径共持 {len(syms)} 只，"
                 f"两侧合计持股 {a} {ratio_of.get(a, 0):.1f}% / {b} {ratio_of.get(b, 0):.1f}%）"
             ) + (f"·同行业 {industry.get(a)}" if same_ind else "")
             rows.append((a, b, "soe_group", evidence, weight))

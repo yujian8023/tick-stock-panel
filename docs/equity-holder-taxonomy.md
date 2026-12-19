@@ -93,7 +93,7 @@ confidence   判定依据   A=源字段直给  B=名称强规则  C=名称推断
 已知偏差：
 
 - ~~央企/地方国企数量偏少（297 / 755），因为只靠字号推断，未接国资委名录；下一步做 `soe_registry.parquet`。~~
-  已完成（P6.5）：`soe_registry.py` 收录央企 101 + 18 省 422 家，命中即 B 级，节点升至 341 / 878，见 [equity-soe-registry.md](./equity-soe-registry.md)。
+  已完成（P6.5 / P6.6）：`soe_registry.py` 收录央企 101 + 31 省 690 家，共 791 条，命中即 B 级，节点升至 342 / 941，见 [equity-soe-registry.md](./equity-soe-registry.md)。
 - `amc` 口径偏宽（凡「资产管理」都进来），符合「宁可留干扰项」的取舍，但会混入保险资管、券商资管产品。
 - 高校基金会、医院等暂落在 `private_industrial`，未单列。
 

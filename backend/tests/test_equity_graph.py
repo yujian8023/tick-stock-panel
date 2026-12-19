@@ -332,8 +332,8 @@ def test_soe_registry_and_group_layer():
 
     st = stats()
     assert st["central"] >= 90, st
-    assert st["local"] >= 300, st
-    assert st["provinces"] >= 18, st
+    assert st["local"] >= 650, st
+    assert st["provinces"] >= 31, st
 
     # 名录精确命中 + 简称/字号前缀（子公司）
     assert lookup("中国广核集团有限公司").level == "central"
@@ -341,6 +341,10 @@ def test_soe_registry_and_group_layer():
     assert lookup("深圳市核电实业开发有限公司").level == "central"  # 中远通 301516 控股股东
     assert lookup("浙江省能源集团电力开发有限公司").province == "浙江"
     assert lookup("上海建工集团股份有限公司").level == "local"
+    # 半角括号要能命中全角名录；账户类主体不能因字号撞车算国企
+    assert lookup("天津泰达投资控股(集团)有限公司").province == "天津"
+    assert lookup("辽渔集团有限公司").province == "辽宁"
+    assert lookup("西宁特殊钢股份有限公司破产企业财产处置专用账户") is None
     # 撞名民企不能被名录吃掉
     assert lookup("中核钛白股份有限公司") is None
     assert lookup("中国建设银行股份有限公司") is None
