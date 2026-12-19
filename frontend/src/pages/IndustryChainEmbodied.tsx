@@ -1465,7 +1465,7 @@ export function IndustryChainEmbodied() {
               </h2>
               <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
                 {view === 'tier'
-                  ? `按价值流向分层 —— ①${tiers[0].label} → ②${tiers[1].label} → ③${tiers[2].label}。同层为并行环节，箭头只表示跨层供给方向。`
+                  ? `按价值流向分层 —— ${tiers.map(t => t.label).join(' → ')}。同层为并行环节，箭头只表示跨层供给方向。`
                   : view === 'band'
                     ? '按「在产业总价值量里的占比迁移方向」分五档 —— 同一批环节换个问题排：这一段是在变重，还是只是规模变大？每档写清为什么不是更高一档。'
                     : view === 'bom'
