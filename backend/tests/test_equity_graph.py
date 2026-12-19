@@ -10,10 +10,12 @@ import polars as pl
 
 from app.services.equity_graph import (
     _controller_layer,
+    _group_layer,
     _holder_layer,
     build_graph,
     classify_holder,
     explain,
+    group_anchors,
     graph_stats,
     query_groups,
     query_symbol,
@@ -42,6 +44,10 @@ def test_classify_holder_cases():
     # 国资平台/产业投资控股不能被「资产管理」「投资」误伤
     assert classify_holder("国新投资有限公司", "机构") == "industrial"
     assert classify_holder("山东省国有资产投资控股有限公司", "机构") == "industrial"
+    assert classify_holder("XX市国有资产管理有限公司", "机构") == "industrial"
+    # P6：地方 AMC / 私募股权基金不是「共同产业股东」
+    assert classify_holder("长沙湘江资产管理有限公司", "机构") == "product"
+    assert classify_holder("青岛惠鑫投资合伙企业(有限合伙)", "机构") == "product"
     assert classify_holder("陈峰", "个人") == "person"
 
 
@@ -77,8 +83,10 @@ def test_controller_layer_tiers_and_gov_cap():
     assert len(gov) == 3
     assert all(p[4] == 0.5 for p in gov)
 
-    # 61 只巨型国资集团不生成 peer（只在 stock_controller 里保留）
-    assert not any("国务院国资委" in p[3] for p in pairs)
+    # 61 只巨型国资集团：跨行业不出边；同行业保留弱边（权重 ≤0.3）
+    mega = [p for p in pairs if "国务院国资委" in p[3]]
+    assert all("同行业" in p[3] for p in mega)
+    assert all(p[4] <= 0.3 for p in mega)
 
 
 def test_holder_layer_excludes_noise_types():
@@ -101,6 +109,36 @@ def test_holder_layer_excludes_noise_types():
     # 3 只共同产业股东 → 3 条边
     assert len(pairs) == 3
     assert nodes.filter(pl.col("node_type") == "channel").height == 1
+
+
+def test_group_layer_bridges_disclosure_gap():
+    """中广核：003816 披露国资委、000881 披露集团，应通过第一大股东并到同一集团。"""
+    ctrl = pl.DataFrame([
+        _ctrl("000881.SZ", "中国广核集团有限公司"),
+        _ctrl("003816.SZ", "国务院国有资产监督管理委员会", "gov"),
+    ]).with_columns(
+        pl.when(pl.col("controller_type") == "gov")
+        .then(pl.lit("controller_gov")).otherwise(pl.lit("controller")).alias("layer")
+    )
+    holders = pl.DataFrame([
+        {"symbol": "000881.SZ", "board": "total", "period_end": date(2026, 9, 30), "rank": 1,
+         "holder_name": "中广核核技术应用有限公司", "holder_type": "机构",
+         "shares": 1.0, "ratio": 26.83, "holder_code": None},
+        {"symbol": "003816.SZ", "board": "total", "period_end": date(2026, 9, 30), "rank": 1,
+         "holder_name": "中国广核集团有限公司", "holder_type": "机构",
+         "shares": 1.0, "ratio": 58.89, "holder_code": None},
+    ])
+    anchors = group_anchors(ctrl, holders)
+    assert {a["symbol"] for a in anchors} == {"000881.SZ", "003816.SZ"}
+    assert {a["group"] for a in anchors} == {"中国广核集团有限公司"}
+
+    pairs, _ = _group_layer(anchors, {}, set())
+    assert len(pairs) == 1
+    a, b, layer, evidence, weight = pairs[0]
+    assert layer == "group"
+    assert {a, b} == {"000881.SZ", "003816.SZ"}
+    assert "中国广核集团有限公司" in evidence and "集团 2 只" in evidence
+    assert weight == 0.8
 
 
 def _build_fixture(tmp: Path) -> Path:
@@ -146,7 +184,8 @@ def test_build_graph_end_to_end(tmp_path):
     con = sqlite3.connect(db)
     try:
         tables = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
-        assert {"stock_peer", "stock_controller", "stock_holder", "holder_node"} <= tables
+        assert {"stock_peer", "stock_controller", "stock_holder", "holder_node",
+                "stock_group"} <= tables
         assert con.execute("select count(*) from stock_holder").fetchone()[0] == 6
         layers = dict(con.execute("select layer, count(*) from stock_peer group by 1").fetchall())
         assert layers.get("holder") == 3

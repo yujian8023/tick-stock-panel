@@ -125,6 +125,11 @@ _PRODUCT_TOKENS = (
     "东方资产",
     "华融资产",
     "中信金融资产",
+    "资产管理",
+    "资本管理",
+    "股权投资",
+    "创业投资",
+    "投资合伙企业",
     "资产管理计划",
     "资管计划",
     "私募",
@@ -188,6 +193,9 @@ def classify_holder(name: str, holder_type: str | None = None) -> str:
         return "product"
     if any(t in up for t in _GOV_TOKENS):
         return "gov"
+    # 国资投资/经营平台名字里常带「资产管理」，但它是产业控股平台，不是资管产品
+    if "国有资产" in up:
+        return "industrial"
     if any(t in up for t in _PRODUCT_TOKENS):
         return "product"
     return "industrial"
@@ -345,24 +353,27 @@ def _controller_layer(ctrl: pl.DataFrame, industry: dict[str, str]) -> list[tupl
         # 集团越大，「同实控人」单独越不足以说明联动：按成员数分档衰减。
         # 国资/政府型再打五折，只作信息提示（实测同集团跨行业相关仅 +0.06）。
         n = len(syms)
-        # 国资型实控人超过 60 只基本等于「央企集合」，两两配对没有信息量：
-        # 这类只在 stock_controller 里保留节点，不生成 peer 边。
-        if layer == "controller_gov" and n > 60:
-            continue
+        # 国资型实控人超过 60 只基本等于「央企集合」，跨行业两两配对没有信息量。
+        # 但 P5 复测显示同行业内仍有弱增量（残差 +0.13），所以巨型国资组只保留同行业边。
+        mega_gov = layer == "controller_gov" and n > 60
         tier = 1.0 if n <= 10 else (0.75 if n <= 30 else 0.4)
         base = tier * (0.5 if ctype == "gov" else 1.0)
         for a, b in combinations(syms, 2):
-            same_ind = industry.get(a) and industry.get(a) == industry.get(b)
+            same_ind = bool(industry.get(a)) and industry.get(a) == industry.get(b)
+            if mega_gov and not same_ind:
+                continue
             weight = round(min(1.0, base + (0.2 if same_ind else 0.0)), 3)
+            if mega_gov:
+                weight = min(weight, 0.3)
             evidence = f"同一实控人：{rec['controller_name']}（集团 {n} 只）" + (
-                f"·同行业 {industry.get(a)}" if same_ind else ""
+                f"·同行业 {industry.get(a)}" + ("（巨型国资组，仅同行业）" if mega_gov else "")
+                if same_ind else ""
             )
             rows.append((a, b, layer, evidence, weight))
     return rows
 
 
-def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list[tuple], pl.DataFrame]:
-    """共同产业股东配对 + 节点聚合。通道/QFII/产品/个人/国资不进这一层。"""
+def _with_node_type(holders: pl.DataFrame) -> pl.DataFrame:
     h = holders.with_columns(
         pl.struct(["holder_name", "holder_type"])
         .map_elements(
@@ -371,10 +382,108 @@ def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list
         )
         .alias("node_type")
     )
-    h = h.with_columns(
+    return h.with_columns(
         (pl.col("node_type") + ":" + pl.col("holder_name").map_elements(_norm, return_dtype=pl.String))
         .alias("node_key")
     )
+
+
+# ---- 集团层（P6）----------------------------------------------------------
+
+_GROUP_RATIO_FLOOR = 3.0      # 第一大产业股东最低持股：低于此不足以代表集团归属
+_GROUP_SECOND_FLOOR = 30.0    # 已被产业实控人覆盖时，再补一个控股型股东锚点所需持股
+
+
+def group_anchors(ctrl: pl.DataFrame, holders: pl.DataFrame) -> list[dict]:
+    """为每只股票解析「集团锚点」，只用源表事实，不做名称模糊匹配。
+
+    动机：实控人披露口径不一致会让同一集团被拆成三段。以中广核为例——
+    003816 披露实控人为国务院国资委（186 只巨型组被抑制），但第一大股东是中国广核集团
+    58.9%；000881 披露实控人直接是中国广核集团。两条记录本身都对，却拼不到一起。
+    集团层用「第一大产业股东」补这个缺口：
+      - 实控人为空或为政府/国资委：取持股 ≥3% 的第一大产业股东；
+      - 实控人为产业集团：再补一个持股 ≥30% 的控股型产业股东（如上市平台）；
+      - 锚点与实控人同名时不重复记账，去重交给边级处理。
+    """
+    h = _with_node_type(holders)
+    ind = (
+        h.filter(pl.col("node_type") == "industrial")
+        .group_by(["symbol", "holder_name"])
+        .agg(
+            pl.col("ratio").max().alias("ratio"),
+            pl.col("rank").min().alias("rank"),
+        )
+        # 持股比例并列时按股东名排序，保证同一份源数据每次选出同一个锚点
+        .sort(["symbol", "rank", "ratio", "holder_name"], descending=[False, False, True, False])
+        .unique(subset=["symbol"], keep="first", maintain_order=True)
+    )
+    top = {r["symbol"]: (r["holder_name"], float(r["ratio"] or 0.0)) for r in ind.iter_rows(named=True)}
+
+    out: list[dict] = []
+    for rec in ctrl.iter_rows(named=True):
+        sym = rec["symbol"]
+        name = rec["controller_name"]
+        layer = rec["layer"]
+        ratio = float(rec["controller_ratio"] or 0.0)
+        anchor = top.get(sym)
+        if name and layer == "controller":
+            # 实控人本身就是产业集团：直接作为集团锚点，与国资口径的股票合并
+            out.append({"symbol": sym, "group": name, "ratio": ratio, "source": "controller"})
+            if anchor and anchor[1] >= _GROUP_SECOND_FLOOR and anchor[0] != name:
+                out.append({"symbol": sym, "group": anchor[0], "ratio": anchor[1],
+                            "source": "controlling_holder"})
+        elif anchor and anchor[1] >= _GROUP_RATIO_FLOOR:
+            out.append({"symbol": sym, "group": anchor[0], "ratio": anchor[1],
+                        "source": "top_holder"})
+    # 没有实控人记录的股票也尝试用第一大产业股东兜底
+    known = {r["symbol"] for r in ctrl.iter_rows(named=True)}
+    for sym, (gname, ratio) in top.items():
+        if sym not in known and ratio >= _GROUP_RATIO_FLOOR:
+            out.append({"symbol": sym, "group": gname, "ratio": ratio, "source": "top_holder"})
+    return out
+
+
+def _group_layer(
+    anchors: list[dict],
+    industry: dict[str, str],
+    taken: set[tuple[str, str]],
+) -> tuple[list[tuple], list[dict]]:
+    """把同一集团锚点下的股票两两配对。taken 里已有的股票对不再重复出边。"""
+    by_group: dict[str, list[dict]] = {}
+    for rec in anchors:
+        by_group.setdefault(rec["group"], []).append(rec)
+    rows: list[tuple] = []
+    for gname, recs in by_group.items():
+        syms = sorted({r["symbol"] for r in recs})
+        if len(syms) < 2:
+            continue
+        n = len(syms)
+        tier = 0.8 if n <= 10 else (0.6 if n <= 30 else 0.35)
+        ratio = max(r["ratio"] for r in recs)
+        sources = {r["source"] for r in recs}
+        if "controller" in sources and sources <= {"controller"}:
+            source, tag, ratio = "controller", "实控人", 0.0
+        elif "top_holder" in sources:
+            source, tag = "top_holder", "第一大股东"
+        else:
+            source, tag = "controlling_holder", "控股型股东"
+        for i, a in enumerate(syms):
+            for b in syms[i + 1:]:
+                if (a, b) in taken:
+                    continue
+                same_ind = industry.get(a) and industry.get(a) == industry.get(b)
+                weight = round(min(1.0, tier + (0.2 if same_ind else 0.0)), 3)
+                detail = f"{tag}持股 {ratio:.1f}%" if tag != "实控人" else "实控人"
+                evidence = f"同一集团：{gname}（集团 {n} 只，{detail}）" + (
+                    f"·同行业 {industry.get(a)}" if same_ind else ""
+                )
+                rows.append((a, b, "group", evidence, weight))
+    return rows, anchors
+
+
+def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list[tuple], pl.DataFrame]:
+    """共同产业股东配对 + 节点聚合。通道/QFII/产品/个人/国资不进这一层。"""
+    h = holders if "node_type" in holders.columns else _with_node_type(holders)
     # 同一节点在同一股票同一 board 只算一次（并列名次可能出现多行同名）
     per_stock = h.group_by(["node_key", "symbol", "board"]).agg(
         pl.col("ratio").sum().alias("ratio"),
@@ -477,12 +586,22 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     holders = holders.filter(pl.col("period_end") == latest)
 
     industry = _industry_map(data_dir)
+    holders = _with_node_type(holders)
+    ctrl = ctrl.with_columns(
+        pl.when(pl.col("controller_type") == "gov")
+        .then(pl.lit("controller_gov"))
+        .otherwise(pl.lit("controller"))
+        .alias("layer")
+    )
 
     controller_pairs = _controller_layer(ctrl, industry)
     holder_pairs, nodes = _holder_layer(holders, industry)
+    taken = {(a, b) if a < b else (b, a) for a, b, *_ in controller_pairs}
+    anchors = group_anchors(ctrl, holders)
+    group_pairs, _ = _group_layer(anchors, industry, taken)
 
     pairs = pl.DataFrame(
-        controller_pairs + holder_pairs,
+        controller_pairs + holder_pairs + group_pairs,
         schema={
             "symbol_a": pl.String,
             "symbol_b": pl.String,
@@ -491,7 +610,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             "weight": pl.Float64,
         },
         orient="row",
-    ) if (controller_pairs or holder_pairs) else pl.DataFrame(
+    ) if (controller_pairs or holder_pairs or group_pairs) else pl.DataFrame(
         schema={"symbol_a": pl.String, "symbol_b": pl.String, "layer": pl.String,
                 "evidence": pl.String, "weight": pl.Float64}
     )
@@ -501,24 +620,13 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             "symbol",
             "controller_name",
             "controller_ratio",
-            pl.when(pl.col("controller_type") == "gov")
-            .then(pl.lit("controller_gov"))
-            .otherwise(pl.lit("controller"))
-            .alias("layer"),
+            pl.col("layer"),
             (pl.col("controller_type") + ":" + pl.col("controller_name").map_elements(
                 _norm, return_dtype=pl.String)).alias("node_key"),
         ]
     )
 
-    stock_holder = holders.with_columns(
-        pl.struct(["holder_name", "holder_type"])
-        .map_elements(lambda s: classify_holder(s["holder_name"], s["holder_type"]),
-                      return_dtype=pl.String)
-        .alias("node_type")
-    ).with_columns(
-        (pl.col("node_type") + ":" + pl.col("holder_name").map_elements(
-            _norm, return_dtype=pl.String)).alias("node_key")
-    ).select(
+    stock_holder = holders.select(
         ["symbol", "board", "period_end", "rank", "holder_name", "node_key",
          "node_type", "shares", "ratio", "holder_code"]
     )
@@ -530,6 +638,16 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             "stock_controller": stock_controller,
             "stock_holder": stock_holder,
             "holder_node": nodes.select(["node_key", "display_name", "node_type", "stocks", "total_ratio"]),
+            "stock_group": pl.DataFrame(
+                [
+                    {"symbol": r["symbol"], "group_name": r["group"],
+                     "group_ratio": r["ratio"], "source": r["source"]}
+                    for r in anchors
+                ],
+                schema={"symbol": pl.String, "group_name": pl.String,
+                        "group_ratio": pl.Float64, "source": pl.String},
+                orient="row",
+            ),
         },
     )
 
@@ -608,6 +726,7 @@ _NODE_TYPE_LABEL = {
 _LAYER_LABEL = {
     "controller": "同实控人",
     "controller_gov": "同国资实控人",
+    "group": "同集团",
     "holder": "共同股东",
 }
 
@@ -674,10 +793,16 @@ def query_symbol(data_dir: Path, symbol: str, *, limit: int = 30) -> dict:
 
         group_size = None
         if ctrl:
-            group_size = con.execute(
+            ctrl_size = con.execute(
                 "SELECT COUNT(*) FROM stock_controller WHERE controller_name = ?",
                 (ctrl[0]["controller_name"],),
             ).fetchone()[0]
+            # 集团层用第一大产业股东补齐披露口径差异，集团规模以 stock_group 为准
+            grp_size = con.execute(
+                "SELECT COUNT(*) FROM stock_group WHERE group_name = ?",
+                (ctrl[0]["controller_name"],),
+            ).fetchone()[0]
+            group_size = max(ctrl_size, grp_size)
             ctrl[0]["layer_label"] = _LAYER_LABEL.get(ctrl[0]["layer"], ctrl[0]["layer"])
             ctrl[0]["group_size"] = group_size
     finally:

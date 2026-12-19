@@ -3,7 +3,8 @@
  *
  * 数据只消费后端 `/api/equity/*`（读 data/equity/graph.sqlite），前端不重算关系与权重：
  *   controller      同一实控人（产业/个人，权重按集团规模 1.0 / 0.75 / 0.4）
- *   controller_gov  同一国资实控人（同分档 ×0.5，超 60 只不生成 peer）
+ *   controller_gov  同一国资实控人（同分档 ×0.5，超 60 只只保留同行业弱边）
+ *   group           同集团（实控人口径不一致时，用第一大产业股东补齐集团归属）
  *   holder          共同产业股东（0.6/√(成员数-1)，通道/QFII/产品/国资不参与）
  * 权限口径与财务分析一致（Cap.FINANCIAL）：关系由 F10 股东数据派生。
  */
@@ -38,6 +39,7 @@ const cardCls =
 const LAYER_STYLE: Record<string, string> = {
   controller: 'border-accent/35 bg-accent/10 text-accent',
   controller_gov: 'border-warning/35 bg-warning/10 text-warning',
+  group: 'border-accent/25 bg-accent/5 text-accent/90',
   holder: 'border-border bg-elevated/60 text-secondary',
 }
 
@@ -303,7 +305,7 @@ export function EquityLink() {
     <>
       <PageHeader
         title="股权关联"
-        subtitle="同实控人 / 同国资实控人 / 共同产业股东 · 关系来自东方财富 F10 十大股东"
+        subtitle="同实控人 / 同国资实控人 / 同集团 / 共同产业股东 · 关系来自东方财富 F10 十大股东"
         right={headRight}
       />
 
@@ -483,7 +485,7 @@ export function EquityLink() {
                   <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
                   <span>
                     关联度只是关系强度（集团规模、共同股东数量、是否同行业），不代表涨跌相关性；
-                    同国资实控人分组在关联度上已折半，超过 60 只的国资集团不生成关联。
+                    同国资实控人分组在关联度上已折半；超过 60 只的国资集团只保留同行业弱关联；同集团用第一大产业股东补齐披露口径差异。
                   </span>
                 </div>
               </div>

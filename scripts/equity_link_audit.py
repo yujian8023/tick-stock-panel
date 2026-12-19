@@ -34,10 +34,16 @@ import polars as pl
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.services.equity_graph import _norm, classify_holder  # noqa: E402
+from app.services.equity_graph import (  # noqa: E402
+    _group_layer,
+    _norm,
+    _with_node_type,
+    classify_holder,
+    group_anchors,
+)
 
 SEED = 20261219
-SAMPLE = {"controller": 100, "controller_gov": 100, "holder": 50}
+SAMPLE = {"controller": 100, "controller_gov": 100, "group": 100, "holder": 50}
 CORR_DAYS = 120
 CORR_CAP = 250
 BASE_SAME_IND = 2000
@@ -110,21 +116,60 @@ def _expected_controller(ctrl: pl.DataFrame, industry: dict[str, str]) -> dict[t
         ctype = rows[0][1]
         layer = "controller_gov" if ctype == "gov" else "controller"
         n = len(syms)
-        if layer == "controller_gov" and n > 60:
-            continue
+        mega_gov = layer == "controller_gov" and n > 60
         tier = 1.0 if n <= 10 else (0.75 if n <= 30 else 0.4)
         base = tier * (0.5 if ctype == "gov" else 1.0)
         for a, b in combinations(syms, 2):
             same_ind = bool(industry.get(a)) and industry.get(a) == industry.get(b)
+            if mega_gov and not same_ind:
+                continue
+            weight = round(min(1.0, base + (0.2 if same_ind else 0.0)), 3)
+            if mega_gov:
+                weight = min(weight, 0.3)
             out[(a, b, layer, name)] = {
                 "layer": layer,
-                "weight": round(min(1.0, base + (0.2 if same_ind else 0.0)), 3),
+                "weight": weight,
+                "mega_gov": mega_gov,
                 "name": name,
                 "group_size": n,
                 "same_ind": same_ind,
                 "controller_type": ctype,
                 "max_ratio": max((r[2] or 0.0) for r in rows),
             }
+    return out
+
+
+def _expected_group(
+    ctrl: pl.DataFrame,
+    holders: pl.DataFrame,
+    industry: dict[str, str],
+    taken: set[tuple[str, str]],
+) -> dict[tuple, dict]:
+    """集团层：与 equity_graph 用同一套锚点与建边函数重算，避免审计口径漂移。"""
+    if "layer" not in ctrl.columns:
+        ctrl = ctrl.with_columns(
+            pl.when(pl.col("controller_type") == "gov")
+            .then(pl.lit("controller_gov"))
+            .otherwise(pl.lit("controller"))
+            .alias("layer")
+        )
+    anchors = group_anchors(ctrl, _with_node_type(holders))
+    size: dict[str, int] = defaultdict(int)
+    for rec in anchors:
+        size[rec["group"]] += 1
+    rows, _ = _group_layer(anchors, industry, taken)
+    out: dict[tuple, dict] = {}
+    for a, b, layer, evidence, weight in rows:
+        name = evidence.split("：", 1)[1].split("（", 1)[0]
+        same_ind = bool(industry.get(a)) and industry.get(a) == industry.get(b)
+        out[(a, b, layer, name)] = {
+            "layer": "group",
+            "weight": weight,
+            "name": name,
+            "group_size": size.get(name, 0),
+            "same_ind": same_ind,
+            "anchor_source": "top_holder" if "第一大股东" in evidence else "controller",
+        }
     return out
 
 
@@ -193,7 +238,15 @@ def _flags(sample: dict, layer: str, expected: dict, names: dict[str, str], node
     if expected.get("name") and _norm(expected["name"]) not in _norm(sample["evidence"]):
         errors.append("evidence_mismatch")
 
-    if layer in {"controller", "controller_gov"}:
+    if layer == "group":
+        name = expected.get("name") or ""
+        if expected.get("group_size", 0) > 30:
+            risks.append("huge_group")
+        if expected.get("anchor_source") == "top_holder":
+            info.append("group_via_top_holder")
+        if "," in name or "、" in name:
+            risks.append("joint_controller")
+    elif layer in {"controller", "controller_gov"}:
         ratio = expected.get("max_ratio")
         if ratio is None:
             info.append("controller_ratio_missing")
@@ -255,9 +308,13 @@ def structural_audit(
     node_types = _stored_node_types(data_dir)
     expected_ctrl = _expected_controller(ctrl, industry)
     expected_holder, nodes = _expected_holder(holders, industry)
+    taken = {(a, b) if a < b else (b, a) for a, b, _layer, _n in expected_ctrl}
+    expected_group = _expected_group(ctrl, holders, industry, taken)
 
     expected_list: dict[tuple, list[dict]] = defaultdict(list)
-    for (a, b, layer, _name), val in {**expected_ctrl, **expected_holder}.items():
+    for (a, b, layer, _name), val in {
+        **expected_ctrl, **expected_holder, **expected_group
+    }.items():
         expected_list[(a, b, layer)].append(val)
     stored_groups: dict[tuple, list[dict]] = defaultdict(list)
     for row in stored:
@@ -335,7 +392,9 @@ def structural_audit(
     def suspicion(row: dict) -> tuple:
         exp = _match_expected(row, expected_list)
         score = 0
-        if row["layer"] == "holder":
+        if row["layer"] == "group":
+            score += 1 if (exp.get("group_size", 0) > 30) else 0
+        elif row["layer"] == "holder":
             score += max(0, exp.get("group_size", 0) - 10)
             score += 1 if (exp.get("total_ratio") or 0) < 1 else 0
             score += 2 if (exp.get("name") or "") in CHANNEL_LIKE else 0
@@ -489,7 +548,8 @@ def correlation_audit(
         same_ind = bool(industry.get(a)) and industry.get(a) == industry.get(b)
         key = f"{row['layer']}_{'same' if same_ind else 'cross'}_ind"
         if key not in {"controller_same_ind", "controller_cross_ind", "controller_gov_same_ind",
-                       "controller_gov_cross_ind", "holder_same_ind", "holder_cross_ind"}:
+                       "controller_gov_cross_ind", "group_same_ind", "group_cross_ind",
+                       "holder_same_ind", "holder_cross_ind"}:
             continue
         buckets[key].append(row)
 
@@ -599,10 +659,10 @@ def correlation_audit(
         return out
 
     comparisons = {}
-    for key in ("controller_same_ind", "controller_gov_same_ind", "holder_same_ind"):
+    for key in ("controller_same_ind", "controller_gov_same_ind", "group_same_ind", "holder_same_ind"):
         if measured.get(key, {}).get("values") and measured["baseline_same_ind"]["values"]:
             comparisons[key] = boot_diff(measured["baseline_same_ind"], measured[key])
-    for key in ("controller_cross_ind", "controller_gov_cross_ind", "holder_cross_ind"):
+    for key in ("controller_cross_ind", "controller_gov_cross_ind", "group_cross_ind", "holder_cross_ind"):
         if measured.get(key, {}).get("values") and measured["baseline_cross_ind"]["values"]:
             comparisons[key] = boot_diff(measured["baseline_cross_ind"], measured[key])
 
