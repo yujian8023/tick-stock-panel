@@ -312,7 +312,7 @@ export function EquityLink() {
     <>
       <PageHeader
         title="股权关联"
-        subtitle="同实控人 / 同国资实控人 / 同集团 / 共同产业股东 / 资管·创投持仓（低置信） · 关系来自东方财富 F10 十大股东"
+        subtitle="同实控人 / 同国资实控人 / 同集团 / 同国企集团 / 共同产业股东 / 资管·创投持仓（低置信） · 关系来自东方财富 F10 十大股东"
         right={headRight}
       />
 
