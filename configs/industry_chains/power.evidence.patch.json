@@ -1,6 +1,6 @@
 {
  "601985.SH": {
-  "src/nuclear_op": {
+  "src/gen_operator": {
    "suggested_evidence": "solid",
    "matched_ratio": 0.8129,
    "hits": [
@@ -12,7 +12,102 @@
   }
  },
  "003816.SZ": {
-  "src/nuclear_op": {
+  "src/gen_operator": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9591,
+   "hits": [
+    "销售电力 95.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600900.SH": {
+  "src/gen_operator": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8491,
+   "hits": [
+    "境内水电行业 84.9%"
+   ],
+   "report_date": "2026-03-31",
+   "reviewed": false
+  }
+ },
+ "600025.SH": {
+  "src/gen_operator": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9014,
+   "hits": [
+    "水力发电 90.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600886.SH": {
+  "src/gen_operator": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600674.SH": {
+  "src/gen_operator": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600011.SH": {
+  "src/gen_operator": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600027.SH": {
+  "src/gen_operator": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1297,
+   "hits": [
+    "供热 13.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600795.SH": {
+  "src/gen_operator": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9014,
+   "hits": [
+    "火力发电产品 83.0%",
+    "水力发电产品 7.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600023.SH": {
+  "src/gen_operator": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9253,
+   "hits": [
+    "售电收入 82.4%",
+    "供热收入 10.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "000543.SZ": {
+  "src/gen_operator": {
    "suggested_evidence": "concept",
    "matched_ratio": 0.0,
    "hits": [],
@@ -31,9 +126,11 @@
  },
  "002438.SZ": {
   "src/nuclear_equip": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0444,
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3583,
    "hits": [
+    "蝶阀 22.3%",
+    "球阀 9.1%",
     "非标阀门 4.4%"
    ],
    "report_date": "2026-06-30",
@@ -54,14 +151,28 @@
  },
  "002318.SZ": {
   "src/nuclear_equip": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0,
-   "hits": [],
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6605,
+   "hits": [
+    "无缝管 47.4%",
+    "焊接管 18.6%"
+   ],
    "report_date": "2026-06-30",
    "reviewed": false
   }
  },
  "000922.SZ": {
+  "src/nuclear_equip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.0,
+   "hits": [
+    "电动机 100.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "601106.SH": {
   "src/nuclear_equip": {
    "suggested_evidence": "concept",
    "matched_ratio": 0.0,
@@ -70,8 +181,31 @@
    "reviewed": false
   }
  },
- "600875.SH": {
-  "src/gas_turbine": {
+ "002366.SZ": {
+  "src/nuclear_equip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1962,
+   "hits": [
+    "反应堆一回路主管道 19.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603699.SH": {
+  "src/nuclear_equip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9934,
+   "hits": [
+    "阀门及零件 95.9%",
+    "铸件及锻件 3.4%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "603169.SH": {
+  "src/nuclear_equip": {
    "suggested_evidence": "concept",
    "matched_ratio": 0.0,
    "hits": [],
@@ -79,11 +213,40 @@
    "reviewed": false
   }
  },
+ "300470.SZ": {
+  "src/nuclear_equip": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5437,
+   "hits": [
+    "其中:分部1-机械密封 34.8%",
+    "其中:分部1-机械密封辅助系统 11.9%",
+    "其中:分部1-特种阀门 7.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600875.SH": {
+  "src/gas_turbine": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 1.3766,
+   "hits": [
+    "能源装备制造 76.2%",
+    "其中:能源装备制造-煤电 38.7%",
+    "其中:能源装备制造-风电 13.7%",
+    "其中:能源装备制造-气电 9.0%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
  "601727.SH": {
   "src/gas_turbine": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0,
-   "hits": [],
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5772,
+   "hits": [
+    "能源装备 57.7%"
+   ],
    "report_date": "2026-06-30",
    "reviewed": false
   }
@@ -101,9 +264,11 @@
  },
  "603308.SH": {
   "src/gas_turbine": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0,
-   "hits": [],
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3762,
+   "hits": [
+    "泵及阀门零件 37.6%"
+   ],
    "report_date": "2026-06-30",
    "reviewed": false
   }
@@ -121,9 +286,13 @@
  },
  "300034.SZ": {
   "src/gas_turbine": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0,
-   "hits": [],
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9961,
+   "hits": [
+    "铸造合金制品 59.6%",
+    "变形合金制品 27.8%",
+    "新型合金制品 12.2%"
+   ],
    "report_date": "2026-06-30",
    "reviewed": false
   }
@@ -131,10 +300,11 @@
  "300855.SZ": {
   "src/gas_turbine": {
    "suggested_evidence": "solid",
-   "matched_ratio": 0.4444,
+   "matched_ratio": 0.4941,
    "hits": [
     "变形高温合金 26.8%",
-    "铸造高温合金 17.7%"
+    "铸造高温合金 17.7%",
+    "其他合金制品 5.0%"
    ],
    "report_date": "2026-06-30",
    "reviewed": false
@@ -149,6 +319,17 @@
     "航空航天锻件收入 23.9%",
     "石化锻件收入 12.3%",
     "其他类锻件收入 8.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600399.SH": {
+  "src/gas_turbine": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.226,
+   "hits": [
+    "高温合金 22.6%"
    ],
    "report_date": "2026-06-30",
    "reviewed": false
@@ -186,6 +367,98 @@
     "风电机组销售 90.0%"
    ],
    "report_date": "2026-09-30",
+   "reviewed": false
+  }
+ },
+ "300443.SZ": {
+  "src/wind": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6485,
+   "hits": [
+    "风电轴类(含锻造和铸造) 64.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300850.SZ": {
+  "src/wind": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.8759,
+   "hits": [
+    "风电类轴承及配套产品 87.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603218.SH": {
+  "src/wind": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002487.SZ": {
+  "src/wind": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9455,
+   "hits": [
+    "风电装备产品 94.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002531.SZ": {
+  "src/wind": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6343,
+   "hits": [
+    "风电陆上装备 40.2%",
+    "风电海工装备 23.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002080.SZ": {
+  "src/wind": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3432,
+   "hits": [
+    "风电叶片 34.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603606.SH": {
+  "src/wind": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600522.SH": {
+  "src/wind": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "600487.SH": {
+  "src/wind": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2025-12-31",
    "reviewed": false
   }
  },
@@ -246,8 +519,20 @@
    "reviewed": false
   }
  },
- "600406.SH": {
-  "grid/uhv": {
+ "300763.SZ": {
+  "src/solar": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9408,
+   "hits": [
+    "组串式逆变器及配套产品 77.0%",
+    "户用光伏发电系统 17.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "605117.SH": {
+  "src/solar": {
    "suggested_evidence": "concept",
    "matched_ratio": 0.0,
    "hits": [],
@@ -255,11 +540,72 @@
    "reviewed": false
   }
  },
+ "688390.SH": {
+  "src/solar": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.3956,
+   "hits": [
+    "光伏并网逆变器 28.8%",
+    "光伏储能逆变器 10.8%"
+   ],
+   "report_date": "2025-12-31",
+   "reviewed": false
+  }
+ },
+ "688599.SH": {
+  "src/solar": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.5563,
+   "hits": [
+    "光伏产品 55.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688223.SH": {
+  "src/solar": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9255,
+   "hits": [
+    "光伏产品 92.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300118.SZ": {
+  "src/solar": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9832,
+   "hits": [
+    "太阳能电池及组件 51.9%",
+    "太阳能电站EPC与转让 27.3%",
+    "储能系统、灯具及辅助光伏产品 16.8%",
+    "光伏电站电费收入 2.4%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600406.SH": {
+  "grid/automation": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.4792,
+   "hits": [
+    "电网智能 47.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
  "000400.SZ": {
   "grid/uhv": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0677,
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.6165,
    "hits": [
+    "智能变配电系统 28.8%",
+    "智能电表 26.0%",
     "直流输电系统 6.8%"
    ],
    "report_date": "2026-06-30",
@@ -268,9 +614,10 @@
  },
  "600312.SH": {
   "grid/uhv": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0842,
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9166,
    "hits": [
+    "输配电设备 83.2%",
     "开关全生命周期 8.4%"
    ],
    "report_date": "2026-06-30",
@@ -288,8 +635,41 @@
    "reviewed": false
   }
  },
- "600089.SH": {
+ "600550.SH": {
   "grid/uhv": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002606.SZ": {
+  "grid/uhv": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9821,
+   "hits": [
+    "悬瓷绝缘子 82.3%",
+    "复合绝缘子 12.3%",
+    "支柱绝缘子 3.6%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "603530.SH": {
+  "grid/uhv": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.081,
+   "hits": [
+    "输配电线路复合外绝缘 8.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600089.SH": {
+  "grid/transformer": {
    "suggested_evidence": "concept",
    "matched_ratio": 0.0,
    "hits": [],
@@ -299,18 +679,22 @@
  },
  "688676.SH": {
   "grid/transformer": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0,
-   "hits": [],
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9011,
+   "hits": [
+    "电气设备系列产品 90.1%"
+   ],
    "report_date": "2026-06-30",
    "reviewed": false
   }
  },
  "002922.SZ": {
   "grid/transformer": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0,
-   "hits": [],
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7138,
+   "hits": [
+    "变压设备产品 71.4%"
+   ],
    "report_date": "2026-06-30",
    "reviewed": false
   }
@@ -348,8 +732,19 @@
    "reviewed": false
   }
  },
- "601126.SH": {
-  "grid/automation": {
+ "603861.SH": {
+  "grid/transformer": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1966,
+   "hits": [
+    "变压器 19.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002706.SZ": {
+  "grid/transformer": {
    "suggested_evidence": "concept",
    "matched_ratio": 0.0,
    "hits": [],
@@ -357,13 +752,46 @@
    "reviewed": false
   }
  },
+ "601877.SH": {
+  "grid/transformer": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "600885.SH": {
+  "grid/transformer": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9168,
+   "hits": [
+    "继电器产品 91.7%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "601126.SH": {
+  "grid/automation": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7589,
+   "hits": [
+    "二次设备 75.9%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
  "000682.SZ": {
   "grid/automation": {
    "suggested_evidence": "solid",
-   "matched_ratio": 0.2206,
+   "matched_ratio": 0.9075,
    "hits": [
+    "智能配用电业务 65.2%",
     "输变电自动化业务 12.9%",
-    "调度及云化业务 9.1%"
+    "调度及云化业务 9.1%",
+    "综合能源及虚拟电厂 3.5%"
    ],
    "report_date": "2026-06-30",
    "reviewed": false
@@ -383,14 +811,35 @@
    "reviewed": false
   }
  },
+ "600131.SH": {
+  "grid/automation": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002090.SZ": {
+  "grid/automation": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.712,
+   "hits": [
+    "配用电自动化装置及系统 24.2%",
+    "发电厂电气自动化装置及系统 23.9%",
+    "变电站综合自动化装置及系统 23.1%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
  "300750.SZ": {
   "sto/bess": {
    "suggested_evidence": "solid",
-   "matched_ratio": 0.954,
+   "matched_ratio": 0.8861,
    "hits": [
     "动力电池系统 69.4%",
-    "储能电池系统 19.2%",
-    "电池材料及回收、矿产资源 6.8%"
+    "储能电池系统 19.2%"
    ],
    "report_date": "2026-06-30",
    "reviewed": false
@@ -399,12 +848,9 @@
  "300014.SZ": {
   "sto/bess": {
    "suggested_evidence": "solid",
-   "matched_ratio": 0.9991,
+   "matched_ratio": 0.3303,
    "hits": [
-    "动力电池 37.8%",
-    "储能电池 33.0%",
-    "电池材料 15.0%",
-    "消费电池 14.0%"
+    "储能电池 33.0%"
    ],
    "report_date": "2026-06-30",
    "reviewed": false
@@ -412,11 +858,9 @@
  },
  "300438.SZ": {
   "sto/bess": {
-   "suggested_evidence": "solid",
-   "matched_ratio": 0.9378,
-   "hits": [
-    "锂离子电池 93.8%"
-   ],
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
    "report_date": "2026-06-30",
    "reviewed": false
   }
@@ -424,10 +868,52 @@
  "688063.SH": {
   "sto/bess": {
    "suggested_evidence": "solid",
-   "matched_ratio": 0.9889,
+   "matched_ratio": 0.8547,
    "hits": [
-    "储能电池系统 85.5%",
-    "轻型动力电池及其他 13.4%"
+    "储能电池系统 85.5%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002594.SZ": {
+  "sto/bess": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "002074.SZ": {
+  "sto/bess": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9464,
+   "hits": [
+    "动力电池系统 81.4%",
+    "储能电池系统 13.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688248.SH": {
+  "sto/bess": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.1679,
+   "hits": [
+    "储能系统技术服务 16.8%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "688411.SH": {
+  "sto/bess": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9911,
+   "hits": [
+    "储能系统 99.1%"
    ],
    "report_date": "2026-06-30",
    "reviewed": false
@@ -435,9 +921,11 @@
  },
  "300693.SZ": {
   "sto/pcs": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0,
-   "hits": [],
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.2182,
+   "hits": [
+    "新能源电能变换设备 21.8%"
+   ],
    "report_date": "2026-06-30",
    "reviewed": false
   }
@@ -466,9 +954,11 @@
  },
  "603063.SH": {
   "sto/pcs": {
-   "suggested_evidence": "concept",
-   "matched_ratio": 0.0,
-   "hits": [],
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.7693,
+   "hits": [
+    "新能源电控业务 76.9%"
+   ],
    "report_date": "2026-06-30",
    "reviewed": false
   }
@@ -593,6 +1083,15 @@
    "reviewed": false
   }
  },
+ "300491.SZ": {
+  "load/ups": {
+   "suggested_evidence": "concept",
+   "matched_ratio": 0.0,
+   "hits": [],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
  "300442.SZ": {
   "load/idc_operator": {
    "suggested_evidence": "solid",
@@ -639,6 +1138,29 @@
    "hits": [
     "互联网数据中心服务业 98.8%",
     "算力业务 0.3%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300383.SZ": {
+  "load/idc_operator": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9896,
+   "hits": [
+    "云计算及相关服务 63.8%",
+    "IDC及其增值服务 35.2%"
+   ],
+   "report_date": "2026-06-30",
+   "reviewed": false
+  }
+ },
+ "300738.SZ": {
+  "load/idc_operator": {
+   "suggested_evidence": "solid",
+   "matched_ratio": 0.9456,
+   "hits": [
+    "IDC及其他互联网综合服务 94.6%"
    ],
    "report_date": "2026-06-30",
    "reviewed": false

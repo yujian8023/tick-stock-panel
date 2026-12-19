@@ -1,19 +1,19 @@
 {
   "chain_id": "power",
   "name": "全球电力产业链",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "status": "draft",
   "updated_at": "2026-12-19",
   "chain_tier": "main",
   "views": [
     "tier"
   ],
-  "notes": "全球电力链按「源 / 网·储 / 荷」三段组织：发电侧决定电从哪来，输配与调节把电送到机柜，用电侧是 AI 的真实负荷。资产运营环节（核电运营、IDC 运营）三高不适用——利润由电价、折旧与上架率决定，毛利率不是有效比较口径。A 股逐条核东财 F10 主营构成，海外仅作位置参考。",
+  "notes": "全球电力链按「源 / 网·储 / 荷」三段组织：发电侧决定电从哪来，输配与调节把电送到机柜，用电侧是 AI 的真实负荷。资产运营环节（发电运营、IDC 运营）三高不适用——利润由电价、折旧与上架率决定，毛利率不是有效比较口径。A 股逐条核东财 F10 主营构成，海外仅作位置参考。",
   "tiers": [
     {
       "key": "up",
       "label": "源 · 发电侧",
-      "hint": "核电、燃机、风电、光伏，决定电从哪来、单位成本多少",
+      "hint": "核电、水电、火电、燃机、风电、光伏，决定电从哪来、单位成本多少",
       "flow": "电上网"
     },
     {
@@ -32,15 +32,15 @@
   "draft_fields": [],
   "nodes": [
     {
-      "node_id": "src/nuclear_op",
-      "name": "核电与 SMR 运营",
+      "node_id": "src/gen_operator",
+      "name": "发电运营 · 核电 / 水电 / 火电",
       "tier": "up",
       "level": 0,
       "order": 1,
-      "positioning": "基荷电源里最稳的一块，AI 数据中心签长协的首选；SMR 是 2030 年前后的新增量",
+      "positioning": "卖电的资产端：核电给基荷与长协，水电给低成本调节，火电给调峰与容量支撑；AI 用电增量的最终落点是这三类机组的利用小时与电价",
       "localization": "partial",
       "moat_score": 72,
-      "moat": "厂址、环评与并网许可是硬门槛，运营牌照稀缺；SMR 还多一道设计认证（NRC/IAEA）",
+      "moat": "厂址、环评与并网许可是硬门槛，牌照与存量机组稀缺；新建周期十年起，SMR 是 2030 年前后的增量",
       "substitution": {
         "stage": "partial",
         "note": ""
@@ -48,7 +48,7 @@
       "verify": "",
       "metric_scope": "asset",
       "sangao_scope": "na",
-      "sangao_note": "利润由上网电价、利用小时与折旧决定，毛利率不是有效比较口径"
+      "sangao_note": "利润由上网电价、来水与煤价、利用小时与折旧决定，毛利率不是有效比较口径"
     },
     {
       "node_id": "src/nuclear_equip",
@@ -292,12 +292,12 @@
   "edges": [
     {
       "src": "src/nuclear_equip",
-      "dst": "src/nuclear_op",
+      "dst": "src/gen_operator",
       "relation": "supply",
       "note": "核级部件供给机组"
     },
     {
-      "src": "src/nuclear_op",
+      "src": "src/gen_operator",
       "dst": "grid/uhv",
       "relation": "supply",
       "note": "基荷电上网"
@@ -391,7 +391,7 @@
     {
       "symbol": "601985.SH",
       "name": "中国核电",
-      "node_id": "src/nuclear_op",
+      "node_id": "src/gen_operator",
       "role": "leader",
       "evidence": "solid",
       "evidence_ref": "东财F10·2026-06-30主营：核电80.2% / 光伏10.1% / 风电6.8%",
@@ -403,7 +403,7 @@
     {
       "symbol": "003816.SZ",
       "name": "中国广核",
-      "node_id": "src/nuclear_op",
+      "node_id": "src/gen_operator",
       "role": "member",
       "evidence": "solid",
       "evidence_ref": "东财F10·2026-06-30主营：销售电力95.9% / 提供劳务2.1% / 商品销售及其他1.1%",
@@ -413,23 +413,155 @@
       "updated_at": "2026-12-19"
     },
     {
+      "symbol": "600900.SH",
+      "name": "长江电力",
+      "node_id": "src/gen_operator",
+      "role": "leader",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-03-31主营：境内水电行业84.9% / 其他行业14.8% / 其他(补充)0.3%",
+      "report_date": "2026-03-31",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "600025.SH",
+      "name": "华能水电",
+      "node_id": "src/gen_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：水力发电90.1% / 光伏发电7.5% / 其他1.6%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "600886.SH",
+      "name": "国投电力",
+      "node_id": "src/gen_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：电力92.3% / 其他7.7%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "600674.SH",
+      "name": "川投能源",
+      "node_id": "src/gen_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：电力业务89.4% / 非电力业务10.6%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "600011.SH",
+      "name": "华能国际",
+      "node_id": "src/gen_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：电力热力收入95.7% / 其他收入3.5% / 租赁收入0.5%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "600027.SH",
+      "name": "华电国际",
+      "node_id": "src/gen_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：发电85.7% / 供热13.0% / 售煤及其他0.8%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "600795.SH",
+      "name": "国电电力",
+      "node_id": "src/gen_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：火力发电产品83.0% / 新能源发电产品8.7% / 水力发电产品7.1%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "600023.SH",
+      "name": "浙能电力",
+      "node_id": "src/gen_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：售电收入82.4% / 供热收入10.1% / 其他(补充)4.2%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "002015.SZ",
+      "name": "协鑫能科",
+      "node_id": "src/gen_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-09-30主营：电力销售49.0% / 热力销售25.1% / 能源服务21.3%",
+      "report_date": "2026-09-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "001896.SZ",
+      "name": "豫能控股",
+      "node_id": "src/gen_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：火力发电及供热87.7% / 煤炭销售及运输业务6.6% / 风力发电2.5%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "000543.SZ",
+      "name": "皖能电力",
+      "node_id": "src/gen_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：电力及相关83.4% / 煤炭12.9% / 运输1.9%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
       "symbol": "601611.SH",
       "name": "中国核建",
-      "node_id": "src/nuclear_op",
+      "node_id": "src/nuclear_equip",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以工程业务为主，本环节占比待补",
+      "evidence_ref": "东财F10·2026-06-30 仅按「工程业务」等非产品维度披露，看不到产品占比，需用年报补",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
       "updated_at": "2026-12-19",
-      "pending_reason": "generic"
+      "pending_reason": "dimension_missing"
     },
     {
       "symbol": "002438.SZ",
       "name": "江苏神通",
       "node_id": "src/nuclear_equip",
-      "role": "member",
+      "role": "leader",
       "evidence": "solid",
       "evidence_ref": "东财F10·2026-06-30主营：节能服务行业24.2% / 法兰及锻件22.5% / 蝶阀22.3%",
       "report_date": "2026-06-30",
@@ -466,8 +598,70 @@
       "name": "佳电股份",
       "node_id": "src/nuclear_equip",
       "role": "member",
+      "evidence": "pending",
+      "evidence_ref": "东财F10·2026-06-30 仅按「电动机」等非产品维度披露，看不到产品占比，需用年报补",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19",
+      "pending_reason": "dimension_missing"
+    },
+    {
+      "symbol": "601106.SH",
+      "name": "中国一重",
+      "node_id": "src/nuclear_equip",
+      "role": "member",
       "evidence": "solid",
-      "evidence_ref": "东财F10·2026-06-30主营：电动机100.0%",
+      "evidence_ref": "东财F10·2026-06-30主营：其他-总包及服务31.8% / 高端装备28.0% / 核能设备16.3%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "002366.SZ",
+      "name": "台海核电",
+      "node_id": "src/nuclear_equip",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：锻造产品52.7% / 反应堆一回路主管道19.6% / 石化装备产品13.8%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "603699.SH",
+      "name": "纽威股份",
+      "node_id": "src/nuclear_equip",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2025-12-31主营：阀门及零件95.9% / 铸件及锻件3.4% / 其他主营业务0.7%",
+      "report_date": "2025-12-31",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "603169.SH",
+      "name": "兰石重装",
+      "node_id": "src/nuclear_equip",
+      "role": "member",
+      "evidence": "pending",
+      "evidence_ref": "东财F10·2026-06-30主营以传统能源装备为主，本环节占比待补",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19",
+      "pending_reason": "generic"
+    },
+    {
+      "symbol": "300470.SZ",
+      "name": "中密控股",
+      "node_id": "src/nuclear_equip",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：其他主营业务99.8% / 其中:分部1-机械密封34.8% / 其中:分部1-干气密封及控制系统18.4%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -570,6 +764,18 @@
       "updated_at": "2026-12-19"
     },
     {
+      "symbol": "600399.SH",
+      "name": "抚顺特钢",
+      "node_id": "src/gas_turbine",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：合金结构钢27.4% / 不锈钢23.7% / 高温合金22.6%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
       "symbol": "002202.SZ",
       "name": "金风科技",
       "node_id": "src/wind",
@@ -601,6 +807,90 @@
       "evidence": "solid",
       "evidence_ref": "东财F10·2026-09-30主营：风电机组销售90.0% / 新能源电站EPC总承包5.8% / 其他2.8%",
       "report_date": "2026-09-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "300443.SZ",
+      "name": "金雷股份",
+      "node_id": "src/wind",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：风电轴类(含锻造和铸造)64.8% / 其他精密轴类21.1% / 其他14.0%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "300850.SZ",
+      "name": "新强联",
+      "node_id": "src/wind",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：风电类轴承及配套产品87.6% / 其他6.3% / 其他工业轴承类产品2.8%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "603218.SH",
+      "name": "日月股份",
+      "node_id": "src/wind",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：球墨铸铁类产品95.8% / 其他类产品3.5% / 其他(补充)0.8%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "002487.SZ",
+      "name": "大金重工",
+      "node_id": "src/wind",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：风电装备产品94.5% / 新能源发电3.8% / 其他(补充)1.6%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "002531.SZ",
+      "name": "天顺风能",
+      "node_id": "src/wind",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：风电陆上装备40.2% / 发电30.4% / 风电海工装备23.2%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "002080.SZ",
+      "name": "中材科技",
+      "node_id": "src/wind",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：风电叶片34.3% / 玻璃纤维及制品29.5% / 锂电池隔膜13.4%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "603606.SH",
+      "name": "东方电缆",
+      "node_id": "src/wind",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：电力工程与装备线缆50.3% / 海底电缆与高压电缆40.8% / 海洋装备与工程运维8.7%",
+      "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
       "updated_at": "2026-12-19"
@@ -666,6 +956,79 @@
       "updated_at": "2026-12-19"
     },
     {
+      "symbol": "300763.SZ",
+      "name": "锦浪科技",
+      "node_id": "src/solar",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：组串式逆变器及配套产品77.0% / 户用光伏发电系统17.1% / 新能源电力生产6.6%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "605117.SH",
+      "name": "德业股份",
+      "node_id": "src/solar",
+      "role": "member",
+      "evidence": "pending",
+      "evidence_ref": "东财F10·2026-06-30 仅按「销售商品」等非产品维度披露，看不到产品占比，需用年报补",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19",
+      "pending_reason": "dimension_missing"
+    },
+    {
+      "symbol": "688390.SH",
+      "name": "固德威",
+      "node_id": "src/solar",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2025-12-31主营：户用系统销售35.0% / 光伏并网逆变器28.8% / 储能电池17.4%",
+      "report_date": "2025-12-31",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "688599.SH",
+      "name": "天合光能",
+      "node_id": "src/solar",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：光伏产品55.6% / 系统解决方案30.0% / 储能业务7.7%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "688223.SH",
+      "name": "晶科能源",
+      "node_id": "src/solar",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：光伏产品92.5% / 其他7.4% / 租赁0.0%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "300118.SZ",
+      "name": "东方日升",
+      "node_id": "src/solar",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：太阳能电池及组件51.9% / 太阳能电站EPC与转让27.3% / 储能系统、灯具及辅助光伏产品16.8%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
       "symbol": "600406.SH",
       "name": "国电南瑞",
       "node_id": "grid/automation",
@@ -714,17 +1077,52 @@
       "updated_at": "2026-12-19"
     },
     {
+      "symbol": "600550.SH",
+      "name": "保变电气",
+      "node_id": "grid/uhv",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：输变电产品99.0% / 材料销售0.8% / 其他0.2%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "002606.SZ",
+      "name": "大连电瓷",
+      "node_id": "grid/uhv",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：悬瓷绝缘子82.3% / 复合绝缘子12.3% / 支柱绝缘子3.6%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "603530.SH",
+      "name": "神马电力",
+      "node_id": "grid/uhv",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：变电站复合外绝缘73.3% / 橡胶密封件17.0% / 输配电线路复合外绝缘8.1%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
       "symbol": "600089.SH",
       "name": "特变电工",
       "node_id": "grid/transformer",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以电气设备产品为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：电气设备产品26.5% / 电线电缆产品19.2% / 新能源产品及工程16.9%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-19",
-      "pending_reason": "generic"
+      "updated_at": "2026-12-19"
     },
     {
       "symbol": "688676.SH",
@@ -787,6 +1185,55 @@
       "updated_at": "2026-12-19"
     },
     {
+      "symbol": "603861.SH",
+      "name": "白云电器",
+      "node_id": "grid/transformer",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：成套开关设备57.9% / 变压器19.7% / 电力电容器12.9%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "002706.SZ",
+      "name": "良信股份",
+      "node_id": "grid/transformer",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：配电电器63.3% / 终端电器20.5% / 控制电器13.4%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "601877.SH",
+      "name": "正泰电器",
+      "node_id": "grid/transformer",
+      "role": "member",
+      "evidence": "pending",
+      "evidence_ref": "东财F10·2026-06-30主营以光伏电站工程承包为主，本环节占比待补",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19",
+      "pending_reason": "low_share"
+    },
+    {
+      "symbol": "600885.SH",
+      "name": "宏发股份",
+      "node_id": "grid/transformer",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：继电器产品91.7% / 电气产品4.0% / 其他(补充)3.9%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
       "symbol": "601126.SH",
       "name": "四方股份",
       "node_id": "grid/automation",
@@ -817,6 +1264,30 @@
       "role": "member",
       "evidence": "solid",
       "evidence_ref": "东财F10·2026-06-30主营：配用电自动化47.3% / 变电站自动化15.5% / 电网调度自动化14.4%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "600131.SH",
+      "name": "国网信通",
+      "node_id": "grid/automation",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：数字化基础设施业务59.9% / 电力数字化应用业务18.1% / 企业数字化应用11.1%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "002090.SZ",
+      "name": "金智科技",
+      "node_id": "grid/automation",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：配用电自动化装置及系统24.2% / 发电厂电气自动化装置及系统23.9% / 变电站综合自动化装置及系统23.1%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -872,6 +1343,56 @@
       "updated_at": "2026-12-19"
     },
     {
+      "symbol": "002594.SZ",
+      "name": "比亚迪",
+      "node_id": "sto/bess",
+      "role": "member",
+      "evidence": "pending",
+      "evidence_ref": "东财F10·2026-06-30主营以汽车、汽车相关产品及其他产品为主，本环节占比待补",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19",
+      "pending_reason": "generic"
+    },
+    {
+      "symbol": "002074.SZ",
+      "name": "国轩高科",
+      "node_id": "sto/bess",
+      "role": "member",
+      "evidence": "pending",
+      "evidence_ref": "东财F10·2026-06-30主营以动力电池系统为主，本环节占比待补",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19",
+      "pending_reason": "low_share"
+    },
+    {
+      "symbol": "688248.SH",
+      "name": "南网科技",
+      "node_id": "sto/bess",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：试验检测及调试服务40.2% / 智能配用电设备22.0% / 储能系统技术服务16.8%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "688411.SH",
+      "name": "海博思创",
+      "node_id": "sto/bess",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：储能系统99.1% / 技术服务0.8% / 其他(补充)0.1%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
       "symbol": "300693.SZ",
       "name": "盛弘股份",
       "node_id": "sto/pcs",
@@ -900,13 +1421,12 @@
       "name": "智光电气",
       "node_id": "sto/pcs",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以数字能源技术及产品为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：数字能源技术及产品86.7% / 综合能源服务13.4%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-19",
-      "pending_reason": "generic"
+      "updated_at": "2026-12-19"
     },
     {
       "symbol": "603063.SH",
@@ -1000,13 +1520,12 @@
       "name": "麦格米特",
       "node_id": "load/dc_power",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以智慧生活为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：智慧生活42.2% / 电源30.4% / 新能源交通9.3%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-19",
-      "pending_reason": "generic"
+      "updated_at": "2026-12-19"
     },
     {
       "symbol": "300870.SZ",
@@ -1037,13 +1556,12 @@
       "name": "科华数据",
       "node_id": "load/ups",
       "role": "leader",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以新能源产品为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：新能源产品49.6% / 数据中心产品23.3% / IDC服务收入17.7%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-19",
-      "pending_reason": "generic"
+      "updated_at": "2026-12-19"
     },
     {
       "symbol": "002733.SZ",
@@ -1062,13 +1580,12 @@
       "name": "易事特",
       "node_id": "load/ups",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以储能产品及系统为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：储能产品及系统42.5% / 高端电源装备及数据中心40.4% / 新能源能源收入11.5%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-19",
-      "pending_reason": "generic"
+      "updated_at": "2026-12-19"
     },
     {
       "symbol": "300442.SZ",
@@ -1081,32 +1598,6 @@
       "market": "A",
       "has_quote": true,
       "updated_at": "2026-12-19"
-    },
-    {
-      "symbol": "002015.SZ",
-      "name": "协鑫能科",
-      "node_id": "load/idc_operator",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-09-30主营以电力销售为主，本环节占比待补",
-      "report_date": "2026-09-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-19",
-      "pending_reason": "generic"
-    },
-    {
-      "symbol": "001896.SZ",
-      "name": "豫能控股",
-      "node_id": "load/idc_operator",
-      "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以火力发电及供热为主，本环节占比待补",
-      "report_date": "2026-06-30",
-      "market": "A",
-      "has_quote": true,
-      "updated_at": "2026-12-19",
-      "pending_reason": "generic"
     },
     {
       "symbol": "600845.SH",
@@ -1128,6 +1619,30 @@
       "role": "member",
       "evidence": "solid",
       "evidence_ref": "东财F10·2026-06-30主营：互联网数据中心服务业98.8% / 解决方案0.9% / 算力业务0.3%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "300383.SZ",
+      "name": "光环新网",
+      "node_id": "load/idc_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：云计算及相关服务63.8% / IDC及其增值服务35.2% / 互联网宽带接入服务0.6%",
+      "report_date": "2026-06-30",
+      "market": "A",
+      "has_quote": true,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "300738.SZ",
+      "name": "奥飞数据",
+      "node_id": "load/idc_operator",
+      "role": "member",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：IDC及其他互联网综合服务94.6% / 分布式光伏节能服务5.5% / 分部间抵销-0.1%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -1170,9 +1685,9 @@
       "updated_at": "2026-12-19"
     },
     {
-      "symbol": "CEG.US",
-      "name": "Constellation Energy",
-      "node_id": "src/nuclear_op",
+      "symbol": "BWXT.US",
+      "name": "BWX Technologies",
+      "node_id": "src/nuclear_equip",
       "role": "reference",
       "evidence": "reference",
       "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
@@ -1182,9 +1697,117 @@
       "updated_at": "2026-12-19"
     },
     {
+      "symbol": "6502.T",
+      "name": "Toshiba",
+      "node_id": "src/nuclear_equip",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "JP",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "CEG.US",
+      "name": "Constellation Energy",
+      "node_id": "src/gen_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "US",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "IBE.MC",
+      "name": "Iberdrola",
+      "node_id": "src/gen_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "EU",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "ENEL.MI",
+      "name": "Enel",
+      "node_id": "src/gen_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "EU",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "D.US",
+      "name": "Dominion Energy",
+      "node_id": "src/gen_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "US",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "DUK.US",
+      "name": "Duke Energy",
+      "node_id": "src/gen_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "US",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "SO.US",
+      "name": "Southern Company",
+      "node_id": "src/gen_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "US",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "TLN.US",
+      "name": "Talen Energy",
+      "node_id": "src/gen_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "US",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "015760.KS",
+      "name": "Korea Electric Power",
+      "node_id": "src/gen_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "KR",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
       "symbol": "VST.US",
       "name": "Vistra",
-      "node_id": "src/nuclear_op",
+      "node_id": "src/gen_operator",
       "role": "reference",
       "evidence": "reference",
       "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
@@ -1196,7 +1819,7 @@
     {
       "symbol": "NEE.US",
       "name": "NextEra Energy",
-      "node_id": "src/nuclear_op",
+      "node_id": "src/gen_operator",
       "role": "reference",
       "evidence": "reference",
       "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
@@ -1208,7 +1831,7 @@
     {
       "symbol": "OKLO.US",
       "name": "Oklo",
-      "node_id": "src/nuclear_op",
+      "node_id": "src/gen_operator",
       "role": "reference",
       "evidence": "reference",
       "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
@@ -1220,7 +1843,7 @@
     {
       "symbol": "SMR.US",
       "name": "NuScale Power",
-      "node_id": "src/nuclear_op",
+      "node_id": "src/gen_operator",
       "role": "reference",
       "evidence": "reference",
       "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
@@ -1232,6 +1855,18 @@
     {
       "symbol": "VWS.CO",
       "name": "Vestas",
+      "node_id": "src/wind",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "EU",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "ORSTED.CO",
+      "name": "Orsted",
       "node_id": "src/wind",
       "role": "reference",
       "evidence": "reference",
@@ -1374,6 +2009,42 @@
       "updated_at": "2026-12-19"
     },
     {
+      "symbol": "006400.KS",
+      "name": "Samsung SDI",
+      "node_id": "sto/bess",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "KR",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "S92.DE",
+      "name": "SMA Solar",
+      "node_id": "sto/pcs",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "EU",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "SEDG.US",
+      "name": "SolarEdge",
+      "node_id": "sto/pcs",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "US",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
       "symbol": "BE.US",
       "name": "Bloom Energy",
       "node_id": "sto/fuel_cell",
@@ -1418,6 +2089,66 @@
       "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
       "report_date": null,
       "market": "EU",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "2308.TW",
+      "name": "Delta Electronics",
+      "node_id": "load/ups",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "TW",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "EQIX.US",
+      "name": "Equinix",
+      "node_id": "load/idc_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "US",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "DLR.US",
+      "name": "Digital Realty",
+      "node_id": "load/idc_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "US",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "GDS.US",
+      "name": "万国数据",
+      "node_id": "load/idc_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "US",
+      "has_quote": false,
+      "updated_at": "2026-12-19"
+    },
+    {
+      "symbol": "VNET.US",
+      "name": "世纪互联",
+      "node_id": "load/idc_operator",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "海外/未在 A 股上市，仅作位置参考，无行情与财务",
+      "report_date": null,
+      "market": "US",
       "has_quote": false,
       "updated_at": "2026-12-19"
     }

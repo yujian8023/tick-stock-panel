@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CHAIN_DIR = ROOT / "backend/app/configs/industry_chains"
 KW_DIR = ROOT / "configs/industry_chains"
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 UPDATED = "2026-12-19"
 
 # ---------------------------------------------------------------- 节点
@@ -30,10 +30,10 @@ UPDATED = "2026-12-19"
 NODES = [
     # ① 源 · 发电侧
     (
-        "src/nuclear_op", "核电与 SMR 运营", "up", 1,
-        "基荷电源里最稳的一块，AI 数据中心签长协的首选；SMR 是 2030 年前后的新增量",
-        "厂址、环评与并网许可是硬门槛，运营牌照稀缺；SMR 还多一道设计认证（NRC/IAEA）",
-        72, "asset", "na", "利润由上网电价、利用小时与折旧决定，毛利率不是有效比较口径",
+        "src/gen_operator", "发电运营 · 核电 / 水电 / 火电", "up", 1,
+        "卖电的资产端：核电给基荷与长协，水电给低成本调节，火电给调峰与容量支撑；AI 用电增量的最终落点是这三类机组的利用小时与电价",
+        "厂址、环评与并网许可是硬门槛，牌照与存量机组稀缺；新建周期十年起，SMR 是 2030 年前后的增量",
+        72, "asset", "na", "利润由上网电价、来水与煤价、利用小时与折旧决定，毛利率不是有效比较口径",
     ),
     (
         "src/nuclear_equip", "核岛与核级部件", "up", 2,
@@ -119,8 +119,8 @@ NODES = [
 
 # (src, dst, note)
 EDGES = [
-    ("src/nuclear_equip", "src/nuclear_op", "核级部件供给机组"),
-    ("src/nuclear_op", "grid/uhv", "基荷电上网"),
+    ("src/nuclear_equip", "src/gen_operator", "核级部件供给机组"),
+    ("src/gen_operator", "grid/uhv", "基荷电上网"),
     ("src/gas_turbine", "grid/uhv", "调峰与自备电上网"),
     ("src/wind", "grid/uhv", "风光并网"),
     ("src/solar", "grid/uhv", "风光并网"),
@@ -140,15 +140,31 @@ EDGES = [
 # ---------------------------------------------------------------- 公司
 # (symbol, name, node_id, role)
 A_SHARES = [
-    # 核电运营
-    ("601985.SH", "中国核电", "src/nuclear_op", "leader"),
-    ("003816.SZ", "中国广核", "src/nuclear_op", "member"),
+    # 发电运营（核电 / 水电 / 火电）
+    ("601985.SH", "中国核电", "src/gen_operator", "leader"),
+    ("003816.SZ", "中国广核", "src/gen_operator", "member"),
+    ("600900.SH", "长江电力", "src/gen_operator", "leader"),
+    ("600025.SH", "华能水电", "src/gen_operator", "member"),
+    ("600886.SH", "国投电力", "src/gen_operator", "member"),
+    ("600674.SH", "川投能源", "src/gen_operator", "member"),
+    ("600011.SH", "华能国际", "src/gen_operator", "member"),
+    ("600027.SH", "华电国际", "src/gen_operator", "member"),
+    ("600795.SH", "国电电力", "src/gen_operator", "member"),
+    ("600023.SH", "浙能电力", "src/gen_operator", "member"),
+    ("002015.SZ", "协鑫能科", "src/gen_operator", "member"),
+    ("001896.SZ", "豫能控股", "src/gen_operator", "member"),
+    ("000543.SZ", "皖能电力", "src/gen_operator", "member"),
     # 核岛与核级部件
-    ("601611.SH", "中国核建", "src/nuclear_op", "member"),
-    ("002438.SZ", "江苏神通", "src/nuclear_equip", "member"),
+    ("601611.SH", "中国核建", "src/nuclear_equip", "member"),
+    ("002438.SZ", "江苏神通", "src/nuclear_equip", "leader"),
     ("000777.SZ", "中核科技", "src/nuclear_equip", "member"),
     ("002318.SZ", "久立特材", "src/nuclear_equip", "member"),
     ("000922.SZ", "佳电股份", "src/nuclear_equip", "member"),
+    ("601106.SH", "中国一重", "src/nuclear_equip", "member"),
+    ("002366.SZ", "台海核电", "src/nuclear_equip", "member"),
+    ("603699.SH", "纽威股份", "src/nuclear_equip", "member"),
+    ("603169.SH", "兰石重装", "src/nuclear_equip", "member"),
+    ("300470.SZ", "中密控股", "src/nuclear_equip", "member"),
     # 燃机与热端
     ("600875.SH", "东方电气", "src/gas_turbine", "leader"),
     ("601727.SH", "上海电气", "src/gas_turbine", "member"),
@@ -158,21 +174,38 @@ A_SHARES = [
     ("300034.SZ", "钢研高纳", "src/gas_turbine", "member"),
     ("300855.SZ", "图南股份", "src/gas_turbine", "member"),
     ("605123.SH", "派克新材", "src/gas_turbine", "member"),
+    ("600399.SH", "抚顺特钢", "src/gas_turbine", "member"),
     # 风电
     ("002202.SZ", "金风科技", "src/wind", "leader"),
     ("601615.SH", "明阳智能", "src/wind", "member"),
     ("300772.SZ", "运达股份", "src/wind", "member"),
+    ("300443.SZ", "金雷股份", "src/wind", "member"),
+    ("300850.SZ", "新强联", "src/wind", "member"),
+    ("603218.SH", "日月股份", "src/wind", "member"),
+    ("002487.SZ", "大金重工", "src/wind", "member"),
+    ("002531.SZ", "天顺风能", "src/wind", "member"),
+    ("002080.SZ", "中材科技", "src/wind", "member"),
+    ("603606.SH", "东方电缆", "src/wind", "member"),
     # 光伏
     ("300274.SZ", "阳光电源", "src/solar", "leader"),
     ("601012.SH", "隆基绿能", "src/solar", "member"),
     ("600438.SH", "通威股份", "src/solar", "member"),
     ("002459.SZ", "晶澳科技", "src/solar", "member"),
     ("002129.SZ", "TCL中环", "src/solar", "member"),
+    ("300763.SZ", "锦浪科技", "src/solar", "member"),
+    ("605117.SH", "德业股份", "src/solar", "member"),
+    ("688390.SH", "固德威", "src/solar", "member"),
+    ("688599.SH", "天合光能", "src/solar", "member"),
+    ("688223.SH", "晶科能源", "src/solar", "member"),
+    ("300118.SZ", "东方日升", "src/solar", "member"),
     # 特高压
     ("600406.SH", "国电南瑞", "grid/automation", "leader"),
     ("000400.SZ", "许继电气", "grid/uhv", "member"),
     ("600312.SH", "平高电气", "grid/uhv", "leader"),
     ("601179.SH", "中国西电", "grid/uhv", "member"),
+    ("600550.SH", "保变电气", "grid/uhv", "member"),
+    ("002606.SZ", "大连电瓷", "grid/uhv", "member"),
+    ("603530.SH", "神马电力", "grid/uhv", "member"),
     ("600089.SH", "特变电工", "grid/transformer", "member"),
     # 变压器与配电
     ("688676.SH", "金盘科技", "grid/transformer", "leader"),
@@ -180,15 +213,25 @@ A_SHARES = [
     ("301291.SZ", "明阳电气", "grid/transformer", "member"),
     ("002028.SZ", "思源电气", "grid/transformer", "member"),
     ("603191.SH", "望变电气", "grid/transformer", "member"),
+    ("603861.SH", "白云电器", "grid/transformer", "member"),
+    ("002706.SZ", "良信股份", "grid/transformer", "member"),
+    ("601877.SH", "正泰电器", "grid/transformer", "member"),
+    ("600885.SH", "宏发股份", "grid/transformer", "member"),
     # 电网自动化
     ("601126.SH", "四方股份", "grid/automation", "leader"),
     ("000682.SZ", "东方电子", "grid/automation", "member"),
     ("002339.SZ", "积成电子", "grid/automation", "member"),
+    ("600131.SH", "国网信通", "grid/automation", "member"),
+    ("002090.SZ", "金智科技", "grid/automation", "member"),
     # 储能电芯
     ("300750.SZ", "宁德时代", "sto/bess", "leader"),
     ("300014.SZ", "亿纬锂能", "sto/bess", "member"),
     ("300438.SZ", "鹏辉能源", "sto/bess", "member"),
     ("688063.SH", "派能科技", "sto/bess", "member"),
+    ("002594.SZ", "比亚迪", "sto/bess", "member"),
+    ("002074.SZ", "国轩高科", "sto/bess", "member"),
+    ("688248.SH", "南网科技", "sto/bess", "member"),
+    ("688411.SH", "海博思创", "sto/bess", "member"),
     # PCS
     ("300693.SZ", "盛弘股份", "sto/pcs", "leader"),
     ("300827.SZ", "上能电气", "sto/pcs", "member"),
@@ -211,10 +254,11 @@ A_SHARES = [
     ("300376.SZ", "易事特", "load/ups", "member"),
     # IDC 运营
     ("300442.SZ", "润泽科技", "load/idc_operator", "leader"),
-    ("002015.SZ", "协鑫能科", "load/idc_operator", "member"),
-    ("001896.SZ", "豫能控股", "load/idc_operator", "member"),
+
     ("600845.SH", "宝信软件", "load/idc_operator", "member"),
     ("603881.SH", "数据港", "load/idc_operator", "member"),
+    ("300383.SZ", "光环新网", "load/idc_operator", "member"),
+    ("300738.SZ", "奥飞数据", "load/idc_operator", "member"),
 ]
 
 # 海外只做「谁在做」的位置参考
@@ -222,12 +266,22 @@ OVERSEAS = [
     ("GEV.US", "GE Vernova", "src/gas_turbine", "US"),
     ("ENR.DE", "Siemens Energy", "src/gas_turbine", "EU"),
     ("7011.T", "Mitsubishi Heavy", "src/gas_turbine", "JP"),
-    ("CEG.US", "Constellation Energy", "src/nuclear_op", "US"),
-    ("VST.US", "Vistra", "src/nuclear_op", "US"),
-    ("NEE.US", "NextEra Energy", "src/nuclear_op", "US"),
-    ("OKLO.US", "Oklo", "src/nuclear_op", "US"),
-    ("SMR.US", "NuScale Power", "src/nuclear_op", "US"),
+    ("BWXT.US", "BWX Technologies", "src/nuclear_equip", "US"),
+    ("6502.T", "Toshiba", "src/nuclear_equip", "JP"),
+    ("CEG.US", "Constellation Energy", "src/gen_operator", "US"),
+    ("IBE.MC", "Iberdrola", "src/gen_operator", "EU"),
+    ("ENEL.MI", "Enel", "src/gen_operator", "EU"),
+    ("D.US", "Dominion Energy", "src/gen_operator", "US"),
+    ("DUK.US", "Duke Energy", "src/gen_operator", "US"),
+    ("SO.US", "Southern Company", "src/gen_operator", "US"),
+    ("TLN.US", "Talen Energy", "src/gen_operator", "US"),
+    ("015760.KS", "Korea Electric Power", "src/gen_operator", "KR"),
+    ("VST.US", "Vistra", "src/gen_operator", "US"),
+    ("NEE.US", "NextEra Energy", "src/gen_operator", "US"),
+    ("OKLO.US", "Oklo", "src/gen_operator", "US"),
+    ("SMR.US", "NuScale Power", "src/gen_operator", "US"),
     ("VWS.CO", "Vestas", "src/wind", "EU"),
+    ("ORSTED.CO", "Orsted", "src/wind", "EU"),
     ("FSLR.US", "First Solar", "src/solar", "US"),
     ("ENPH.US", "Enphase", "src/solar", "US"),
     ("SU.PA", "Schneider Electric", "grid/transformer", "EU"),
@@ -239,35 +293,60 @@ OVERSEAS = [
     ("PWR.US", "Quanta Services", "grid/automation", "US"),
     ("TSLA.US", "Tesla", "sto/bess", "US"),
     ("FLNC.US", "Fluence", "sto/bess", "US"),
+    ("006400.KS", "Samsung SDI", "sto/bess", "KR"),
+    ("S92.DE", "SMA Solar", "sto/pcs", "EU"),
+    ("SEDG.US", "SolarEdge", "sto/pcs", "US"),
     ("BE.US", "Bloom Energy", "sto/fuel_cell", "US"),
     ("FCEL.US", "FuelCell Energy", "sto/fuel_cell", "US"),
     ("VRT.US", "Vertiv", "load/dc_power", "US"),
     ("LR.PA", "Legrand", "load/dc_power", "EU"),
+    ("2308.TW", "Delta Electronics", "load/ups", "TW"),
+    ("EQIX.US", "Equinix", "load/idc_operator", "US"),
+    ("DLR.US", "Digital Realty", "load/idc_operator", "US"),
+    ("GDS.US", "万国数据", "load/idc_operator", "US"),
+    ("VNET.US", "世纪互联", "load/idc_operator", "US"),
 ]
 
 KEYWORDS = {
     "_ban": ["房地产", "家用电器", "汽车", "手机", "白酒", "食品", "贸易", "物流", "纺织",
              "传媒", "游戏", "银行", "保险", "证券", "旅游", "教育", "农业", "养殖", "医药",
              "医疗", "军工", "船舶", "航空运输", "消费电子", "智慧生活", "饲料", "煤炭销售"],
-    "src/nuclear_op": ["核电", "核能", "销售电力", "电力销售", "上网电量"],
-    "src/nuclear_equip": ["核级", "核岛", "核电、核化工", "核安全", "阀", "管材", "无缝管", "焊接管", "主管道", "铸件", "电动机"],
-    "src/gas_turbine": ["燃气轮机", "燃机", "气电", "叶片", "高温合金", "合金制品", "热端", "精密铸件", "锻件", "航空发动机", "能源装备", "泵及阀门"],
-    "src/wind": ["风机", "风电", "塔筒", "海缆", "风电机组"],
-    "src/solar": ["光伏", "组件", "硅片", "逆变器", "太阳能", "电池片"],
-    "grid/uhv": ["特高压", "换流阀", "直流输电", "开关", "组合电器", "输电", "输配电", "变配电", "智能电表"],
-    "grid/transformer": ["变压器", "变压设备", "干变", "箱变", "输配电及控制设备", "电气设备系列", "中压", "开关柜"],
-    "grid/automation": ["调度", "自动化", "继电保护", "配网", "稳控", "电网智能", "二次设备", "配用电", "变配电"],
-    "sto/bess": ["储能", "电芯", "pack", "储能电池", "电池系统"],
-    "sto/pcs": ["pcs", "变流", "逆变", "电能变换", "电能质量", "电控"],
+    "src/gen_operator": ["核电", "核能", "销售电力", "电力销售", "上网电量", "水力发电", "水电",
+                         "火力发电", "火电", "发电业务", "电力生产", "售电", "发电量", "供热", "热电",
+                         "电力", "发电", "电力热力"],
+    "src/nuclear_equip": ["核级", "核岛", "核电、核化工", "核安全", "核电工程", "核电锻件", "压力容器",
+                          "堆内构件", "核电管道", "核电泵", "阀", "管材", "无缝管", "焊接管", "主管道",
+                          "铸件", "核级电机", "密封件", "机械密封", "核能设备"],
+    "src/gas_turbine": ["燃气轮机", "燃机", "气电", "叶片", "高温合金", "变形高温合金", "合金制品",
+                        "热端", "精密铸件", "锻件", "航空发动机", "能源装备", "泵及阀门", "特钢"],
+    "src/wind": ["风机", "风电", "塔筒", "海缆", "风电机组", "主轴", "风电轴承", "法兰", "桩基",
+                 "导管架", "管桩", "叶片", "风电场", "球墨铸铁", "海底电缆"],
+    "src/solar": ["光伏", "组件", "硅片", "逆变器", "太阳能", "电池片", "硅料", "多晶硅",
+                  "单晶硅", "组串式"],
+    "grid/uhv": ["特高压", "换流阀", "直流输电", "开关", "组合电器", "输电", "输配电", "变配电",
+                 "智能电表", "绝缘子", "套管", "复合绝缘", "外绝缘", "输变电", "电抗器",
+                 "避雷器", "换流变"],
+    "grid/transformer": ["变压器", "变压设备", "干变", "箱变", "输配电及控制设备", "电气设备系列",
+                         "中压", "开关柜", "低压电器", "断路器", "继电器", "接触器", "配电开关",
+                         "电气设备", "配电电器", "终端电器", "控制电器"],
+    "grid/automation": ["调度", "自动化", "继电保护", "配网", "稳控", "电网智能", "二次设备",
+                        "配用电", "变配电", "电力信息化", "电网数字化", "电力数字化",
+                        "能源互联网", "虚拟电厂", "调度自动化", "配网自动化"],
+    "sto/bess": ["储能", "电芯", "pack", "储能电池", "储能系统", "大储"],
+    "sto/pcs": ["pcs", "变流", "逆变", "电能变换", "电能质量", "电控", "数字能源"],
     "sto/fuel_cell": ["燃料电池", "sofc", "电堆", "氢能", "膜电极"],
-    "load/dc_power": ["数据中心", "服务器电源", "电源模块", "hvdc", "母线", "pdu", "供配电", "高端电源装备"],
-    "load/ups": ["ups", "不间断电源", "备电", "蓄电池"],
-    "load/idc_operator": ["idc", "数据中心服务", "云计算", "算力", "机柜租赁", "上架率", "aidc"],
+    "load/dc_power": ["数据中心", "服务器电源", "电源模块", "hvdc", "母线", "pdu", "供配电",
+                      "高端电源装备", "机柜", "电源", "数据中心产品"],
+    "load/ups": ["ups", "不间断电源", "备电", "蓄电池", "数据中心电源", "后备电源",
+                 "数据中心", "高端电源装备"],
+    "load/idc_operator": ["idc", "数据中心服务", "云计算", "算力", "机柜租赁", "上架率", "aidc",
+                          "算力租赁"],
 }
 
 BAN = [
     "房地产", "家用电器", "汽车", "手机", "白酒", "食品", "贸易", "物流", "纺织",
     "传媒", "游戏", "银行", "保险", "证券", "旅游", "教育", "建筑装饰", "农业",
+    "房屋建筑", "土木工程", "市政工程",
 ]
 
 
@@ -322,11 +401,11 @@ def build(dry: bool) -> None:
         "views": ["tier"],
         "notes": (
             "全球电力链按「源 / 网·储 / 荷」三段组织：发电侧决定电从哪来，输配与调节把电送到机柜，"
-            "用电侧是 AI 的真实负荷。资产运营环节（核电运营、IDC 运营）三高不适用——利润由电价、"
+            "用电侧是 AI 的真实负荷。资产运营环节（发电运营、IDC 运营）三高不适用——利润由电价、"
             "折旧与上架率决定，毛利率不是有效比较口径。A 股逐条核东财 F10 主营构成，海外仅作位置参考。"
         ),
         "tiers": [
-            {"key": "up", "label": "源 · 发电侧", "hint": "核电、燃机、风电、光伏，决定电从哪来、单位成本多少", "flow": "电上网"},
+            {"key": "up", "label": "源 · 发电侧", "hint": "核电、水电、火电、燃机、风电、光伏，决定电从哪来、单位成本多少", "flow": "电上网"},
             {"key": "mid", "label": "网·储 · 输配与调节", "hint": "特高压与变压器把电送到机柜，储能与燃料电池平抑波动", "flow": "电进园区"},
             {"key": "down", "label": "荷 · 用电侧", "hint": "数据中心供配电、UPS 与算电协同，AI 的用电终点", "flow": "电进机柜"},
         ],

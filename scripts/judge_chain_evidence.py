@@ -41,7 +41,7 @@ REGION_WORDS = (
 REASON_TEXT = {
     "no_disclosure": "F10 主营暂缺",
     "low_share": "命中但占比<15%",
-    "generic": "前五项无本环节业务",
+    "generic": "前五项无本环节专有业务",
     "dimension_missing": "F10 无产品拆分",
     "data_error": "F10 占比异常",
 }
@@ -72,8 +72,10 @@ def classify(node_id: str, data: dict | None, keywords: dict[str, list[str]]) ->
                 return "solid", it
             if best is None or it["ratio"] > best["ratio"]:
                 best = it
-    if best is None and len(top) == 1 and top[0]["ratio"] >= 0.95:
-        return "dimension_missing", None  # 全公司合并成一条，看不到产品结构
+    if best is None and len(top) <= 2 and top[0]["ratio"] >= 0.7:
+        # 只给一两条合并品类名（「电气设备产品」「新能源产品」「工程业务」这种），
+        # 说明披露粒度停在事业部层，看不到产品占比——是「看不见」，不是「没有」。
+        return "dimension_missing", None
     return ("low_share" if best is not None else "generic"), None
 
 
