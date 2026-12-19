@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { X, ChevronLeft, ChevronRight, ExternalLink, Loader2 } from 'lucide-react'
+import { X, ChevronLeft, ChevronRight, ExternalLink, Loader2, Network } from 'lucide-react'
 import { api, type CbDualLowRow, type CbKlineRow } from '@/lib/api'
 import { EChartsCandlestick, type OHLC } from '@/components/EChartsCandlestick'
 import { BondIntradayChart } from '@/components/BondIntradayChart'
@@ -262,6 +263,20 @@ export function BondPreviewDialog({ row, navList, onClose, onNavigate, onOpenSto
               正股 {row.stock_code}{row.stock_name ? ` ${row.stock_name}` : ''}
               <ExternalLink className="h-3 w-3" />
             </button>
+          )}
+
+          {/* 转债 → 正股 → 同一实控人/共同股东：新标签打开, 不打断券池浏览 */}
+          {stockSymbol && (
+            <Link
+              to={`/equity-link?symbol=${stockSymbol}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded border border-border/60 px-2 py-1 text-[11px] text-secondary transition-colors hover:border-accent/50 hover:text-accent"
+              title="查看正股的实控人与关联公司（新标签）"
+            >
+              <Network className="h-3 w-3" />
+              股权关联
+            </Link>
           )}
 
           <span className="ml-auto text-[10px] text-muted">

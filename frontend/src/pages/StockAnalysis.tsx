@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Sparkles, LineChart, History as HistoryIcon, Loader2, ExternalLink, Bell, AlertTriangle, Star } from 'lucide-react'
+import { Sparkles, LineChart, History as HistoryIcon, Loader2, ExternalLink, Bell, AlertTriangle, Star, Network } from 'lucide-react'
+import { isStockSymbol } from '@/lib/symbols'
 import { PageHeader } from '@/components/PageHeader'
 import { AdminCoverageNotice } from '@/components/AdminCoverageNotice'
 import { EmptyState } from '@/components/EmptyState'
@@ -213,6 +214,17 @@ export function StockAnalysis() {
                 <Bell className="h-3.5 w-3.5" />
                 点位提醒
               </button>
+              {/* 股权关联入口: 个股/指数共用一个搜索框, 指数没有股东数据, 只在个股显示 */}
+              {isStockSymbol(symbol) && (
+                <Link
+                  to={`/equity-link?symbol=${symbol}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-border bg-elevated/40 text-secondary text-xs font-medium hover:text-foreground hover:border-border transition-all whitespace-nowrap shrink-0"
+                  title="按实控人 / 十大股东查看跨公司关系"
+                >
+                  <Network className="h-3.5 w-3.5" />
+                  股权关联
+                </Link>
+              )}
               {/* 自选互链: 分析页直接加/移自选, 不用切到自选页 */}
               {inWatchlist ? (
                 <button

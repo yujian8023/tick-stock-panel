@@ -128,6 +128,12 @@ QUICK_SUGGESTS: list[dict[str, str]] = [
         "label": "个股财务速览",
         "prompt": "看看 600519.SH 的财务: 最新一期的营收、净利润与同比变化, ROE 和毛利率处于什么水平。",
     },
+    {
+        "id": "equity-links",
+        "group": "我的与个股",
+        "label": "它和谁是一家",
+        "prompt": "看看 002179.SZ 中航光电的股权关联: 实控人是谁、同集团还有哪些上市标的、关联度和证据分别是什么, 并说明报告期。",
+    },
     # — 策略与信号 —
     {
         "id": "list-strategies",
@@ -535,6 +541,116 @@ def _get_financials(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
             sub = sub.select(keep)
     rows = _rows(sub, periods)
     return {"symbol": symbol, "table": table, "count": len(rows), "rows": rows}
+
+
+def _get_equity_links(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+    """股权关联：股票 → 实控人/关联公司；实控人 → 集团成员。
+
+    数据来自 F10 十大股东与实控人的季度快照（`data/equity/graph.sqlite`），
+    与 `/api/equity/*` 同一份读模型，不另外抓取。
+    """
+    from app.services import equity_graph
+
+    if ctx.data_dir is None:
+        raise ValueError("数据目录未就绪。")
+    raw_symbol = str(args.get("symbol") or "").strip()
+    raw_group = str(args.get("group") or "").strip()
+    if not raw_symbol and not raw_group:
+        raise ValueError("请给出 symbol（股票代码/名称）或 group（实控人名称关键字）之一。")
+    limit = _clamp(args.get("limit"), 3, 20, 10)
+    result: dict[str, Any] = {
+        "data_gaps": [],
+        "period_end": None,
+        "note": "关系强度只表示股权关系强弱，不代表涨跌相关性；数据为季度报告期快照，不是当日持仓。",
+    }
+
+    if raw_symbol:
+        resolution = _registry_resolve(ctx, "stock", raw_symbol)
+        if resolution and resolution.get("ambiguous"):
+            result["candidates"] = resolution.get("candidates") or []
+            result["data_gaps"].append(str(resolution.get("reason") or "股票名称命中多个候选"))
+            return result
+        if resolution and resolution.get("found"):
+            symbol = str(resolution.get("symbol") or "")
+        else:
+            upper = raw_symbol.upper()
+            if not re.fullmatch(r"\d{6}(\.(SH|SZ|BJ))?", upper):
+                raise ValueError(f"无法识别股票 {raw_symbol!r}；请用 6 位代码、带后缀代码或股票名称。")
+            symbol = upper if "." in upper else _stock_symbol_from_code(upper)
+        data = equity_graph.query_symbol(ctx.data_dir, symbol, limit=limit)
+        if not data.get("ok"):
+            result["data_gaps"].append(str(data.get("reason") or "股权图谱不可用"))
+            return result
+        result["period_end"] = data.get("period_end")
+        stock = {
+            "symbol": symbol,
+            "name": data.get("name"),
+            "industry": data.get("industry"),
+            "controller": [
+                {
+                    "name": c.get("controller_name"),
+                    "ratio": c.get("controller_ratio"),
+                    "relation": c.get("layer_label"),
+                    "group_size": c.get("group_size"),
+                }
+                for c in (data.get("controller") or [])
+            ],
+            "peer_total": data.get("peer_total"),
+            "strong_total": data.get("strong_total"),
+            "peer_layers": data.get("peer_layers") or {},
+            "peers": [
+                {
+                    "symbol": p.get("peer"),
+                    "name": p.get("name"),
+                    "industry": p.get("industry"),
+                    "relation": p.get("layer_label"),
+                    "weight": p.get("weight"),
+                    "evidence": p.get("evidence"),
+                }
+                for p in (data.get("peers") or [])
+            ],
+            "holders_top": [
+                {
+                    "rank": h.get("rank"),
+                    "name": h.get("holder_name"),
+                    "type": h.get("node_type_label"),
+                    "ratio": h.get("ratio"),
+                }
+                for h in (data.get("holders") or [])
+                if h.get("board") == "total"
+            ][:5],
+        }
+        if not stock["controller"] and not stock["peers"]:
+            result["data_gaps"].append(f"{symbol} 既无实控人也没有共同产业股东，图谱里没有可展示的关系。")
+        result["stock"] = stock
+
+    if raw_group:
+        groups = equity_graph.query_groups(ctx.data_dir, min_members=2, limit=limit, q=raw_group)
+        if not groups.get("ok"):
+            result["data_gaps"].append(str(groups.get("reason") or "股权图谱不可用"))
+        else:
+            result["group"] = {
+                "query": raw_group,
+                "total": groups.get("total"),
+                "groups": [
+                    {
+                        "controller": g.get("controller_name"),
+                        "relation": g.get("layer_label"),
+                        "members": g.get("members"),
+                        "stocks": [
+                            {"symbol": s.get("symbol"), "name": s.get("name")}
+                            for s in (g.get("stocks") or [])[:8]
+                        ],
+                    }
+                    for g in (groups.get("groups") or [])
+                ],
+            }
+
+    if result["period_end"] is None:
+        stats = equity_graph.graph_stats(ctx.data_dir)
+        if stats.get("ok"):
+            result["period_end"] = stats.get("period_end")
+    return result
 
 
 def _get_watchlist(args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
@@ -3569,6 +3685,7 @@ _LOCAL_TOOLS: dict[str, Callable[[dict[str, Any], ToolContext], Any]] = {
     "get_cb_ipo_calendar": _get_cb_ipo_calendar,
     "get_cb_kline": _get_cb_kline,
     "get_financials": _get_financials,
+    "get_equity_links": _get_equity_links,
     "get_watchlist": _get_watchlist,
     "get_market_overview": _get_market_overview,
     "get_indices": _get_indices,
@@ -3704,6 +3821,18 @@ def _local_tool_schemas() -> list[dict[str, Any]]:
                 "periods": {"type": "integer", "description": "最近 N 个报告期 (1-8, 默认 4)"},
             },
             ["symbol"],
+        ),
+        _schema(
+            "get_equity_links",
+            "股权关联(实控人/十大股东口径): 传 symbol 查该股的实控人、集团规模、关联公司与十大股东; "
+            "传 group 查实控人集团及其成员标的; 两个都给就一起返回。"
+            "关系来自东方财富 F10 季度快照, 权重只表示关系强弱, 不代表涨跌相关性。",
+            {
+                "symbol": {"type": "string", "description": "股票代码(600519.SH / 600519)或股票名称, 如 中航光电"},
+                "group": {"type": "string", "description": "实控人名称关键字, 如 航空工业 / 国资委 / 中国诚通"},
+                "limit": {"type": "integer", "description": "关联公司/集团返回条数 (3-20, 默认 10)"},
+            },
+            [],
         ),
         _schema(
             "get_watchlist",
@@ -4071,6 +4200,15 @@ def summarize_tool_result(name: str, payload: dict[str, Any]) -> str:
         return f"返回 {_count()} 根转债日线"
     if name == "get_financials":
         return f"返回 {result.get('table', '财务')} 近 {_count()} 期"
+    if name == "get_equity_links":
+        stock = result.get("stock") or {}
+        if stock:
+            return (
+                f"{stock.get('name') or stock.get('symbol', '-')} 关联 {stock.get('peer_total', 0)} 只"
+                f" · 强关联 {stock.get('strong_total', 0)} 只 · 报告期 {result.get('period_end') or '-'}"
+            )
+        group = result.get("group") or {}
+        return f"实控人集团 {len(group.get('groups') or [])} 组（共 {group.get('total', 0)} 组）"
     if name == "get_watchlist":
         return f"返回自选 {_count()} 只"
     if name == "get_market_overview":

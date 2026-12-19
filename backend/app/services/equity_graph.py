@@ -648,6 +648,10 @@ def query_symbol(data_dir: Path, symbol: str, *, limit: int = 30) -> dict:
         peers = sorted(merged.values(), key=lambda r: r["weight"], reverse=True)[:limit]
         total_peers = len(merged)
         strong_peers = sum(1 for r in merged.values() if r["weight"] >= 0.6)
+        # 分层计数用去重后的全集（peers 只是前 limit 条，不能拿来统计）
+        peer_layers: dict[str, int] = {}
+        for r in merged.values():
+            peer_layers[r["layer"]] = peer_layers.get(r["layer"], 0) + 1
         period = con.execute("SELECT MAX(period_end) FROM stock_holder").fetchone()[0]
 
         group_size = None
@@ -680,6 +684,7 @@ def query_symbol(data_dir: Path, symbol: str, *, limit: int = 30) -> dict:
         "peers": peers,
         "peer_total": total_peers,
         "strong_total": strong_peers,
+        "peer_layers": peer_layers,
         "holders": holders,
     }
 

@@ -78,6 +78,8 @@ TOOL_CAPABILITIES: dict[str, str] = {
     "get_stock_daily": CAP_MARKET_READ,
     "get_stock_analysis": CAP_STOCK_RESEARCH,
     "get_financials": CAP_STOCK_RESEARCH,
+    # 股权关联与 /equity-link 页面同权限（页面免费账号可看，工具也放 free）
+    "get_equity_links": CAP_STOCK_RESEARCH,
     "get_market_overview": CAP_MARKET_READ,
     "get_indices": CAP_MARKET_READ,
     "get_sector_rotation": CAP_MARKET_READ,

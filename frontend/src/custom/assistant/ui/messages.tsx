@@ -94,6 +94,7 @@ const TOOL_LABELS: Record<string, string> = {
   get_stock_daily: '查询个股日线',
   get_stock_analysis: '个股关键价位分析',
   get_financials: '查询财务报表',
+  get_equity_links: '查询股权关联',
   get_watchlist: '查询自选列表',
   get_market_overview: '查询市场总览',
   get_indices: '查询指数行情',

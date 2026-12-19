@@ -166,6 +166,9 @@ def test_query_layer(tmp_path):
     assert one["peer_total"] == len(one["peers"])
     assert {p["peer"] for p in one["peers"]} == {"600036.SH", "601318.SH"}
     assert one["peers"][0]["name"]
+    # 分层计数覆盖去重后的全集（助手工具按它报「同实控人/共同股东各多少」）
+    assert one["peer_layers"] == {"holder": 2}
+    assert sum(one["peer_layers"].values()) == one["peer_total"]
 
     # 每个实控人在样本里只有 1 只，默认 min_members=2 下没有集团
     assert query_groups(root, limit=5)["total"] == 0
