@@ -1,9 +1,9 @@
 {
   "chain_id": "ai_compute",
   "name": "AI 算力产业链",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "status": "draft",
-  "updated_at": "2026-12-18",
+  "updated_at": "2026-12-19",
   "notes": "12 环节由参考站 528 个 segment 归并而来；证据先统一 pending，逐家跑东财 F10 主营构成后升级。 2026-12-17 补入长鑫科技（688825.SH，7 月科创板上市，DRAM 原厂）。 2026-12-17 新增 band 视图（权重迁移带，五档，环节内可分化）。 2026-12-17 补入海外参考 Lumentum（LITE.US）。 2026-12-17 按参考站 AI算力 链全量补齐 A 股 117 只（先 pending）。 2026-12-18 把参考站「AI基建/英伟达链/昇腾链/存储链/封装链」一并纳入（此前只取 chain=AI算力），补 A 股 127 只，全链 375 条；电力运营/核电/铀/天然气/电网侧设备/金属冶炼/端侧硬件归其它链不收。 2026-12-18 海外参考全量补入（453 只，含台/日/韩/欧/港，按公司名去重，evidence=reference）；并按主业纠正 19 处环节归属（江丰电子/雅克科技/深南电路/华海诚科/芯碁微装等），补 5 只 A 股（大族激光、上海贝岭、八亿时空、金橙子、特发信息）。\n口径修订：剔除炬芯科技（音频 SoC，非算力芯片）、大地熊（钕铁硼磁材，非 PCB）；星网锐捷、锐捷网络改为交换机整机挂下游整机侧。",
   "nodes": [
     {
@@ -20,7 +20,8 @@
         "note": "国产 GPU 已规模出货，训练侧生态仍在补；先进制程受设备与良率约束"
       },
       "verify": "季度营收中算力芯片占比是否抬升，毛利率能否扛住代工涨价",
-      "level": 0
+      "level": 0,
+      "sangao_scope": "full"
     },
     {
       "node_id": "up/memory",
@@ -36,7 +37,8 @@
         "note": "HBM 主体仍在海外三巨头，A 股主要在接口、模组、封测与利基存储"
       },
       "verify": "存储涨价周期中模组与接口芯片的毛利率弹性、HBM 相关收入是否单独披露",
-      "level": 0
+      "level": 0,
+      "sangao_scope": "full"
     },
     {
       "node_id": "up/package",
@@ -52,7 +54,9 @@
         "note": "封测环节国产化率较高，高端 CoWoS 类产能仍集中在台系与海外"
       },
       "verify": "先进封装收入占比与资本开支节奏，产能利用率是否随算力订单抬升",
-      "level": 0
+      "level": 0,
+      "sangao_scope": "na",
+      "sangao_note": "封测按产能与周转定价，毛利率结构性偏低，三高阈值不适用"
     },
     {
       "node_id": "up/equipment",
@@ -68,7 +72,8 @@
         "note": "成熟制程设备国产化推进快，先进制程与量测、EDA 仍是卡点"
       },
       "verify": "在手订单与合同负债变化，先进制程设备的验证与重复采购",
-      "level": 0
+      "level": 0,
+      "sangao_scope": "full"
     },
     {
       "node_id": "up/material",
@@ -84,7 +89,8 @@
         "note": "大硅片与高端光刻胶依赖进口，CMP、靶材、部分电子化学品已切入"
       },
       "verify": "认证通过后的份额提升、单位售价与毛利率是否随产品升级抬升",
-      "level": 0
+      "level": 0,
+      "sangao_scope": "full"
     },
     {
       "node_id": "mid/optical",
@@ -100,7 +106,8 @@
         "note": "800G/1.6T 已进入海外云厂商供应链，光芯片与 DSP 仍有海外依赖"
       },
       "verify": "高速率产品出货占比、单模块价格与毛利率、客户集中度变化",
-      "level": 1
+      "level": 1,
+      "sangao_scope": "full"
     },
     {
       "node_id": "mid/copper",
@@ -116,7 +123,9 @@
         "note": "AEC/DAC 组件已进入海外供应链，高速连接器仍与海外龙头并存"
       },
       "verify": "单机柜铜连接价值量、AEC 出货量与大客户导入进度",
-      "level": 1
+      "level": 1,
+      "sangao_scope": "na",
+      "sangao_note": "连接器与铜缆成本加成，毛利随铜价波动，三高阈值不适用"
     },
     {
       "node_id": "mid/pcb",
@@ -132,7 +141,8 @@
         "note": "高多层板与高速覆铜板已进入海外 AI 服务器供应链，高端基材仍有进口"
       },
       "verify": "AI 相关产品收入占比、单板价值量与毛利率、扩产爬坡进度",
-      "level": 1
+      "level": 1,
+      "sangao_scope": "full"
     },
     {
       "node_id": "mid/power",
@@ -148,7 +158,9 @@
         "note": "服务器电源与 UPS 国产化率高，800V 直流与高端模块仍在导入期"
       },
       "verify": "AI 电源收入占比、单机柜功率配置带来的单价提升、海外客户导入",
-      "level": 1
+      "level": 1,
+      "sangao_scope": "partial",
+      "sangao_note": "模块电源可比，机房供配电偏项目制，三高只作参考"
     },
     {
       "node_id": "mid/cooling",
@@ -164,7 +176,8 @@
         "note": "冷板与 CDU 国产化率较高，快接头与部分泵阀仍有进口"
       },
       "verify": "液冷收入占比与订单、单柜散热价值量、机房改造项目的交付节奏",
-      "level": 1
+      "level": 1,
+      "sangao_scope": "full"
     },
     {
       "node_id": "down/server",
@@ -180,7 +193,8 @@
         "note": "国内整机与代工份额高，GPU 供给与高端机型仍受上游约束"
       },
       "verify": "AI 服务器收入占比与毛利率、出货台数与单台价值量、客户结构",
-      "level": 2
+      "level": 2,
+      "sangao_scope": "full"
     },
     {
       "node_id": "down/idc",
@@ -196,7 +210,8 @@
         "note": "国内 IDC 供给充足，智算中心上架率与电价决定回报"
       },
       "verify": "上架率与单机柜收入、智算订单签约与预收款、资本开支与折旧节奏",
-      "level": 2
+      "level": 2,
+      "sangao_scope": "full"
     }
   ],
   "edges": [
@@ -359,11 +374,12 @@
       "node_id": "up/chip",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：中国内地100.0% / 中国香港0.0%（未见本环节单独披露）",
+      "evidence_ref": "东财F10·2026-06-30 仅按「中国内地」等非产品维度披露，看不到产品占比，需用年报补",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "dimension_missing"
     },
     {
       "symbol": "688795.SH",
@@ -399,7 +415,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688385.SH",
@@ -443,11 +460,12 @@
       "node_id": "up/chip",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "东财 F10 抓取失败（页面结构异常），待补主营构成",
+      "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
       "report_date": null,
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "no_disclosure"
     },
     {
       "symbol": "688825.SH",
@@ -491,11 +509,12 @@
       "node_id": "up/memory",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：芯片销售100.0%（未见本环节单独披露）",
+      "evidence_ref": "东财F10·2026-06-30 仅按「芯片销售」等非产品维度披露，看不到产品占比，需用年报补",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "dimension_missing"
     },
     {
       "symbol": "300475.SZ",
@@ -507,7 +526,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "301308.SZ",
@@ -735,7 +755,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688120.SH",
@@ -807,7 +828,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300054.SZ",
@@ -851,11 +873,12 @@
       "node_id": "up/material",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1主营：境内60.3% / 境外39.7%（未见本环节单独披露）",
+      "evidence_ref": "东财F10·2026-06-30 仅按「境内」等非产品维度披露，看不到产品占比，需用年报补",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "dimension_missing"
     },
     {
       "symbol": "605020.SH",
@@ -867,7 +890,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "601678.SH",
@@ -879,7 +903,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "688584.SH",
@@ -891,7 +916,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "003026.SZ",
@@ -1023,7 +1049,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "601869.SH",
@@ -1102,8 +1129,8 @@
       "name": "中航光电",
       "node_id": "mid/copper",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1：电连接器以军工/通信为主，AI 高速铜连接未单列（本环节未单独披露占比）",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：电连接器及集成互连组件74.8% / 光连接器及其他光器件以及光电设备18.1% / 液冷解决方案及其他产品7.1%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -1119,15 +1146,16 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002025.SZ",
       "name": "航天电器",
       "node_id": "mid/copper",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1：军工连接器为主，AI 高速互连未单独披露（本环节未单独披露占比）",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：连接器及互连一体化产品71.0% / 电机与控制组件22.9% / 继电器3.5%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -1143,7 +1171,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002463.SZ",
@@ -1275,7 +1304,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002518.SZ",
@@ -1299,7 +1329,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002851.SZ",
@@ -1359,15 +1390,16 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300820.SZ",
       "name": "英杰电气",
       "node_id": "mid/power",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026H1：光伏与半导体配套电源为主，数据中心电源未单列（本环节未单独披露占比）",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：功率控制装置及系统55.8% / 电源模块及系统32.5% / 其他7.0%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -1395,7 +1427,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301018.SZ",
@@ -1407,7 +1440,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300990.SZ",
@@ -1443,7 +1477,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300217.SZ",
@@ -1455,7 +1490,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002536.SZ",
@@ -1467,7 +1503,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688662.SH",
@@ -1479,7 +1516,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300335.SZ",
@@ -1491,7 +1529,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301389.SZ",
@@ -1503,7 +1542,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "601138.SH",
@@ -1515,7 +1555,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "000977.SZ",
@@ -1539,7 +1580,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002475.SZ",
@@ -1563,7 +1605,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "000066.SZ",
@@ -1575,7 +1618,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "000034.SZ",
@@ -1587,7 +1631,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600839.SH",
@@ -1599,7 +1644,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002261.SZ",
@@ -1667,11 +1713,12 @@
       "node_id": "down/idc",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "东财 F10 抓取失败（页面结构异常），待补主营构成",
+      "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
       "report_date": null,
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "no_disclosure"
     },
     {
       "symbol": "601728.SH",
@@ -1683,7 +1730,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600050.SH",
@@ -1695,7 +1743,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688158.SH",
@@ -1779,7 +1828,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688728.SH",
@@ -1787,11 +1837,12 @@
       "node_id": "up/chip",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "东财 F10 抓取失败（页面结构异常），待补主营构成",
+      "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
       "report_date": null,
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "no_disclosure"
     },
     {
       "symbol": "688220.SH",
@@ -1803,7 +1854,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688595.SH",
@@ -1827,7 +1879,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "MU.US",
@@ -1863,7 +1916,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301666.SZ",
@@ -1875,7 +1929,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300672.SZ",
@@ -1887,7 +1942,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "ASX.US",
@@ -1911,7 +1967,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688603.SH",
@@ -1923,7 +1980,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "920438.BJ",
@@ -1935,7 +1993,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002409.SZ",
@@ -1959,7 +2018,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300666.SZ",
@@ -2031,7 +2091,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "ASML.US",
@@ -2067,7 +2128,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688797.SH",
@@ -2079,7 +2141,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300395.SZ",
@@ -2110,8 +2173,8 @@
       "name": "正帆科技",
       "node_id": "up/equipment",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2025-12主营以「制程关键系统」等为主，本环节业务未单独披露占比",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2025-12-31主营：制程关键系统57.7% / 半导体设备零组件17.4% / 气体和先进材料13.8%",
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
@@ -2139,7 +2202,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301611.SZ",
@@ -2151,7 +2215,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300260.SZ",
@@ -2163,7 +2228,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688432.SH",
@@ -2187,7 +2253,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688605.SH",
@@ -2199,7 +2266,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603688.SH",
@@ -2223,7 +2291,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "4063.T",
@@ -2247,7 +2316,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "920179.BJ",
@@ -2259,7 +2329,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603505.SH",
@@ -2271,7 +2342,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300429.SZ",
@@ -2307,7 +2379,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "920402.BJ",
@@ -2319,7 +2392,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "COHR.US",
@@ -2355,7 +2429,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "300548.SZ",
@@ -2367,7 +2442,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603083.SH",
@@ -2403,7 +2479,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300620.SZ",
@@ -2415,7 +2492,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "000988.SZ",
@@ -2427,7 +2505,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301205.SZ",
@@ -2463,7 +2542,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301191.SZ",
@@ -2475,7 +2555,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300353.SZ",
@@ -2487,7 +2568,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002171.SZ",
@@ -2499,7 +2581,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002396.SZ",
@@ -2512,7 +2595,8 @@
       "market": "A",
       "has_quote": true,
       "updated_at": "2026-12-17",
-      "note": "交换机/网络设备整机，暂挂整机侧（非铜缆连接器）"
+      "note": "交换机/网络设备整机，暂挂整机侧（非铜缆连接器）",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300292.SZ",
@@ -2524,7 +2608,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002937.SZ",
@@ -2536,7 +2621,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300252.SZ",
@@ -2560,7 +2646,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301165.SZ",
@@ -2573,7 +2660,8 @@
       "market": "A",
       "has_quote": true,
       "updated_at": "2026-12-17",
-      "note": "交换机/网络设备整机，暂挂整机侧（非铜缆连接器）"
+      "note": "交换机/网络设备整机，暂挂整机侧（非铜缆连接器）",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688629.SH",
@@ -2597,7 +2685,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "601137.SH",
@@ -2609,7 +2698,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600577.SH",
@@ -2621,7 +2711,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300115.SZ",
@@ -2633,7 +2724,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300351.SZ",
@@ -2645,7 +2737,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301328.SZ",
@@ -2681,7 +2774,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "4062.T",
@@ -2718,7 +2812,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603920.SH",
@@ -2730,7 +2825,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002636.SZ",
@@ -2814,7 +2910,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "605258.SH",
@@ -2846,11 +2943,12 @@
       "node_id": "mid/pcb",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06主营以「线路板及相关」等为主，本环节业务未单独披露占比",
+      "evidence_ref": "东财F10·2026-06-30 仅按「线路板及相关」等非产品维度披露，看不到产品占比，需用年报补",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "dimension_missing"
     },
     {
       "symbol": "000823.SZ",
@@ -2874,7 +2972,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603936.SH",
@@ -2946,7 +3045,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300068.SZ",
@@ -2958,7 +3058,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600580.SH",
@@ -2970,7 +3071,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "SMCI.US",
@@ -2994,7 +3096,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002152.SZ",
@@ -3006,7 +3109,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301315.SZ",
@@ -3018,7 +3122,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600100.SH",
@@ -3030,7 +3135,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300249.SZ",
@@ -3038,11 +3144,12 @@
       "node_id": "mid/cooling",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以ICT领域产品为主，本环节占比待补（前五项未命中本环节核心词或占比不足）",
+      "evidence_ref": "东财F10·2026-06-30 仅按「ICT领域产品」等非产品维度披露，看不到产品占比，需用年报补",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "dimension_missing"
     },
     {
       "symbol": "300499.SZ",
@@ -3078,7 +3185,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603912.SH",
@@ -3090,7 +3198,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "000628.SZ",
@@ -3102,7 +3211,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "872808.BJ",
@@ -3110,11 +3220,12 @@
       "node_id": "mid/cooling",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "参考站·环节归属，F10 主营暂缺，占比待补",
+      "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
       "report_date": null,
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "no_disclosure"
     },
     {
       "symbol": "EQIX.US",
@@ -3138,7 +3249,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600640.SH",
@@ -3150,7 +3262,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600588.SH",
@@ -3162,7 +3275,8 @@
       "report_date": "2026-09-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "000409.SZ",
@@ -3174,7 +3288,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600536.SH",
@@ -3186,7 +3301,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300212.SZ",
@@ -3198,7 +3314,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688316.SH",
@@ -3210,7 +3327,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300017.SZ",
@@ -3222,7 +3340,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "603887.SH",
@@ -3230,11 +3349,12 @@
       "node_id": "down/idc",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06主营以「IDC业务」等为主，本环节业务未单独披露占比",
+      "evidence_ref": "东财F10·2026-06-30 占比合计超过 100%，数据异常，待核",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "data_error"
     },
     {
       "symbol": "002467.SZ",
@@ -3246,7 +3366,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600718.SH",
@@ -3258,15 +3379,16 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-17"
+      "updated_at": "2026-12-17",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600602.SH",
       "name": "云赛智联",
       "node_id": "down/idc",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2025-12主营以「行业解决方案」等为主，本环节业务未单独披露占比",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2025-12-31主营：行业解决方案49.1% / 云计算大数据45.4% / 智能产品7.3%",
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
@@ -3282,7 +3404,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "000338.SZ",
@@ -3294,7 +3417,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "000920.SZ",
@@ -3306,7 +3430,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "001283.SZ",
@@ -3318,7 +3443,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002023.SZ",
@@ -3330,7 +3456,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002129.SZ",
@@ -3366,7 +3493,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002288.SZ",
@@ -3374,11 +3502,12 @@
       "node_id": "mid/pcb",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "参考站·环节归属，F10 主营暂缺，占比待补",
+      "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
       "report_date": null,
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "no_disclosure"
     },
     {
       "symbol": "002364.SZ",
@@ -3402,7 +3531,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002428.SZ",
@@ -3426,7 +3556,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002549.SZ",
@@ -3438,7 +3569,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002617.SZ",
@@ -3450,7 +3582,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002706.SZ",
@@ -3462,7 +3595,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002859.SZ",
@@ -3474,7 +3608,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002971.SZ",
@@ -3486,7 +3621,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "002975.SZ",
@@ -3498,7 +3634,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "003031.SZ",
@@ -3510,7 +3647,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300014.SZ",
@@ -3522,7 +3660,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300037.SZ",
@@ -3534,7 +3673,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300153.SZ",
@@ -3546,7 +3686,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300172.SZ",
@@ -3558,7 +3699,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300196.SZ",
@@ -3570,7 +3712,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300263.SZ",
@@ -3594,7 +3737,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300302.SZ",
@@ -3618,7 +3762,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300334.SZ",
@@ -3630,7 +3775,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300346.SZ",
@@ -3666,7 +3812,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300458.SZ",
@@ -3678,7 +3825,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300480.SZ",
@@ -3690,7 +3838,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300487.SZ",
@@ -3702,7 +3851,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300489.SZ",
@@ -3714,7 +3864,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300540.SZ",
@@ -3726,7 +3877,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300547.SZ",
@@ -3738,7 +3890,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300567.SZ",
@@ -3750,7 +3903,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300576.SZ",
@@ -3774,7 +3928,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "300706.SZ",
@@ -3798,7 +3953,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300750.SZ",
@@ -3810,7 +3966,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300751.SZ",
@@ -3822,7 +3979,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300774.SZ",
@@ -3834,7 +3992,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "300776.SZ",
@@ -3846,7 +4005,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301092.SZ",
@@ -3858,7 +4018,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301095.SZ",
@@ -3906,7 +4067,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301286.SZ",
@@ -3918,7 +4080,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "301526.SZ",
@@ -3930,15 +4093,16 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "301629.SZ",
       "name": "矽电股份",
       "node_id": "up/equipment",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以晶圆探针台为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：晶圆探针台63.9% / 晶粒探针台23.9% / 其他设备8.4%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -3954,7 +4118,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600160.SH",
@@ -3966,7 +4131,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600186.SH",
@@ -3978,7 +4144,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600206.SH",
@@ -3990,7 +4157,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600208.SH",
@@ -4002,7 +4170,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600378.SH",
@@ -4014,7 +4183,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "600552.SH",
@@ -4026,7 +4196,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600641.SH",
@@ -4038,7 +4209,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "600667.SH",
@@ -4050,7 +4222,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "600673.SH",
@@ -4062,7 +4235,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600703.SH",
@@ -4074,7 +4248,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "601877.SH",
@@ -4086,7 +4261,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "603078.SH",
@@ -4110,7 +4286,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603267.SH",
@@ -4122,7 +4299,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603269.SH",
@@ -4146,7 +4324,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603296.SH",
@@ -4158,7 +4337,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603306.SH",
@@ -4170,7 +4350,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603379.SH",
@@ -4182,7 +4363,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603595.SH",
@@ -4194,7 +4376,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603650.SH",
@@ -4218,7 +4401,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603690.SH",
@@ -4230,7 +4414,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603931.SH",
@@ -4254,7 +4439,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "603948.SH",
@@ -4266,7 +4452,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "605006.SH",
@@ -4278,7 +4465,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "605358.SH",
@@ -4302,7 +4490,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688018.SH",
@@ -4314,7 +4503,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688035.SH",
@@ -4326,7 +4516,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688099.SH",
@@ -4338,7 +4529,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688106.SH",
@@ -4350,7 +4542,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688127.SH",
@@ -4362,15 +4555,16 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688138.SH",
       "name": "清溢光电",
       "node_id": "up/material",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以石英掩膜版为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：石英掩膜版92.7% / 苏打掩膜版6.6% / 其他(补充)0.8%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -4386,7 +4580,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688167.SH",
@@ -4398,7 +4593,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688195.SH",
@@ -4417,8 +4613,8 @@
       "name": "威腾电气",
       "node_id": "mid/power",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以光伏新材-光伏焊带为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：光伏新材-光伏焊带42.9% / 配电设备-高低压母线32.2% / 储能系统-储能系统17.9%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -4434,7 +4630,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688300.SH",
@@ -4446,7 +4643,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688328.SH",
@@ -4470,7 +4668,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688359.SH",
@@ -4489,8 +4688,8 @@
       "name": "路维光电",
       "node_id": "up/material",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以石英掩膜版为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：石英掩膜版92.9% / 苏打掩膜版6.5% / 其他产品0.5%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -4506,7 +4705,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688515.SH",
@@ -4518,7 +4718,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688530.SH",
@@ -4542,7 +4743,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688545.SH",
@@ -4566,7 +4768,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688549.SH",
@@ -4590,7 +4793,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688608.SH",
@@ -4602,7 +4806,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688627.SH",
@@ -4614,7 +4819,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688652.SH",
@@ -4626,15 +4832,16 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688661.SH",
       "name": "和林微纳",
       "node_id": "up/equipment",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以精密结构件为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：精密结构件40.2% / 半导体芯片测试探针30.5% / 精微屏蔽罩21.1%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -4650,7 +4857,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688691.SH",
@@ -4662,7 +4870,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688702.SH",
@@ -4698,7 +4907,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688727.SH",
@@ -4734,7 +4944,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688807.SH",
@@ -4765,8 +4976,8 @@
       "name": "强一股份",
       "node_id": "up/equipment",
       "role": "member",
-      "evidence": "pending",
-      "evidence_ref": "东财F10·2026-06-30主营以探针卡销售为主，本环节占比待补",
+      "evidence": "solid",
+      "evidence_ref": "东财F10·2026-06-30主营：探针卡销售96.2% / 其他(补充)2.1% / 晶圆测试板销售1.2%",
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
@@ -4778,11 +4989,12 @@
       "node_id": "up/package",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "参考站·环节归属，F10 主营暂缺，占比待补",
+      "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
       "report_date": null,
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "no_disclosure"
     },
     {
       "symbol": "835179.BJ",
@@ -4790,11 +5002,12 @@
       "node_id": "up/equipment",
       "role": "member",
       "evidence": "pending",
-      "evidence_ref": "参考站·环节归属，F10 主营暂缺，占比待补",
+      "evidence_ref": "东财F10 暂未返回主营构成（次新/接口失败），需用招股书或年报补",
       "report_date": null,
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "no_disclosure"
     },
     {
       "symbol": "000070.SZ",
@@ -4806,7 +5019,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "002008.SZ",
@@ -4818,7 +5032,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "600171.SH",
@@ -4830,7 +5045,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "688181.SH",
@@ -4842,7 +5058,8 @@
       "report_date": "2025-12-31",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "low_share"
     },
     {
       "symbol": "688291.SH",
@@ -4854,7 +5071,8 @@
       "report_date": "2026-06-30",
       "market": "A",
       "has_quote": true,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-18",
+      "pending_reason": "generic"
     },
     {
       "symbol": "BESIY.US",

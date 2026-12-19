@@ -124,6 +124,20 @@ const SANGAO_INK: Record<IndustryChainSangaoTier, string> = {
   none: 'text-border',
 }
 
+const PENDING_REASON_TEXT: Record<string, string> = {
+  no_disclosure: 'F10 缺主营',
+  low_share: '占比<15%',
+  generic: '无本环节业务',
+  data_error: '占比异常',
+  dimension_missing: '无产品拆分',
+  moved: '待复核',
+}
+
+const SCOPE_TEXT: Record<string, string> = {
+  na: '不适用',
+  partial: '仅参考',
+}
+
 const SORTS = [
   { key: 'sangao' as const, label: '三高' },
   { key: 'gross_margin' as const, label: '毛利' },
@@ -165,6 +179,8 @@ function NodeBox({
   onOpenCompany: (c: { symbol: string; name: string }) => void
 }) {
   const counts = node.evidence_counts
+  const scope = node.sangao_scope ?? 'full'
+  const scopeNa = scope === 'na'
   return (
     <div
       className={cn(
@@ -184,11 +200,15 @@ function NodeBox({
 
       <div className="mt-2 grid grid-cols-3 gap-1 rounded bg-surface/60 px-1.5 py-1 text-center">
         <div>
-          <div className="text-xs font-semibold tabular-nums text-bull">{node.sangao.tiers.true3}</div>
+          <div className={cn('text-xs font-semibold tabular-nums', scopeNa ? 'text-muted/50' : 'text-bull')}>
+            {scopeNa ? '—' : node.sangao.tiers.true3}
+          </div>
           <div className="text-[9px] text-muted">真三高</div>
         </div>
         <div>
-          <div className="text-xs font-semibold tabular-nums text-amber-500">{node.sangao.tiers.quasi2}</div>
+          <div className={cn('text-xs font-semibold tabular-nums', scopeNa ? 'text-muted/50' : 'text-amber-500')}>
+            {scopeNa ? '—' : node.sangao.tiers.quasi2}
+          </div>
           <div className="text-[9px] text-muted">准三高</div>
         </div>
         <div>
@@ -198,6 +218,13 @@ function NodeBox({
           <div className="text-[9px] text-muted">有财务 · A 股</div>
         </div>
       </div>
+
+      {scope !== 'full' && node.sangao_note && (
+        <div className="mt-1 flex items-start gap-1 text-[9px] leading-snug text-muted/70">
+          <span className="shrink-0 rounded border border-border/70 px-1 leading-4">{SCOPE_TEXT[scope] ?? scope}</span>
+          <span className="min-w-0">{node.sangao_note}</span>
+        </div>
+      )}
 
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted">
         {EVIDENCE_ORDER.filter((k) => counts[k] > 0).map((k) => (
@@ -616,6 +643,14 @@ function CompanyTable({
                       多档
                     </span>
                   )}
+                  {row.evidence === 'pending' && row.pending_reason && PENDING_REASON_TEXT[row.pending_reason] && (
+                    <span
+                      className="ml-1 text-[9px] text-muted/70"
+                      title={`待验原因：${PENDING_REASON_TEXT[row.pending_reason]}｜${row.evidence_ref ?? ''}`}
+                    >
+                      {PENDING_REASON_TEXT[row.pending_reason]}
+                    </span>
+                  )}
                 </td>
                 <td className="py-1.5 pr-2">
                   <span
@@ -773,16 +808,38 @@ function SangaoTable({
                   >
                     {node.name}
                   </button>
+                  {node.sangao_scope === 'na' && (
+                    <span
+                      className="ml-1.5 rounded border border-border/70 px-1 text-[9px] leading-4 text-muted/70"
+                      title={node.sangao_note ?? undefined}
+                    >
+                      不适用
+                    </span>
+                  )}
+                  {node.sangao_scope === 'partial' && (
+                    <span
+                      className="ml-1.5 rounded border border-border/70 px-1 text-[9px] leading-4 text-muted/70"
+                      title={node.sangao_note ?? undefined}
+                    >
+                      仅参考
+                    </span>
+                  )}
                 </td>
                 <td className="py-1.5 pr-2 text-right tabular-nums">
-                  {node.sangao.tiers.true3 > 0 ? (
+                  {node.sangao_scope === 'na' ? (
+                    <span className="text-muted/40">—</span>
+                  ) : node.sangao.tiers.true3 > 0 ? (
                     <span className="text-bull">{node.sangao.tiers.true3}</span>
                   ) : (
                     <span className="text-muted/60">0</span>
                   )}
                 </td>
                 <td className="py-1.5 pr-2 text-right tabular-nums text-amber-500">
-                  {node.sangao.tiers.quasi2 || <span className="text-muted/60">0</span>}
+                  {node.sangao_scope === 'na' ? (
+                    <span className="text-muted/40">—</span>
+                  ) : (
+                    node.sangao.tiers.quasi2 || <span className="text-muted/60">0</span>
+                  )}
                 </td>
                 <td className="py-1.5 pr-2 text-right tabular-nums text-muted">{node.sangao.pass_counts.gross_margin}</td>
                 <td className="py-1.5 pr-2 text-right tabular-nums text-muted">{node.sangao.pass_counts.net_margin}</td>

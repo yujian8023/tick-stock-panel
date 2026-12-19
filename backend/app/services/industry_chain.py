@@ -331,6 +331,8 @@ def build_board(
                 "positioning": node.get("positioning"),
                 "localization": node.get("localization"),
                 "moat_score": node.get("moat_score"),
+                "sangao_scope": node.get("sangao_scope") or "full",
+                "sangao_note": node.get("sangao_note"),
                 "moat": node.get("moat"),
                 "substitution": node.get("substitution"),
                 "verify": node.get("verify"),

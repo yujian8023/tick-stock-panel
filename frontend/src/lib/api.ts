@@ -5960,6 +5960,9 @@ export interface IndustryChainNodeRow {
   }[]
   stats: IndustryChainNodeStats
   sangao: IndustryChainSangaoSummary
+  /** 三高阈值对本环节的适用性：na=结构性不适用（封测/铜连接），partial=只作参考 */
+  sangao_scope?: 'full' | 'partial' | 'na'
+  sangao_note?: string | null
 }
 
 export interface IndustryChainBoard {
@@ -6064,6 +6067,8 @@ export interface IndustryChainCompanyRow {
   report_date: string | null
   market: string
   has_quote: boolean
+  /** 待验原因：no_disclosure/low_share/generic/data_error/moved */
+  pending_reason?: string | null
   moat_score: number | null
   trade_date: string | null
   close: number | null
