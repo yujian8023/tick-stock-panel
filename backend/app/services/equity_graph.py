@@ -636,7 +636,7 @@ def _holder_layer(
     period_index: dict[object, int] | None = None,
     latest: object | None = None,
     meta: dict[tuple[str, str], tuple[int, int]] | None = None,
-    meta_list: list[tuple[str, str, int, int]] | None = None,
+    meta_list: list[tuple[str, str, int, int, object]] | None = None,
 ) -> tuple[list[tuple], pl.DataFrame]:
     """共同产业股东配对 + 节点聚合。通道/QFII/产品/个人/国资不进这一层。"""
     h = holders if "node_type" in holders.columns else _with_node_type(holders)
@@ -685,6 +685,7 @@ def _holder_layer(
             )
             held = 0
             sync = 0
+            since = None
             if persistence:
                 pa = persistence.get((key, a))
                 pb = persistence.get((key, b))
@@ -713,7 +714,7 @@ def _holder_layer(
                         evidence += "·仅本期共持"
             rows.append((a, b, "holder", evidence, weight))
             if meta_list is not None:
-                meta_list.append((a, b, held, sync))
+                meta_list.append((a, b, held, sync, since))
     return rows, nodes
 
 
@@ -1135,21 +1136,21 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         )
 
     controller_pairs = _controller_layer(ctrl, industry)
-    holder_meta_list: list[tuple[str, str, int, int]] = []
+    holder_meta_list: list[tuple[str, str, int, int, object]] = []
     holder_pairs, nodes = _holder_layer(
         holders, industry, persistence, tenure, period_index, latest,
         meta_list=holder_meta_list,
     )
     # 同一股票对可能被多个共同股东命中：保留关联度最高的一条（与查询层取 max 一致），
     # 同持期数/同步标记跟着存活的那条走，避免证据与徽标来自不同股东
-    best_pair: dict[tuple[str, str], tuple[tuple, tuple[str, str, int, int]]] = {}
+    best_pair: dict[tuple[str, str], tuple[tuple, tuple[str, str, int, int, object]]] = {}
     for row, m in zip(holder_pairs, holder_meta_list):
         k = (row[0], row[1])
         cur = best_pair.get(k)
         if cur is None or row[4] > cur[0][4]:
             best_pair[k] = (row, m)
     holder_pairs = [r for r, _ in best_pair.values()]
-    holder_meta = {(r[0], r[1]): (m[2], m[3]) for r, m in best_pair.values()}
+    holder_meta = {(r[0], r[1]): (m[2], m[3], m[4]) for r, m in best_pair.values()}
     nodes = nodes.join(
         holders.select(["node_key", "identity", "subtype", "ownership", "confidence"])
         .unique(subset=["node_key"]),
@@ -1193,16 +1194,18 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         pairs = pairs.with_columns(
             pl.Series("hold_periods", [], dtype=pl.Int64),
             pl.Series("sync_flag", [], dtype=pl.Int64),
+            pl.Series("since_period", [], dtype=pl.Date),
         )
     else:
         # 同持期数/同步标记只属于共同产业股东层；别的层同 pair 不能借用
         _hp = [
-            holder_meta.get((r[0], r[1]), (0, 0)) if r[2] == "holder" else (0, 0)
+            holder_meta.get((r[0], r[1]), (0, 0, None)) if r[2] == "holder" else (0, 0, None)
             for r in pairs.iter_rows()
         ]
         pairs = pairs.with_columns(
             pl.Series("hold_periods", [x[0] for x in _hp], dtype=pl.Int64),
             pl.Series("sync_flag", [x[1] for x in _hp], dtype=pl.Int64),
+            pl.Series("since_period", [x[2] for x in _hp], dtype=pl.Date),
         )
 
     stock_controller = ctrl.filter(pl.col("controller_name").is_not_null()).select(
@@ -1302,9 +1305,9 @@ def explain(data_dir: Path, symbol: str, *, limit: int = 15) -> dict:
     try:
         peers = [dict(r) for r in con.execute(
             """
-            SELECT symbol_b AS peer, layer, evidence, weight, hold_periods, sync_flag FROM stock_peer WHERE symbol_a = ?
+            SELECT symbol_b AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period FROM stock_peer WHERE symbol_a = ?
             UNION
-            SELECT symbol_a AS peer, layer, evidence, weight, hold_periods, sync_flag FROM stock_peer WHERE symbol_b = ?
+            SELECT symbol_a AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period FROM stock_peer WHERE symbol_b = ?
             ORDER BY weight DESC LIMIT ?
             """,
             (symbol, symbol, limit),
@@ -1449,9 +1452,9 @@ def query_symbol(
         try:
             raw = [dict(r) for r in con.execute(
                 """
-                SELECT symbol_b AS peer, layer, evidence, weight, hold_periods, sync_flag FROM stock_peer WHERE symbol_a = ?
+                SELECT symbol_b AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period FROM stock_peer WHERE symbol_a = ?
                 UNION ALL
-                SELECT symbol_a AS peer, layer, evidence, weight, hold_periods, sync_flag FROM stock_peer WHERE symbol_b = ?
+                SELECT symbol_a AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period FROM stock_peer WHERE symbol_b = ?
                 ORDER BY weight DESC
                 """,
                 (symbol, symbol),
@@ -1461,10 +1464,10 @@ def query_symbol(
             raw = [dict(r) for r in con.execute(
                 """
                 SELECT symbol_b AS peer, layer, evidence, weight,
-                       NULL AS hold_periods, NULL AS sync_flag FROM stock_peer WHERE symbol_a = ?
+                       NULL AS hold_periods, NULL AS sync_flag, NULL AS since_period FROM stock_peer WHERE symbol_a = ?
                 UNION ALL
                 SELECT symbol_a AS peer, layer, evidence, weight,
-                       NULL AS hold_periods, NULL AS sync_flag FROM stock_peer WHERE symbol_b = ?
+                       NULL AS hold_periods, NULL AS sync_flag, NULL AS since_period FROM stock_peer WHERE symbol_b = ?
                 ORDER BY weight DESC
                 """,
                 (symbol, symbol),

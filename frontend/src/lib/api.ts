@@ -3338,6 +3338,8 @@ export interface EquityPeer {
   hold_periods?: number | null
   /** 1 = 两侧首次进入相差 ≤1 个报告期（同步建仓） */
   sync_flag?: number | null
+  /** 共同持有的起始报告期（两侧较晚的首次进入日），形如 2022-12-31 */
+  since_period?: string | null
 }
 
 export interface EquityHolder {

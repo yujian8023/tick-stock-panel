@@ -179,9 +179,9 @@ function PeerTable({
                   {p.layer === 'holder' && p.sync_flag === 1 && (
                     <span
                       className="inline-flex items-center rounded border border-accent/40 bg-accent/10 px-1 py-0.5 text-[9px] leading-none text-accent"
-                      title="两侧首次进入前十大相差不超过 1 个报告期"
+                      title={`两侧首次进入前十大相差不超过 1 个报告期${p.since_period ? `（${p.since_period.slice(0, 7)} 起）` : ''}`}
                     >
-                      同步建仓
+                      同步建仓{p.since_period ? `·${p.since_period.slice(0, 4)}` : ''}
                     </span>
                   )}
                 </span>

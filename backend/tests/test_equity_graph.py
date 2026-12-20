@@ -613,7 +613,7 @@ def _sync_fixture(gap_periods: int = 0):
         ("industrial:甲公司", "000001.SZ"): (4, periods[0], periods[-1]),
         ("industrial:甲公司", "000002.SZ"): (4 - gap_periods, first_b, periods[-1]),
     }
-    meta = {}
+    meta, meta_list = {}, []
     rows, _ = _holder_layer(
         holders,
         {},
@@ -622,17 +622,22 @@ def _sync_fixture(gap_periods: int = 0):
         {d: i for i, d in enumerate(periods)},
         periods[-1],
         meta,
+        meta_list=meta_list,
     )
-    return rows, meta
+    return rows, meta, meta_list
 
 
 def test_holder_sync_entry_flag():
-    rows, meta = _sync_fixture(0)
+    rows, meta, meta_list = _sync_fixture(0)
     assert len(rows) == 1
     assert "连续同持 4 期（2024Q1 起）" in rows[0][3]
     assert meta[("000001.SZ", "000002.SZ")] == (4, 1)
+    # 起点取两侧较晚的首次进入（同步时就是同一期），供页面显示「同步建仓·2024」
+    assert meta_list[0][2:4] == (4, 1)
+    assert meta_list[0][4].year == 2024
 
 
 def test_holder_sync_entry_needs_close_gap():
-    _, meta = _sync_fixture(2)
+    _, meta, meta_list = _sync_fixture(2)
     assert meta[("000001.SZ", "000002.SZ")] == (2, 0)
+    assert meta_list[0][3] == 0
