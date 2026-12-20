@@ -3334,6 +3334,10 @@ export interface EquityPeer {
   layer_label: string
   evidence: string
   weight: number
+  /** 共同股东层：两侧同持的报告期数（其他层为 0/null） */
+  hold_periods?: number | null
+  /** 1 = 两侧首次进入相差 ≤1 个报告期（同步建仓） */
+  sync_flag?: number | null
 }
 
 export interface EquityHolder {
@@ -3413,6 +3417,8 @@ export interface EquityHolderHolding {
   periods?: number | null
   /** 首次进入前十大的报告期 */
   first_period?: string | null
+  /** 出现过的季度标签，如 ["2025Q4","2026Q1"] */
+  timeline?: string[]
 }
 
 export interface EquityHolderDetail {
@@ -3429,8 +3435,11 @@ export interface EquityHolderDetail {
     industry: string | null
     periods: number
     last_period: string
+    timeline?: string[]
   }[]
   exit_total?: number
+  /** 最近 8 个季度标签，时间轴列的坐标轴 */
+  recent_periods?: string[]
 }
 
 export interface EquityGroup {

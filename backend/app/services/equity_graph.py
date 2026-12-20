@@ -608,11 +608,20 @@ def _holder_tenure(history: pl.DataFrame, key_by_norm: dict[str, str]) -> pl.Dat
         .with_columns(pl.col("_norm").replace(key_by_norm, default=None).alias("node_key"))
         .filter(pl.col("node_key").is_not_null())
     )
-    return hist.group_by(["node_key", "symbol"]).agg(
+    ten = hist.group_by(["node_key", "symbol"]).agg(
         pl.col("period_end").n_unique().alias("periods"),
         pl.col("period_end").min().alias("first_period"),
         pl.col("period_end").max().alias("last_period"),
+        pl.col("period_end").sort().alias("_plist"),
     )
+    # 压缩成 "2022Q4|2023Q1|…"，前端画季度时间轴用；一行 ~120 字节
+    return ten.with_columns(
+        pl.Series(
+            "periods_csv",
+            ["|".join(_quarter_label(d) for d in row) for row in ten["_plist"].to_list()],
+            dtype=pl.String,
+        )
+    ).drop("_plist")
 
 
 def _quarter_label(d) -> str:
@@ -623,7 +632,11 @@ def _holder_layer(
     holders: pl.DataFrame,
     industry: dict[str, str],
     persistence: dict[tuple[str, str], int] | None = None,
-    tenure: dict[tuple[str, str], tuple[int, object]] | None = None,
+    tenure: dict[tuple[str, str], tuple[int, object, object]] | None = None,
+    period_index: dict[object, int] | None = None,
+    latest: object | None = None,
+    meta: dict[tuple[str, str], tuple[int, int]] | None = None,
+    meta_list: list[tuple[str, str, int, int]] | None = None,
 ) -> tuple[list[tuple], pl.DataFrame]:
     """共同产业股东配对 + 节点聚合。通道/QFII/产品/个人/国资不进这一层。"""
     h = holders if "node_type" in holders.columns else _with_node_type(holders)
@@ -670,6 +683,8 @@ def _holder_layer(
             evidence = f"共同股东：{name}（共持 {len(syms)} 只）" + (
                 f"·同行业 {industry.get(a)}" if same_ind else ""
             )
+            held = 0
+            sync = 0
             if persistence:
                 pa = persistence.get((key, a))
                 pb = persistence.get((key, b))
@@ -683,6 +698,13 @@ def _holder_layer(
                             held = min(ta[0], tb[0])
                             since = max(ta[1], tb[1])
                             evidence += f"·连续同持 {held} 期（{_quarter_label(since)} 起）"
+                            idx = period_index or {}
+                            # 边只从最新期股东生成，两侧必然都还在；
+                            # 同步建仓 = 首次进入相差 ≤1 个报告期
+                            if abs(idx.get(ta[1], -99) - idx.get(tb[1], 99)) <= 1:
+                                sync = 1
+                            if meta is not None:
+                                meta[(a, b)] = (held, sync)
                         else:
                             evidence += f"·连续同持 {recent} 期"
                     else:
@@ -690,6 +712,8 @@ def _holder_layer(
                         weight = round(weight * 0.8, 3)
                         evidence += "·仅本期共持"
             rows.append((a, b, "holder", evidence, weight))
+            if meta_list is not None:
+                meta_list.append((a, b, held, sync))
     return rows, nodes
 
 
@@ -1077,9 +1101,11 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         persistence = None  # 只有一期时「持续 1 期」没有信息量，不降权
     tenure_df = _holder_tenure(history, key_by_norm)
     tenure = {
-        (r["node_key"], r["symbol"]): (r["periods"], r["first_period"])
+        (r["node_key"], r["symbol"]): (r["periods"], r["first_period"], r["last_period"])
         for r in tenure_df.iter_rows(named=True)
     }
+    all_periods = sorted(history["period_end"].unique().to_list())
+    period_index = {d: i for i, d in enumerate(all_periods)}
     prev_period = periods_hist[-2] if len(periods_hist) >= 2 else None
     if prev_period is not None:
         prev = (
@@ -1109,7 +1135,21 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         )
 
     controller_pairs = _controller_layer(ctrl, industry)
-    holder_pairs, nodes = _holder_layer(holders, industry, persistence, tenure)
+    holder_meta_list: list[tuple[str, str, int, int]] = []
+    holder_pairs, nodes = _holder_layer(
+        holders, industry, persistence, tenure, period_index, latest,
+        meta_list=holder_meta_list,
+    )
+    # 同一股票对可能被多个共同股东命中：保留关联度最高的一条（与查询层取 max 一致），
+    # 同持期数/同步标记跟着存活的那条走，避免证据与徽标来自不同股东
+    best_pair: dict[tuple[str, str], tuple[tuple, tuple[str, str, int, int]]] = {}
+    for row, m in zip(holder_pairs, holder_meta_list):
+        k = (row[0], row[1])
+        cur = best_pair.get(k)
+        if cur is None or row[4] > cur[0][4]:
+            best_pair[k] = (row, m)
+    holder_pairs = [r for r, _ in best_pair.values()]
+    holder_meta = {(r[0], r[1]): (m[2], m[3]) for r, m in best_pair.values()}
     nodes = nodes.join(
         holders.select(["node_key", "identity", "subtype", "ownership", "confidence"])
         .unique(subset=["node_key"]),
@@ -1148,6 +1188,22 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         schema={"symbol_a": pl.String, "symbol_b": pl.String, "layer": pl.String,
                 "evidence": pl.String, "weight": pl.Float64}
     )
+
+    if pairs.is_empty():
+        pairs = pairs.with_columns(
+            pl.Series("hold_periods", [], dtype=pl.Int64),
+            pl.Series("sync_flag", [], dtype=pl.Int64),
+        )
+    else:
+        # 同持期数/同步标记只属于共同产业股东层；别的层同 pair 不能借用
+        _hp = [
+            holder_meta.get((r[0], r[1]), (0, 0)) if r[2] == "holder" else (0, 0)
+            for r in pairs.iter_rows()
+        ]
+        pairs = pairs.with_columns(
+            pl.Series("hold_periods", [x[0] for x in _hp], dtype=pl.Int64),
+            pl.Series("sync_flag", [x[1] for x in _hp], dtype=pl.Int64),
+        )
 
     stock_controller = ctrl.filter(pl.col("controller_name").is_not_null()).select(
         [
@@ -1209,6 +1265,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             for r in nodes.group_by("subtype").len().sort("len", descending=True).to_dicts()
         },
         "holder_tenure_rows": tenure_df.height,
+        "sync_pairs": int((pairs["sync_flag"] > 0).sum()) if not pairs.is_empty() else 0,
         "holder_persistence": {
             "periods": [str(p) for p in periods_hist],
             "single_period_edges": sum(1 for r in holder_pairs if "仅本期共持" in r[3]),
@@ -1245,9 +1302,9 @@ def explain(data_dir: Path, symbol: str, *, limit: int = 15) -> dict:
     try:
         peers = [dict(r) for r in con.execute(
             """
-            SELECT symbol_b AS peer, layer, evidence, weight FROM stock_peer WHERE symbol_a = ?
+            SELECT symbol_b AS peer, layer, evidence, weight, hold_periods, sync_flag FROM stock_peer WHERE symbol_a = ?
             UNION
-            SELECT symbol_a AS peer, layer, evidence, weight FROM stock_peer WHERE symbol_b = ?
+            SELECT symbol_a AS peer, layer, evidence, weight, hold_periods, sync_flag FROM stock_peer WHERE symbol_b = ?
             ORDER BY weight DESC LIMIT ?
             """,
             (symbol, symbol, limit),
@@ -1286,6 +1343,25 @@ _LAYER_LABEL = {
     "shareholder_listed": "上市公司持股",
     "holder_fin": "资管/创投持仓",
 }
+
+
+def _recent_quarters(latest, n: int = 8) -> list[str]:
+    """从最新报告期往前推 n 个自然季度，返回 ["2025Q4", …, "2026Q3"]。"""
+    if not latest:
+        return []
+    if isinstance(latest, str):  # 测试库把日期存成 TEXT
+        try:
+            latest = datetime.strptime(latest[:10], "%Y-%m-%d").date()
+        except ValueError:
+            return []
+    y, q = latest.year, (latest.month - 1) // 3 + 1
+    out = []
+    for _ in range(n):
+        out.append(f"{y}Q{q}")
+        q -= 1
+        if q == 0:
+            y, q = y - 1, 4
+    return list(reversed(out))
 
 
 def _clean_name(name: str | None) -> str | None:
@@ -1370,15 +1446,29 @@ def query_symbol(
                 (symbol,),
             )
         holders = [dict(r) for r in holder_rows]
-        raw = [dict(r) for r in con.execute(
-            """
-            SELECT symbol_b AS peer, layer, evidence, weight FROM stock_peer WHERE symbol_a = ?
-            UNION ALL
-            SELECT symbol_a AS peer, layer, evidence, weight FROM stock_peer WHERE symbol_b = ?
-            ORDER BY weight DESC
-            """,
-            (symbol, symbol),
-        )]
+        try:
+            raw = [dict(r) for r in con.execute(
+                """
+                SELECT symbol_b AS peer, layer, evidence, weight, hold_periods, sync_flag FROM stock_peer WHERE symbol_a = ?
+                UNION ALL
+                SELECT symbol_a AS peer, layer, evidence, weight, hold_periods, sync_flag FROM stock_peer WHERE symbol_b = ?
+                ORDER BY weight DESC
+                """,
+                (symbol, symbol),
+            )]
+        except sqlite3.OperationalError:
+            # 旧库没有 hold_periods / sync_flag：口径退化为「无期数、无同步标记」
+            raw = [dict(r) for r in con.execute(
+                """
+                SELECT symbol_b AS peer, layer, evidence, weight,
+                       NULL AS hold_periods, NULL AS sync_flag FROM stock_peer WHERE symbol_a = ?
+                UNION ALL
+                SELECT symbol_a AS peer, layer, evidence, weight,
+                       NULL AS hold_periods, NULL AS sync_flag FROM stock_peer WHERE symbol_b = ?
+                ORDER BY weight DESC
+                """,
+                (symbol, symbol),
+            )]
         # 同一只标的可能既有「同实控人」又有「共同股东」，只保留最强的一条
         merged: dict[str, dict] = {}
         for r in raw:
@@ -1589,7 +1679,7 @@ def query_holder(
             tenure = {
                 r["symbol"]: dict(r)
                 for r in con.execute(
-                    "SELECT symbol, periods, first_period, last_period FROM holder_tenure "
+                    "SELECT symbol, periods, first_period, last_period, periods_csv FROM holder_tenure "
                     "WHERE node_key = ?",
                     (node_key,),
                 )
@@ -1601,7 +1691,7 @@ def query_holder(
             exited = [
                 dict(r)
                 for r in con.execute(
-                    "SELECT symbol, periods, last_period FROM holder_tenure "
+                    "SELECT symbol, periods, last_period, periods_csv FROM holder_tenure "
                     "WHERE node_key = ? AND last_period < ? "
                     "ORDER BY last_period DESC, periods DESC LIMIT 20",
                     (node_key, latest),
@@ -1630,6 +1720,7 @@ def query_holder(
             "boards": [b for b in ("total", "float") if b in boards],
             "periods": (tenure.get(r["symbol"]) or {}).get("periods"),
             "first_period": (tenure.get(r["symbol"]) or {}).get("first_period"),
+            "timeline": ((tenure.get(r["symbol"]) or {}).get("periods_csv") or "").split("|") if (tenure.get(r["symbol"]) or {}).get("periods_csv") else [],
         })
     exits = [
         {
@@ -1638,6 +1729,7 @@ def query_holder(
             "industry": industry.get(e["symbol"]),
             "periods": e["periods"],
             "last_period": e["last_period"],
+            "timeline": (e["periods_csv"] or "").split("|") if e["periods_csv"] else [],
         }
         for e in exited
     ]
@@ -1651,6 +1743,7 @@ def query_holder(
         "max_ratio": max((h["ratio"] or 0) for h in holdings) if holdings else None,
         "exits": exits,
         "exit_total": exit_total,
+        "recent_periods": _recent_quarters(latest, 8),
     }
 
 

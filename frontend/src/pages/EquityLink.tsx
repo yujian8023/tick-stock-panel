@@ -166,7 +166,25 @@ function PeerTable({
                 {p.industry ?? '—'}
               </td>
               <td className="px-1.5 py-1.5">
-                <LayerBadge layer={p.layer} label={p.layer_label} />
+                <span className="flex flex-wrap items-center gap-1">
+                  <LayerBadge layer={p.layer} label={p.layer_label} />
+                  {p.layer === 'holder' && !!p.hold_periods && (
+                    <span
+                      className="inline-flex items-center rounded border border-border px-1 py-0.5 text-[9px] leading-none text-muted"
+                      title="两侧同时出现在前十大股东的报告期数（全历史）"
+                    >
+                      同持 {p.hold_periods} 期
+                    </span>
+                  )}
+                  {p.layer === 'holder' && p.sync_flag === 1 && (
+                    <span
+                      className="inline-flex items-center rounded border border-accent/40 bg-accent/10 px-1 py-0.5 text-[9px] leading-none text-accent"
+                      title="两侧首次进入前十大相差不超过 1 个报告期"
+                    >
+                      同步建仓
+                    </span>
+                  )}
+                </span>
               </td>
               <td className="px-1.5 py-1.5 text-right">
                 <WeightCell weight={p.weight} />
@@ -300,6 +318,8 @@ export function EquityLink() {
   const [strongOnly, setStrongOnly] = useState(false)
   // 强关联视图里默认保留资管/创投线索（权重≤0.35，灰显置底），符合「宁可留干扰项」
   const [includeFin, setIncludeFin] = useState(true)
+  // 只看同步建仓：两侧首次进入前十大相差 ≤1 期（客户端筛选，不影响服务端计数口径）
+  const [syncOnly, setSyncOnly] = useState(false)
   const { last, remember } = useLastStock('equity-link')
   const pick = (symbol: string, name: string) => {
     setSelected({ symbol, name })
@@ -307,6 +327,7 @@ export function EquityLink() {
     // 换股后计数与关系分布都变了，筛选回到「全部」，避免误以为该股没有某类关系
     setLayer('all')
     setStrongOnly(false)
+    setSyncOnly(false)
     remember(symbol, name)
   }
 
@@ -360,7 +381,8 @@ export function EquityLink() {
   const lk = linkage.data
   const strongCount = lk?.strong_total ?? 0
   const totalAll = lk?.peer_total_all ?? lk?.peer_total ?? 0
-  const filtered = layer !== 'all' || strongOnly
+  const syncCount = lk?.peers?.filter(p => p.sync_flag === 1).length ?? 0
+  const filtered = layer !== 'all' || strongOnly || syncOnly
 
   useEffect(() => {
     if (!selected) return
@@ -636,6 +658,18 @@ export function EquityLink() {
                     />
                     只看强关联 ≥0.60
                   </button>
+                  <button
+                    onClick={() => setSyncOnly(v => !v)}
+                    disabled={!syncCount && !syncOnly}
+                    title="共同股东层里，两侧首次进入前十大相差不超过 1 个报告期的关系"
+                    className={`${chipCls(syncOnly)} disabled:cursor-default disabled:opacity-35`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${syncOnly ? 'bg-accent' : 'bg-muted'}`}
+                    />
+                    同步建仓
+                    {syncCount > 0 && <span className="font-mono tabular-nums">{syncCount}</span>}
+                  </button>
                   {strongOnly && (
                     <button
                       onClick={() => setIncludeFin(v => !v)}
@@ -653,6 +687,7 @@ export function EquityLink() {
                       onClick={() => {
                         setLayer('all')
                         setStrongOnly(false)
+                        setSyncOnly(false)
                       }}
                       className="h-6 rounded-full px-1.5 text-[10px] text-muted underline-offset-2 hover:text-secondary hover:underline"
                     >
@@ -662,7 +697,7 @@ export function EquityLink() {
                 </div>
 
                 <PeerTable
-                  peers={lk.peers}
+                  peers={syncOnly ? lk.peers.filter(p => p.sync_flag === 1) : lk.peers}
                   onPick={pick}
                   dimFin={strongOnly && includeFin}
                   emptyText={

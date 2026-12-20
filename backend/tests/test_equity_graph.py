@@ -586,3 +586,53 @@ def test_holder_tenure_counts_all_periods():
     assert a["last_period"] == dt.date(2024, 9, 30)
     assert rows[("industrial:乙", "000001.SZ")]["periods"] == 1
     assert _quarter_label(dt.date(2024, 6, 30)) == "2024Q2"
+    assert rows[("industrial:甲", "000001.SZ")]["periods_csv"] == "2024Q1|2024Q2|2024Q3"
+
+
+def _sync_fixture(gap_periods: int = 0):
+    import datetime as dt
+    from app.services.equity_graph import _holder_layer
+
+    holders = pl.DataFrame(
+        {
+            "node_key": ["industrial:甲公司"] * 2,
+            "symbol": ["000001.SZ", "000002.SZ"],
+            "board": ["total", "total"],
+            "ratio": [5.0, 4.0],
+            "node_type": ["industrial", "industrial"],
+        }
+    )
+    periods = [
+        dt.date(2024, 3, 31),
+        dt.date(2024, 6, 30),
+        dt.date(2024, 9, 30),
+        dt.date(2024, 12, 31),
+    ]
+    first_b = periods[gap_periods]
+    tenure = {
+        ("industrial:甲公司", "000001.SZ"): (4, periods[0], periods[-1]),
+        ("industrial:甲公司", "000002.SZ"): (4 - gap_periods, first_b, periods[-1]),
+    }
+    meta = {}
+    rows, _ = _holder_layer(
+        holders,
+        {},
+        {("industrial:甲公司", "000001.SZ"): 4, ("industrial:甲公司", "000002.SZ"): 4},
+        tenure,
+        {d: i for i, d in enumerate(periods)},
+        periods[-1],
+        meta,
+    )
+    return rows, meta
+
+
+def test_holder_sync_entry_flag():
+    rows, meta = _sync_fixture(0)
+    assert len(rows) == 1
+    assert "连续同持 4 期（2024Q1 起）" in rows[0][3]
+    assert meta[("000001.SZ", "000002.SZ")] == (4, 1)
+
+
+def test_holder_sync_entry_needs_close_gap():
+    _, meta = _sync_fixture(2)
+    assert meta[("000001.SZ", "000002.SZ")] == (2, 0)

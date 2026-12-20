@@ -44,6 +44,31 @@ function Badge({ children, tone = 'default' }: { children: ReactNode; tone?: 'de
   )
 }
 
+function TimelineStrip({
+  labels,
+  present,
+  title,
+}: {
+  labels: string[]
+  present?: string[]
+  title?: string
+}) {
+  if (!labels.length) return <span className="text-[10px] text-muted">—</span>
+  return (
+    <span className="inline-flex items-center gap-[2px]" title={title}>
+      {labels.map(q => {
+        const on = present?.includes(q)
+        return (
+          <span
+            key={q}
+            className={`h-2.5 w-[6px] rounded-[1px] ${on ? 'bg-accent/75' : 'bg-elevated'}`}
+          />
+        )
+      })}
+    </span>
+  )
+}
+
 function ResultRow({ h, onPick }: { h: EquityHolderProfile; onPick: () => void }) {
   return (
     <button
@@ -269,7 +294,7 @@ export function EquityHolder() {
               </div>
               {dh.holdings.length ? (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[680px] text-xs">
+                  <table className="w-full min-w-[760px] text-xs">
                     <thead>
                       <tr className="border-b border-border text-muted">
                         <th className="px-1.5 py-1.5 text-left text-[11px] font-medium">代码</th>
@@ -280,6 +305,12 @@ export function EquityHolder() {
                         <th className="px-1.5 py-1.5 text-right text-[11px] font-medium">名次</th>
                         <th className="px-1.5 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">连续持有</th>
                         <th className="px-1.5 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">首次进入</th>
+                        <th
+                          className="px-1.5 py-1.5 text-left text-[11px] font-medium whitespace-nowrap"
+                          title="最近 8 个报告期，亮格 = 该股东在该期出现在前十大"
+                        >
+                          近 8 期
+                        </th>
                         <th className="px-1.5 py-1.5 text-left text-[11px] font-medium">榜单</th>
                       </tr>
                     </thead>
@@ -314,6 +345,13 @@ export function EquityHolder() {
                           </td>
                           <td className="px-1.5 py-1.5 text-right font-mono text-[11px] tabular-nums text-muted">
                             {fmtDay(h.first_period)}
+                          </td>
+                          <td className="px-1.5 py-1.5">
+                            <TimelineStrip
+                              labels={dh.recent_periods ?? []}
+                              present={h.timeline}
+                              title={`${dh.recent_periods?.join(' / ') ?? ''}`}
+                            />
                           </td>
                           <td className="px-1.5 py-1.5">
                             <span className="flex flex-wrap gap-1">
@@ -352,6 +390,11 @@ export function EquityHolder() {
                         <span className="font-mono">{e.symbol}</span>
                         <span className="max-w-[90px] truncate">{e.name ?? '—'}</span>
                         <span className="text-muted">{fmtDay(e.last_period)}</span>
+                        <TimelineStrip
+                          labels={dh.recent_periods ?? []}
+                          present={e.timeline}
+                          title={`${dh.recent_periods?.join(' / ') ?? ''}`}
+                        />
                       </button>
                     ))}
                   </div>
@@ -362,7 +405,8 @@ export function EquityHolder() {
                 <span>
                   同一股东在十大股东与十大流通股东两个榜单会重复出现，这里按每只股票取最高披露比例去重；
                   名次取两榜中较靠前的一次。同名不同写法在建图时已归一到同一股东节点。
-                  「连续持有」按全部报告期统计，「已退出」指最近一期已不在前十大名单里。
+                  「连续持有」按全部报告期统计，「已退出」指最近一期已不在前十大名单里；
+                  「近 8 期」亮格表示该期进入前十大，从左到右由旧到新。
                 </span>
               </div>
             </div>
