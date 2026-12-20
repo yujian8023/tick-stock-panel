@@ -323,15 +323,20 @@ function HolderPathDrawer({
   onPick,
   onOpenHolder,
 }: {
-  target: { symbol: string; name: string; holder: string }
+  target: { symbol: string; name: string; holder: string; key?: string | null }
   onClose: () => void
   onPick: (symbol: string, name: string) => void
   onOpenHolder: (holder: string) => void
 }) {
   const q = useQuery({
-    queryKey: ['equity', 'path', target.symbol, target.holder],
+    queryKey: ['equity', 'path', target.symbol, target.key ?? target.holder],
     queryFn: () =>
-      api.equityHolderPath({ symbol: target.symbol, name: target.holder, limit: 80 }),
+      api.equityHolderPath({
+        symbol: target.symbol,
+        key: target.key ?? undefined,
+        name: target.holder,
+        limit: 80,
+      }),
     staleTime: 5 * 60_000,
     retry: false,
   })
@@ -354,8 +359,11 @@ function HolderPathDrawer({
           <Route className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
           <div className="min-w-0 flex-1">
             <div className="text-[12px] font-medium text-foreground">关系路径</div>
-            <div className="truncate text-[11px] text-secondary" title={target.holder}>
-              {target.holder}
+            <div
+              className="truncate text-[11px] text-secondary"
+              title={target.holder || d?.holder.display_name}
+            >
+              {target.holder || d?.holder.display_name}
             </div>
             {d?.holder && (
               <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted">
@@ -560,7 +568,12 @@ export function EquityLink() {
   // 只看同步建仓：两侧首次进入前十大相差 ≤1 期（客户端筛选，不影响服务端计数口径）
   const [syncOnly, setSyncOnly] = useState(false)
   // 共同股东「路径」抽屉：本股 ← 股东 → 名下其他股票
-  const [pathFor, setPathFor] = useState<{ symbol: string; name: string; holder: string } | null>(
+  const [pathFor, setPathFor] = useState<{
+    symbol: string
+    name: string
+    holder: string
+    key?: string | null
+  } | null>(
     null,
   )
   const { last, remember } = useLastStock('equity-link')
@@ -582,12 +595,14 @@ export function EquityLink() {
     navigate(`/equity-holder?${p.toString()}`)
   }
 
-  // 共同股东行 → 路径抽屉；股东名藏在 evidence 的「共同股东：NAME（共持 N 只）」里
+  // 共同股东行 → 路径抽屉：优先用边上的 via_key（node_key）直连，
+  // 旧库没有 via_key 时退回从 evidence「共同股东：NAME（共持 N 只）」里取名字
   const openPath = (p: EquityPeer) => {
     if (!selected) return
-    const m = /共同股东：(.+?)（/.exec(p.evidence || '')
-    if (!m) return
-    setPathFor({ symbol: selected.symbol, name: selected.name, holder: m[1] })
+    const m = /(?:共同股东|共同持仓)：(.+?)（/.exec(p.evidence || '')
+    const name = m?.[1]
+    if (!p.via_key && !name) return
+    setPathFor({ symbol: selected.symbol, name: selected.name, holder: name ?? '', key: p.via_key })
   }
 
   // 深层链接: 财务页「股权关联」按钮带 ?symbol= 进来时直接定位

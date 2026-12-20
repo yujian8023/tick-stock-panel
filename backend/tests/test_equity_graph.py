@@ -185,8 +185,12 @@ def test_finance_layer_keeps_amc_but_not_broad_funds():
     ])
     pairs = _finance_layer(holders, {"001390.SZ": "饲料", "001388.SZ": "电网设备"}, set())
     assert len(pairs) == 1
-    a, b, layer, evidence, weight = pairs[0]
+    a, b, layer, evidence, weight, via_key = pairs[0]
     assert layer == "holder_fin"
+    # 边带股东 node_key，路径抽屉可直接按 key 打开
+    assert via_key == (
+        "product:芜湖京城创业投资有限公司-北京城建一期(芜湖)股权投资基金合伙企业(有限合伙)"
+    )
     assert {a, b} == {"001390.SZ", "001388.SZ"}
     assert "低置信" in evidence
     assert weight < 0.6

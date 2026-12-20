@@ -3340,6 +3340,8 @@ export interface EquityPeer {
   sync_flag?: number | null
   /** 共同持有的起始报告期（两侧较晚的首次进入日），形如 2022-12-31 */
   since_period?: string | null
+  /** 共同股东/资管层的股东 node_key：路径抽屉直接按 key 打开，不再靠名称反查 */
+  via_key?: string | null
 }
 
 export interface EquityHolder {

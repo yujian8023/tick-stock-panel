@@ -712,7 +712,7 @@ def _holder_layer(
                         # 只出现过一期：打新配售/纾困专户/过桥资金居多，降到强关联线以下
                         weight = round(weight * 0.8, 3)
                         evidence += "·仅本期共持"
-            rows.append((a, b, "holder", evidence, weight))
+            rows.append((a, b, "holder", evidence, weight, key))
             if meta_list is not None:
                 meta_list.append((a, b, held, sync, since))
     return rows, nodes
@@ -1008,7 +1008,7 @@ def _finance_layer(
             evidence = f"资管/创投共同持仓：{name}（共持 {n} 只，低置信）" + (
                 f"·同行业 {industry.get(a)}" if same_ind else ""
             )
-            rows.append((a, b, "holder_fin", evidence, weight))
+            rows.append((a, b, "holder_fin", evidence, weight, rec["node_key"]))
     return rows
 
 
@@ -1175,19 +1175,29 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     taken |= {(a, b) if a < b else (b, a) for a, b, *_ in stake_pairs}
     fin_pairs = _finance_layer(holders, industry, taken)
 
+    # holder / holder_fin 的边带股东 node_key（via_key），抽屉据此直连，不再靠股东名反查；
+    # 其余层本来就有明确的实控人/集团锚点，via_key 留空
+    def _pad(rows: list[tuple]) -> list[tuple]:
+        return [tuple(r) + (None,) if len(r) == 5 else tuple(r) for r in rows]
+
+    all_pairs = (
+        _pad(controller_pairs) + _pad(holder_pairs) + _pad(listed_pairs)
+        + _pad(group_pairs) + _pad(soe_pairs) + _pad(stake_pairs) + _pad(fin_pairs)
+    )
     pairs = pl.DataFrame(
-        controller_pairs + holder_pairs + listed_pairs + group_pairs + soe_pairs + stake_pairs + fin_pairs,
+        all_pairs,
         schema={
             "symbol_a": pl.String,
             "symbol_b": pl.String,
             "layer": pl.String,
             "evidence": pl.String,
             "weight": pl.Float64,
+            "via_key": pl.String,
         },
         orient="row",
-    ) if (controller_pairs or holder_pairs or listed_pairs or group_pairs or soe_pairs or stake_pairs or fin_pairs) else pl.DataFrame(
+    ) if all_pairs else pl.DataFrame(
         schema={"symbol_a": pl.String, "symbol_b": pl.String, "layer": pl.String,
-                "evidence": pl.String, "weight": pl.Float64}
+                "evidence": pl.String, "weight": pl.Float64, "via_key": pl.String}
     )
 
     if pairs.is_empty():
@@ -1449,12 +1459,15 @@ def query_symbol(
                 (symbol,),
             )
         holders = [dict(r) for r in holder_rows]
+        # via_key（holder/holder_fin 的股东 node_key）是后加的列，旧库没有时退化为 NULL
+        has_via = any(r[1] == "via_key" for r in con.execute("PRAGMA table_info(stock_peer)"))
+        via_col = "via_key" if has_via else "NULL AS via_key"
         try:
             raw = [dict(r) for r in con.execute(
-                """
-                SELECT symbol_b AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period FROM stock_peer WHERE symbol_a = ?
+                f"""
+                SELECT symbol_b AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period, {via_col} FROM stock_peer WHERE symbol_a = ?
                 UNION ALL
-                SELECT symbol_a AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period FROM stock_peer WHERE symbol_b = ?
+                SELECT symbol_a AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period, {via_col} FROM stock_peer WHERE symbol_b = ?
                 ORDER BY weight DESC
                 """,
                 (symbol, symbol),
