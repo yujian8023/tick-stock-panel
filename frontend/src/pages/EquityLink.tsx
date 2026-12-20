@@ -20,7 +20,9 @@ import {
   Lock,
   Network,
   RefreshCw,
+  Route,
   Users,
+  X,
 } from 'lucide-react'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/EmptyState'
@@ -117,11 +119,14 @@ function WeightCell({ weight }: { weight: number }) {
 function PeerTable({
   peers,
   onPick,
+  onPath,
   emptyText,
   dimFin = false,
 }: {
   peers: EquityPeer[]
   onPick: (symbol: string, name: string) => void
+  /** 共同股东层：展开「本股 ← 股东 → 名下其他股票」的路径 */
+  onPath?: (p: EquityPeer) => void
   emptyText?: string
   /** 强关联视图里资管/创投线索灰显，提示是低置信补位 */
   dimFin?: boolean
@@ -183,6 +188,19 @@ function PeerTable({
                     >
                       同步建仓{p.since_period ? `·${p.since_period.slice(0, 4)}` : ''}
                     </span>
+                  )}
+                  {p.layer === 'holder' && onPath && (
+                    <button
+                      onClick={e => {
+                        e.stopPropagation()
+                        onPath(p)
+                      }}
+                      title="展开这条共同股东关系：本股 ← 股东 → 名下其他股票"
+                      className="inline-flex items-center gap-0.5 rounded border border-accent/30 px-1 py-0.5 text-[9px] leading-none text-accent/90 hover:bg-accent/10"
+                    >
+                      <Route className="h-2.5 w-2.5" />
+                      路径
+                    </button>
                   )}
                 </span>
               </td>
@@ -299,6 +317,227 @@ function HolderBlock({
   )
 }
 
+function HolderPathDrawer({
+  target,
+  onClose,
+  onPick,
+  onOpenHolder,
+}: {
+  target: { symbol: string; name: string; holder: string }
+  onClose: () => void
+  onPick: (symbol: string, name: string) => void
+  onOpenHolder: (holder: string) => void
+}) {
+  const q = useQuery({
+    queryKey: ['equity', 'path', target.symbol, target.holder],
+    queryFn: () =>
+      api.equityHolderPath({ symbol: target.symbol, name: target.holder, limit: 80 }),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+  const d = q.data
+  const sub = d?.subject
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <>
+      <div className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px]" onClick={onClose} />
+      <aside className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[460px] flex-col border-l border-border bg-surface shadow-2xl">
+        <div className="flex items-start gap-2 border-b border-border px-3 py-2.5">
+          <Route className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[12px] font-medium text-foreground">关系路径</div>
+            <div className="truncate text-[11px] text-secondary" title={target.holder}>
+              {target.holder}
+            </div>
+            {d?.holder && (
+              <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted">
+                <span>{d.holder.subtype_label || d.holder.node_type_label}</span>
+                {d.holder.ownership_label &&
+                  d.holder.ownership_label !== d.holder.subtype_label && (
+                    <span>· {d.holder.ownership_label}</span>
+                  )}
+                <span>· 报告期 {fmtDay(d.period_end)}</span>
+              </div>
+            )}
+          </div>
+          <button
+            onClick={onClose}
+            className="rounded p-1 text-muted hover:bg-elevated hover:text-secondary"
+            title="关闭（Esc）"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {q.isLoading && (
+          <div className="flex flex-1 items-center justify-center gap-1.5 text-[11px] text-muted">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            读取该股东名下持仓…
+          </div>
+        )}
+        {q.isError && (
+          <div className="flex flex-1 items-center justify-center px-4 text-center text-[11px] text-muted">
+            路径读取失败：{(q.error as Error)?.message || '请稍后重试'}
+          </div>
+        )}
+
+        {d && (
+          <>
+            <div className="border-b border-border/60 px-3 py-2">
+              <div className="rounded border border-border/60 bg-elevated/30 p-2 text-[11px] leading-relaxed">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] text-muted">{sub?.symbol}</span>
+                  <span className="text-foreground">{sub?.name ?? target.name}</span>
+                  {sub?.rank != null && <span className="text-muted">第 {sub.rank} 大股东</span>}
+                  {sub?.ratio != null && (
+                    <span className="font-mono text-secondary">{fmtPct(sub.ratio)}</span>
+                  )}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted">
+                  <span>
+                    该股东持有 {sub?.periods ?? 0} 期
+                    {sub?.first_period ? `（${sub.first_period.slice(0, 7)} 起）` : ''}
+                  </span>
+                  {sub?.still_held === false && (
+                    <span className="rounded border border-border px-1 text-muted">已退出</span>
+                  )}
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] text-muted">
+                <span className="rounded border border-border px-1.5 py-0.5">
+                  名下共 <span className="font-mono text-secondary">{d.summary.total}</span> 只
+                </span>
+                <span className="rounded border border-border px-1.5 py-0.5">
+                  本期仍在 <span className="font-mono text-secondary">{d.summary.still_held}</span> 只
+                </span>
+                <span className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-accent">
+                  同期进入 <span className="font-mono">{d.summary.sync}</span> 只
+                </span>
+                {d.summary.exited > 0 && (
+                  <span className="rounded border border-border px-1.5 py-0.5">
+                    已退出 <span className="font-mono text-secondary">{d.summary.exited}</span> 只
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={() => onOpenHolder(d.holder.display_name || target.holder)}
+                className="mt-2 inline-flex items-center gap-1 text-[10px] text-accent underline-offset-2 hover:underline"
+              >
+                打开股东板块（名下全部持仓与时间轴）
+                <ChevronRight className="h-3 w-3" />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 bg-surface">
+                  <tr className="border-b border-border text-muted">
+                    <th className="px-1.5 py-1.5 text-left text-[10px] font-medium">标的</th>
+                    <th className="px-1.5 py-1.5 text-right text-[10px] font-medium">占比</th>
+                    <th className="px-1.5 py-1.5 text-right text-[10px] font-medium">持期</th>
+                    <th className="px-1.5 py-1.5 text-left text-[10px] font-medium">节奏</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.legs.map(l => (
+                    <tr
+                      key={l.symbol}
+                      onClick={() => {
+                        if (l.is_subject) return
+                        onPick(l.symbol, l.name ?? l.symbol)
+                        onClose()
+                      }}
+                      className={`border-b border-border/40 ${
+                        l.is_subject
+                          ? 'bg-accent/[0.06]'
+                          : 'cursor-pointer transition-colors hover:bg-elevated/50'
+                      }`}
+                    >
+                      <td className="px-1.5 py-1.5">
+                        <div className="flex items-center gap-1">
+                          <span className="font-mono text-[10px] text-muted">{l.symbol}</span>
+                          {l.is_subject && (
+                            <span className="rounded bg-accent/15 px-1 text-[9px] text-accent">
+                              本股
+                            </span>
+                          )}
+                          {!l.still_held && (
+                            <span className="rounded border border-border px-1 text-[9px] text-muted">
+                              已退出
+                            </span>
+                          )}
+                        </div>
+                        <div className="truncate text-[11px] text-foreground" title={l.name ?? ''}>
+                          {l.name ?? '—'}
+                          {l.industry && (
+                            <span className="ml-1 text-[10px] text-muted">{l.industry}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-1.5 py-1.5 text-right font-mono text-[10px] tabular-nums text-secondary">
+                        {l.ratio == null ? '—' : fmtPct(l.ratio)}
+                      </td>
+                      <td className="px-1.5 py-1.5 text-right font-mono text-[10px] tabular-nums text-secondary">
+                        {l.periods || '—'}
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <div className="flex flex-wrap gap-1">
+                          {!l.is_subject && l.still_held && l.sync && (
+                            <span
+                              className="rounded border border-accent/40 bg-accent/10 px-1 text-[9px] leading-4 text-accent"
+                              title={
+                                l.first_delta === 0
+                                  ? '与起点股票同一报告期进入前十大'
+                                  : '与起点股票相差 1 个报告期进入前十大'
+                              }
+                            >
+                              {l.first_delta === 0 ? '同期进入' : '相邻期进入'}
+                              {l.first_period ? `·${l.first_period.slice(0, 4)}` : ''}
+                            </span>
+                          )}
+                          {l.exit_sync && !l.still_held && (
+                            <span
+                              className="rounded border border-border px-1 text-[9px] leading-4 text-muted"
+                              title="与起点股票同一报告期退出前十大"
+                            >
+                              同期退出
+                            </span>
+                          )}
+                          {l.first_period && !(!l.is_subject && l.still_held && l.sync) && (
+                            <span className="text-[9px] text-muted">
+                              {l.first_period.slice(0, 7)} 起
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex items-start gap-1.5 border-t border-border px-3 py-2 text-[10px] leading-relaxed text-muted">
+              <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
+              <span>
+                路径只说明「同一个股东在同一口径下同时进出」，是关系线索，不代表涨跌相关；
+                点击标的可继续沿关系跳转。
+              </span>
+            </div>
+          </>
+        )}
+      </aside>
+    </>
+  )
+}
+
 export function EquityLink() {
   const isAdmin = useIsAdmin()
   const { data: caps } = useCapabilities()
@@ -320,8 +559,13 @@ export function EquityLink() {
   const [includeFin, setIncludeFin] = useState(true)
   // 只看同步建仓：两侧首次进入前十大相差 ≤1 期（客户端筛选，不影响服务端计数口径）
   const [syncOnly, setSyncOnly] = useState(false)
+  // 共同股东「路径」抽屉：本股 ← 股东 → 名下其他股票
+  const [pathFor, setPathFor] = useState<{ symbol: string; name: string; holder: string } | null>(
+    null,
+  )
   const { last, remember } = useLastStock('equity-link')
   const pick = (symbol: string, name: string) => {
+    setPathFor(null)
     setSelected({ symbol, name })
     setTab('stock')
     // 换股后计数与关系分布都变了，筛选回到「全部」，避免误以为该股没有某类关系
@@ -336,6 +580,14 @@ export function EquityLink() {
     const p = new URLSearchParams({ name: h.holder_name })
     if (h.node_key) p.set('key', h.node_key)
     navigate(`/equity-holder?${p.toString()}`)
+  }
+
+  // 共同股东行 → 路径抽屉；股东名藏在 evidence 的「共同股东：NAME（共持 N 只）」里
+  const openPath = (p: EquityPeer) => {
+    if (!selected) return
+    const m = /共同股东：(.+?)（/.exec(p.evidence || '')
+    if (!m) return
+    setPathFor({ symbol: selected.symbol, name: selected.name, holder: m[1] })
   }
 
   // 深层链接: 财务页「股权关联」按钮带 ?symbol= 进来时直接定位
@@ -699,6 +951,7 @@ export function EquityLink() {
                 <PeerTable
                   peers={syncOnly ? lk.peers.filter(p => p.sync_flag === 1) : lk.peers}
                   onPick={pick}
+                  onPath={openPath}
                   dimFin={strongOnly && includeFin}
                   emptyText={
                     totalAll > 0
@@ -735,6 +988,17 @@ export function EquityLink() {
           </div>
         )}
       </div>
+      {pathFor && (
+        <HolderPathDrawer
+          target={pathFor}
+          onClose={() => setPathFor(null)}
+          onPick={pick}
+          onOpenHolder={name => {
+            const p = new URLSearchParams({ name })
+            navigate(`/equity-holder?${p.toString()}`)
+          }}
+        />
+      )}
     </>
   )
 }

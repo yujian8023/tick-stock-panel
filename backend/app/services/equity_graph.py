@@ -24,7 +24,7 @@ import sqlite3
 import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from itertools import combinations
 from pathlib import Path
 
@@ -1747,6 +1747,167 @@ def query_holder(
         "exits": exits,
         "exit_total": exit_total,
         "recent_periods": _recent_quarters(latest, 8),
+    }
+
+
+def _quarter_axis(lo: str, hi: str) -> list[str]:
+    """报告期轴：从 lo 到 hi 的季末日期序列。
+
+    `stock_holder` 只保留最新一期，不能拿它 DISTINCT 当轴（会只剩一格），
+    所以按自然季度铺满；报告期固定为 3/6/9/12 月末，索引差即「相差几期」。
+    """
+    y, m = int(lo[:4]), int(lo[5:7])
+    end_m = ((m - 1) // 3 + 1) * 3
+    out: list[str] = []
+    while True:
+        nxt = date(y + 1, 1, 1) if end_m == 12 else date(y, end_m + 1, 1)
+        s = (nxt - timedelta(days=1)).isoformat()
+        if s > hi:
+            break
+        out.append(s)
+        if end_m == 12:
+            y, end_m = y + 1, 3
+        else:
+            end_m += 3
+    return out
+
+
+def query_holder_path(
+    data_dir: Path,
+    symbol: str,
+    *,
+    key: str | None = None,
+    name: str | None = None,
+    limit: int = 80,
+) -> dict:
+    """一条共同股东关系的可读路径：本股 ← 股东 → 名下其他股票（含同期进出）。
+
+    与 `query_holder` 的区别：这里以「某只股票 + 某个股东」为起点，
+    每条腿带 first_period / last_period，并标出与起点是否同步进出，
+    供关联页的「路径」抽屉直接渲染；已退出的腿也带上（说明这个股东以前还拿过谁）。
+    """
+    con = _db(data_dir)
+    if con is None:
+        return {"ok": False, "reason": "graph.sqlite 不存在"}
+    key = (key or "").strip()
+    name = (name or "").strip()
+    if not key and not name:
+        return {"ok": False, "reason": "需要 key 或 name"}
+    try:
+        node = None
+        if key:
+            node = con.execute(
+                "SELECT node_key, display_name, node_type, identity, subtype, ownership, "
+                "confidence, stocks, total_ratio FROM holder_node WHERE node_key = ?",
+                (key,),
+            ).fetchone()
+        if node is None and name:
+            node = con.execute(
+                "SELECT node_key, display_name, node_type, identity, subtype, ownership, "
+                "confidence, stocks, total_ratio FROM holder_node "
+                "WHERE display_name = ? ORDER BY stocks DESC LIMIT 1",
+                (name,),
+            ).fetchone()
+        if node is None:
+            return {"ok": False, "reason": "未找到该股东"}
+        node_key = node["node_key"]
+        latest = con.execute("SELECT MAX(period_end) FROM stock_holder").fetchone()[0]
+        lo = con.execute("SELECT MIN(first_period) FROM holder_tenure").fetchone()[0]
+        hi = con.execute("SELECT MAX(last_period) FROM holder_tenure").fetchone()[0]
+        periods = _quarter_axis(str(lo)[:10], str(hi)[:10]) if lo and hi else []
+        # holder_tenure 的 period 列与 stock_holder.period_end 可能一个是 TEXT、一个是 DATE，
+        # 统一截成 YYYY-MM-DD 再比对，否则成员判断恒为 False，路径里的「同期」全变成 null
+        idx = {str(p)[:10]: i for i, p in enumerate(periods)}
+        last_idx = len(periods) - 1
+        tenure = {
+            r["symbol"]: dict(r)
+            for r in con.execute(
+                "SELECT symbol, periods, first_period, last_period FROM holder_tenure "
+                "WHERE node_key = ?",
+                (node_key,),
+            )
+        }
+        live = {
+            r["symbol"]: dict(r)
+            for r in con.execute(
+                "SELECT symbol, MAX(ratio) AS ratio, MIN(rank) AS rank, MAX(period_end) AS period_end "
+                "FROM stock_holder WHERE node_key = ? GROUP BY symbol",
+                (node_key,),
+            )
+        }
+    except sqlite3.OperationalError:
+        return {"ok": False, "reason": "图谱表缺失，请重建"}
+    finally:
+        con.close()
+
+    names = _name_map(data_dir)
+    industry = _industry_map(data_dir)
+    sub = tenure.get(symbol) or {}
+    sub_first = sub.get("first_period")
+    sub_idx = idx.get(str(sub_first)[:10]) if sub_first is not None else None
+    sub_last_idx = idx.get(str(sub["last_period"])[:10]) if sub.get("last_period") is not None else None
+
+    legs = []
+    for sym, t in tenure.items():
+        first, last = t.get("first_period"), t.get("last_period")
+        held = t.get("periods") or 0
+        delta = None
+        first_idx = idx.get(str(first)[:10]) if first is not None else None
+        last_i = idx.get(str(last)[:10]) if last is not None else None
+        if sub_idx is not None and first_idx is not None:
+            delta = abs(first_idx - sub_idx)
+        lv = live.get(sym) or {}
+        legs.append({
+            "symbol": sym,
+            "name": _clean_name(names.get(sym)),
+            "industry": industry.get(sym),
+            "ratio": lv.get("ratio"),
+            "rank": lv.get("rank"),
+            "periods": held,
+            "first_period": first,
+            "last_period": last,
+            "still_held": (last_i is not None and last_i == last_idx),
+            "is_subject": sym == symbol,
+            # 同步 = 与本股首次进入相差 ≤1 个报告期；exited_soon 表示同季/邻季一起退出
+            "sync": (delta is not None and delta <= 1),
+            "first_delta": delta,
+            "exit_sync": bool(
+                last_i is not None and last_i < last_idx and sub_last_idx is not None
+                and last_i == sub_last_idx
+            ),
+        })
+    legs.sort(key=lambda r: (
+        0 if r["is_subject"] else 1 if r["still_held"] else 2,
+        0 if r["sync"] else 1,
+        -(r["periods"] or 0),
+    ))
+    legs = legs[:limit]
+
+    prof = _holder_row_to_dict(node)
+    return {
+        "ok": True,
+        "symbol": symbol,
+        "holder": prof,
+        "subject": {
+            "symbol": symbol,
+            "name": _clean_name(names.get(symbol)),
+            "industry": industry.get(symbol),
+            "ratio": (live.get(symbol) or {}).get("ratio"),
+            "rank": (live.get(symbol) or {}).get("rank"),
+            "periods": sub.get("periods"),
+            "first_period": sub_first,
+            "last_period": sub.get("last_period"),
+            "still_held": bool(sub_last_idx is not None and sub_last_idx == last_idx),
+        },
+        "legs": legs,
+        "summary": {
+            "total": len(legs),
+            "still_held": sum(1 for r in legs if r["still_held"]),
+            # 同期进入只数不含本股自身
+            "sync": sum(1 for r in legs if not r["is_subject"] and r["still_held"] and r["sync"]),
+            "exited": sum(1 for r in legs if not r["still_held"]),
+        },
+        "period_end": latest,
     }
 
 

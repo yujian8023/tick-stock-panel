@@ -3444,6 +3444,47 @@ export interface EquityHolderDetail {
   recent_periods?: string[]
 }
 
+export interface EquityHolderPathLeg {
+  symbol: string
+  name: string | null
+  industry: string | null
+  ratio: number | null
+  rank: number | null
+  periods: number
+  first_period: string | null
+  last_period: string | null
+  /** 最新报告期仍在名单里 */
+  still_held: boolean
+  /** 是否就是起点股票 */
+  is_subject: boolean
+  /** 与起点首次进入相差 ≤1 个报告期 */
+  sync: boolean
+  /** 首次进入报告期与起点的间隔（期数），未知为 null */
+  first_delta: number | null
+  /** 与起点同一期退出 */
+  exit_sync: boolean
+}
+
+export interface EquityHolderPath {
+  ok: boolean
+  symbol: string
+  holder: EquityHolderProfile
+  subject: {
+    symbol: string
+    name: string | null
+    industry: string | null
+    ratio: number | null
+    rank: number | null
+    periods?: number | null
+    first_period?: string | null
+    last_period?: string | null
+    still_held: boolean
+  }
+  legs: EquityHolderPathLeg[]
+  summary: { total: number; still_held: number; sync: number; exited: number }
+  period_end: string | null
+}
+
 export interface EquityGroup {
   controller_name: string
   layer: EquityLayer
@@ -5162,6 +5203,15 @@ export const api = {
     request<{ ok: boolean; total: number; holders: EquityHolderProfile[] }>(
       `/api/equity/holders?q=${encodeURIComponent(q)}&limit=${limit}`,
     ),
+
+  /** 一条共同股东关系的路径（本股 ← 股东 → 名下其他股票） */
+  equityHolderPath: (params: { symbol: string; key?: string; name?: string; limit?: number }) => {
+    const q = new URLSearchParams({ symbol: params.symbol })
+    if (params.key) q.set('key', params.key)
+    if (params.name) q.set('name', params.name)
+    if (params.limit) q.set('limit', String(params.limit))
+    return request<EquityHolderPath>(`/api/equity/holder-path?${q.toString()}`)
+  },
 
   /** 财务质量红旗预筛(纯规则计算, 不调用 LLM) */
   financialRedflags: (symbol: string) =>

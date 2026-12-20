@@ -30,6 +30,7 @@ from app.services.equity_graph import (
     graph_stats,
     query_groups,
     query_holder,
+    query_holder_path,
     query_symbol,
     search_holders,
 )
@@ -372,6 +373,21 @@ def test_query_layer(tmp_path):
     assert search_holders(root, q="贵州金融")["total"] == 1
     assert search_holders(root, q="不存在")["total"] == 0
     assert query_holder(root, name="不存在")["ok"] is False
+
+
+def test_holder_path_marks_sync_and_subject(tmp_path):
+    """路径抽屉：本股单独标记，同期进入只数不含本股，三条腿都在最新期。"""
+    root = _build_fixture(tmp_path)
+    build_graph(root)
+    p = query_holder_path(root, "600519.SH", name="贵州金融控股集团有限责任公司")
+    assert p["ok"] is True
+    assert p["subject"]["symbol"] == "600519.SH"
+    assert p["summary"]["total"] == 3
+    assert p["summary"]["sync"] == 2
+    sub = [x for x in p["legs"] if x["is_subject"]][0]
+    assert sub["first_delta"] == 0
+    assert all(x["still_held"] for x in p["legs"])
+    assert query_holder_path(root, "600519.SH", name="不存在")["ok"] is False
 
 
 def test_holder_detail_dedups_boards(tmp_path):

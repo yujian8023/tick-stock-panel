@@ -77,6 +77,27 @@ def get_holder(
     return out
 
 
+@router.get("/holder-path")
+def get_holder_path(
+    request: Request,
+    symbol: str,
+    key: str = Query("", description="holder_node.node_key"),
+    name: str = Query("", description="股东展示名；无 key 时按名称精确匹配"),
+    limit: int = Query(80, ge=2, le=500),
+):
+    """一条共同股东关系的路径：本股 ← 股东 → 名下其他股票（标同步进出、持期、是否已退出）。"""
+    _require_financial(request.app.state.capabilities)
+    if "." not in symbol:
+        raise HTTPException(400, "symbol 需带交易所后缀, 如 600519.SH")
+    out = equity_graph.query_holder_path(
+        _data_dir(request), symbol, key=key.strip() or None, name=name.strip() or None, limit=limit
+    )
+    if not out.get("ok"):
+        reason = out.get("reason") or "查询失败"
+        raise HTTPException(404 if reason == "未找到该股东" else 503, reason)
+    return out
+
+
 @router.get("/holders")
 def search_holders(
     request: Request,
