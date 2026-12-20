@@ -3409,6 +3409,10 @@ export interface EquityHolderHolding {
   rank: number | null
   period_end: string | null
   boards: ('total' | 'float')[]
+  /** 该股东连续出现在前十大名单的报告期数（全历史） */
+  periods?: number | null
+  /** 首次进入前十大的报告期 */
+  first_period?: string | null
 }
 
 export interface EquityHolderDetail {
@@ -3418,6 +3422,15 @@ export interface EquityHolderDetail {
   holding_total: number
   sum_ratio: number
   max_ratio: number | null
+  /** 最近一期已不在名单里的股票（清仓/退出前十大） */
+  exits?: {
+    symbol: string
+    name: string | null
+    industry: string | null
+    periods: number
+    last_period: string
+  }[]
+  exit_total?: number
 }
 
 export interface EquityGroup {

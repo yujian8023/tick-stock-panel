@@ -560,3 +560,29 @@ def test_weight_filter_keeps_fin_when_asked():
     assert set(_apply_weight_filter(merged, 0.6, True)) == set(merged)
     # 不设阈值时原样返回（include_fin 不改变全集）
     assert set(_apply_weight_filter(merged, 0.0, False)) == set(merged)
+
+
+def test_holder_tenure_counts_all_periods():
+    import datetime as dt
+    from app.services.equity_graph import _holder_tenure, _quarter_label
+
+    hist = pl.DataFrame(
+        {
+            "holder_name": ["甲公司", "甲公司", "甲公司", "乙公司"],
+            "symbol": ["000001.SZ"] * 4,
+            "period_end": [
+                dt.date(2024, 3, 31),
+                dt.date(2024, 6, 30),
+                dt.date(2024, 9, 30),
+                dt.date(2024, 9, 30),
+            ],
+        }
+    )
+    ten = _holder_tenure(hist, {"甲公司": "industrial:甲", "乙公司": "industrial:乙"})
+    rows = {(r["node_key"], r["symbol"]): r for r in ten.iter_rows(named=True)}
+    a = rows[("industrial:甲", "000001.SZ")]
+    assert a["periods"] == 3
+    assert a["first_period"] == dt.date(2024, 3, 31)
+    assert a["last_period"] == dt.date(2024, 9, 30)
+    assert rows[("industrial:乙", "000001.SZ")]["periods"] == 1
+    assert _quarter_label(dt.date(2024, 6, 30)) == "2024Q2"

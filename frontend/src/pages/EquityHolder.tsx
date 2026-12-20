@@ -278,6 +278,8 @@ export function EquityHolder() {
                         <th className="px-1.5 py-1.5 text-right text-[11px] font-medium">持股比例</th>
                         <th className="px-1.5 py-1.5 text-right text-[11px] font-medium">持股数</th>
                         <th className="px-1.5 py-1.5 text-right text-[11px] font-medium">名次</th>
+                        <th className="px-1.5 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">连续持有</th>
+                        <th className="px-1.5 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">首次进入</th>
                         <th className="px-1.5 py-1.5 text-left text-[11px] font-medium">榜单</th>
                       </tr>
                     </thead>
@@ -307,6 +309,12 @@ export function EquityHolder() {
                           <td className="px-1.5 py-1.5 text-right font-mono text-[11px] tabular-nums text-secondary">
                             {h.rank ?? '—'}
                           </td>
+                          <td className="px-1.5 py-1.5 text-right font-mono text-[11px] tabular-nums text-secondary">
+                            {h.periods == null ? '—' : `${h.periods} 期`}
+                          </td>
+                          <td className="px-1.5 py-1.5 text-right font-mono text-[11px] tabular-nums text-muted">
+                            {fmtDay(h.first_period)}
+                          </td>
                           <td className="px-1.5 py-1.5">
                             <span className="flex flex-wrap gap-1">
                               {h.boards.includes('total') && <Badge>十大股东</Badge>}
@@ -323,11 +331,38 @@ export function EquityHolder() {
                   该节点没有 A 股持仓记录（可能只在历史报告期出现）
                 </p>
               )}
+              {(dh.exits?.length ?? 0) > 0 && (
+                <div className="mt-3 border-t border-border/60 pt-2">
+                  <div className="mb-1 flex items-center gap-1.5 text-[11px] text-muted">
+                    <Info className="h-3 w-3 text-accent" />
+                    已退出前十大
+                    <span className="text-muted/70">
+                      · 共 {dh.exit_total ?? dh.exits!.length} 只
+                      {dh.exits!.length < (dh.exit_total ?? 0) ? `，显示最近 ${dh.exits!.length} 只` : ''}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {dh.exits!.map(e => (
+                      <button
+                        key={e.symbol}
+                        onClick={() => navigate(`/equity-link?symbol=${encodeURIComponent(e.symbol)}`)}
+                        title={`${e.symbol} ${e.name ?? ''} · 持有 ${e.periods} 期，最后出现在 ${fmtDay(e.last_period)}`}
+                        className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-secondary hover:border-accent/40 hover:text-accent"
+                      >
+                        <span className="font-mono">{e.symbol}</span>
+                        <span className="max-w-[90px] truncate">{e.name ?? '—'}</span>
+                        <span className="text-muted">{fmtDay(e.last_period)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="mt-2 flex items-start gap-1.5 border-t border-border/60 pt-2 text-[10px] leading-relaxed text-muted">
                 <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
                 <span>
                   同一股东在十大股东与十大流通股东两个榜单会重复出现，这里按每只股票取最高披露比例去重；
                   名次取两榜中较靠前的一次。同名不同写法在建图时已归一到同一股东节点。
+                  「连续持有」按全部报告期统计，「已退出」指最近一期已不在前十大名单里。
                 </span>
               </div>
             </div>

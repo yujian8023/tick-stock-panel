@@ -593,10 +593,37 @@ def _holder_persistence(
     return {k: len(v) for k, v in counts.items()}
 
 
+def _holder_tenure(history: pl.DataFrame, key_by_norm: dict[str, str]) -> pl.DataFrame:
+    """股东 × 股票的全历史持有区间（只用于展示与证据，不进边集）。
+
+    返回 node_key / symbol / periods（出现的报告期数）/ first_period / last_period。
+    历史期名称按名称归一映射到最新期的 node_key，改名对不上的行跳过。
+    """
+    names = history["holder_name"].unique().to_list()
+    name_to_norm = {n: _norm(n) for n in names}
+    hist = (
+        history.select(["holder_name", "symbol", "period_end"])
+        .unique()
+        .with_columns(pl.col("holder_name").replace(name_to_norm).alias("_norm"))
+        .with_columns(pl.col("_norm").replace(key_by_norm, default=None).alias("node_key"))
+        .filter(pl.col("node_key").is_not_null())
+    )
+    return hist.group_by(["node_key", "symbol"]).agg(
+        pl.col("period_end").n_unique().alias("periods"),
+        pl.col("period_end").min().alias("first_period"),
+        pl.col("period_end").max().alias("last_period"),
+    )
+
+
+def _quarter_label(d) -> str:
+    return f"{d.year}Q{(d.month - 1) // 3 + 1}" if d else ""
+
+
 def _holder_layer(
     holders: pl.DataFrame,
     industry: dict[str, str],
     persistence: dict[tuple[str, str], int] | None = None,
+    tenure: dict[tuple[str, str], tuple[int, object]] | None = None,
 ) -> tuple[list[tuple], pl.DataFrame]:
     """共同产业股东配对 + 节点聚合。通道/QFII/产品/个人/国资不进这一层。"""
     h = holders if "node_type" in holders.columns else _with_node_type(holders)
@@ -647,9 +674,17 @@ def _holder_layer(
                 pa = persistence.get((key, a))
                 pb = persistence.get((key, b))
                 if pa and pb:
-                    held = min(pa, pb)
-                    if held >= 2:
-                        evidence += f"·连续同持 {held} 期"
+                    recent = min(pa, pb)
+                    if recent >= 2:
+                        # 展示用全历史期数，起点取两侧较晚者（共同持有从那时开始）
+                        ta = (tenure or {}).get((key, a))
+                        tb = (tenure or {}).get((key, b))
+                        if ta and tb:
+                            held = min(ta[0], tb[0])
+                            since = max(ta[1], tb[1])
+                            evidence += f"·连续同持 {held} 期（{_quarter_label(since)} 起）"
+                        else:
+                            evidence += f"·连续同持 {recent} 期"
                     else:
                         # 只出现过一期：打新配售/纾困专户/过桥资金居多，降到强关联线以下
                         weight = round(weight * 0.8, 3)
@@ -1038,6 +1073,11 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     )
     if len(periods_hist) < 2:
         persistence = None  # 只有一期时「持续 1 期」没有信息量，不降权
+    tenure_df = _holder_tenure(history, key_by_norm)
+    tenure = {
+        (r["node_key"], r["symbol"]): (r["periods"], r["first_period"])
+        for r in tenure_df.iter_rows(named=True)
+    }
     prev_period = periods_hist[-2] if len(periods_hist) >= 2 else None
     if prev_period is not None:
         prev = (
@@ -1067,7 +1107,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         )
 
     controller_pairs = _controller_layer(ctrl, industry)
-    holder_pairs, nodes = _holder_layer(holders, industry, persistence)
+    holder_pairs, nodes = _holder_layer(holders, industry, persistence, tenure)
     nodes = nodes.join(
         holders.select(["node_key", "identity", "subtype", "ownership", "confidence"])
         .unique(subset=["node_key"]),
@@ -1134,6 +1174,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
                 "node_key", "display_name", "node_type", "identity", "subtype",
                 "ownership", "confidence", "stocks", "total_ratio",
             ]),
+            "holder_tenure": tenure_df,
             "stock_group": pl.DataFrame(
                 [
                     {"symbol": r["symbol"], "group_name": r["group"],
@@ -1165,6 +1206,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             r["subtype"]: r["len"]
             for r in nodes.group_by("subtype").len().sort("len", descending=True).to_dicts()
         },
+        "holder_tenure_rows": tenure_df.height,
         "holder_persistence": {
             "periods": [str(p) for p in periods_hist],
             "single_period_edges": sum(1 for r in holder_pairs if "仅本期共持" in r[3]),
@@ -1540,6 +1582,31 @@ def query_holder(
             """,
             (node_key, limit),
         ).fetchall()
+        latest = con.execute("SELECT MAX(period_end) FROM stock_holder").fetchone()[0]
+        try:
+            tenure = {
+                r["symbol"]: dict(r)
+                for r in con.execute(
+                    "SELECT symbol, periods, first_period, last_period FROM holder_tenure "
+                    "WHERE node_key = ?",
+                    (node_key,),
+                )
+            }
+            exit_total = con.execute(
+                "SELECT COUNT(*) FROM holder_tenure WHERE node_key = ? AND last_period < ?",
+                (node_key, latest),
+            ).fetchone()[0]
+            exited = [
+                dict(r)
+                for r in con.execute(
+                    "SELECT symbol, periods, last_period FROM holder_tenure "
+                    "WHERE node_key = ? AND last_period < ? "
+                    "ORDER BY last_period DESC, periods DESC LIMIT 20",
+                    (node_key, latest),
+                )
+            ]
+        except sqlite3.OperationalError:
+            tenure, exited, exit_total = {}, [], 0
     except sqlite3.OperationalError:
         return {"ok": False, "reason": "图谱表缺失，请重建"}
     finally:
@@ -1559,7 +1626,19 @@ def query_holder(
             "rank": r["rank"],
             "period_end": r["period_end"],
             "boards": [b for b in ("total", "float") if b in boards],
+            "periods": (tenure.get(r["symbol"]) or {}).get("periods"),
+            "first_period": (tenure.get(r["symbol"]) or {}).get("first_period"),
         })
+    exits = [
+        {
+            "symbol": e["symbol"],
+            "name": _clean_name(names.get(e["symbol"])),
+            "industry": industry.get(e["symbol"]),
+            "periods": e["periods"],
+            "last_period": e["last_period"],
+        }
+        for e in exited
+    ]
     prof = _holder_row_to_dict(node)
     return {
         "ok": True,
@@ -1568,6 +1647,8 @@ def query_holder(
         "holding_total": len(holdings),
         "sum_ratio": round(sum((h["ratio"] or 0) for h in holdings), 2),
         "max_ratio": max((h["ratio"] or 0) for h in holdings) if holdings else None,
+        "exits": exits,
+        "exit_total": exit_total,
     }
 
 
