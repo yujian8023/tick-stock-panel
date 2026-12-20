@@ -317,6 +317,32 @@ function HolderBlock({
   )
 }
 
+/** 近 8 期迷你时间轴：和股东页同一套画法，亮格 = 该期在册 */
+function MiniTimeline({
+  labels,
+  present,
+  title,
+}: {
+  labels: string[]
+  present?: string[]
+  title?: string
+}) {
+  if (!labels.length) return <span className="text-[10px] text-muted">—</span>
+  return (
+    <span className="inline-flex items-center gap-[2px]" title={title}>
+      {labels.map(q => {
+        const on = present?.includes(q)
+        return (
+          <span
+            key={q}
+            className={`h-2.5 w-[5px] rounded-[1px] ${on ? 'bg-accent/75' : 'bg-elevated'}`}
+          />
+        )
+      })}
+    </span>
+  )
+}
+
 function HolderPathDrawer({
   target,
   onClose,
@@ -451,6 +477,12 @@ function HolderPathDrawer({
                     <th className="px-1.5 py-1.5 text-left text-[10px] font-medium">标的</th>
                     <th className="px-1.5 py-1.5 text-right text-[10px] font-medium">占比</th>
                     <th className="px-1.5 py-1.5 text-right text-[10px] font-medium">持期</th>
+                    <th
+                      className="px-1.5 py-1.5 text-left text-[10px] font-medium whitespace-nowrap"
+                      title="最近 8 个报告期，亮格 = 该股东该期在册"
+                    >
+                      近 8 期
+                    </th>
                     <th className="px-1.5 py-1.5 text-left text-[10px] font-medium">节奏</th>
                   </tr>
                 </thead>
@@ -497,6 +529,13 @@ function HolderPathDrawer({
                         {l.periods || '—'}
                       </td>
                       <td className="px-1.5 py-1.5">
+                        <MiniTimeline
+                          labels={d.recent_periods ?? []}
+                          present={l.timeline}
+                          title={(d.recent_periods ?? []).join(' / ')}
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5">
                         <div className="flex flex-wrap gap-1">
                           {!l.is_subject && l.still_held && l.sync && (
                             <span
@@ -522,6 +561,8 @@ function HolderPathDrawer({
                           {l.first_period && !(!l.is_subject && l.still_held && l.sync) && (
                             <span className="text-[9px] text-muted">
                               {l.first_period.slice(0, 7)} 起
+                              {/* 已退出的腿把终点也写出来，避免把「起持时间」误读成「退出时间」 */}
+                              {!l.still_held && l.last_period && ` → ${l.last_period.slice(0, 7)}`}
                             </span>
                           )}
                         </div>

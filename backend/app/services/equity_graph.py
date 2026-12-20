@@ -1835,7 +1835,7 @@ def query_holder_path(
         tenure = {
             r["symbol"]: dict(r)
             for r in con.execute(
-                "SELECT symbol, periods, first_period, last_period FROM holder_tenure "
+                "SELECT symbol, periods, first_period, last_period, periods_csv FROM holder_tenure "
                 "WHERE node_key = ?",
                 (node_key,),
             )
@@ -1855,6 +1855,9 @@ def query_holder_path(
 
     names = _name_map(data_dir)
     industry = _industry_map(data_dir)
+    # 近 8 期（自然季度，含当期）：路径腿用和股东页同一套迷你时间轴，
+    # 亮格 = 该股东在该期出现在前十大；periods_csv 是建图时写入的 2024Q1 形式标签
+    recent = _recent_quarters(str(latest)[:10], 8) if latest else []
     sub = tenure.get(symbol) or {}
     sub_first = sub.get("first_period")
     sub_idx = idx.get(str(sub_first)[:10]) if sub_first is not None else None
@@ -1870,6 +1873,7 @@ def query_holder_path(
         if sub_idx is not None and first_idx is not None:
             delta = abs(first_idx - sub_idx)
         lv = live.get(sym) or {}
+        held_set = set(str(t.get("periods_csv") or "").split("|")) if t.get("periods_csv") else set()
         legs.append({
             "symbol": sym,
             "name": _clean_name(names.get(sym)),
@@ -1888,6 +1892,7 @@ def query_holder_path(
                 last_i is not None and last_i < last_idx and sub_last_idx is not None
                 and last_i == sub_last_idx
             ),
+            "timeline": [q for q in recent if q in held_set],
         })
     legs.sort(key=lambda r: (
         0 if r["is_subject"] else 1 if r["still_held"] else 2,
@@ -1921,6 +1926,7 @@ def query_holder_path(
             "exited": sum(1 for r in legs if not r["still_held"]),
         },
         "period_end": latest,
+        "recent_periods": recent,
     }
 
 

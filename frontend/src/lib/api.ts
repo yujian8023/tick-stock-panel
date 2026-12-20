@@ -3465,6 +3465,8 @@ export interface EquityHolderPathLeg {
   first_delta: number | null
   /** 与起点同一期退出 */
   exit_sync: boolean
+  /** 近 8 个报告期里该股东在册的季度标签（如 2025Q1），与股东页时间轴同口径 */
+  timeline?: string[]
 }
 
 export interface EquityHolderPath {
@@ -3485,6 +3487,8 @@ export interface EquityHolderPath {
   legs: EquityHolderPathLeg[]
   summary: { total: number; still_held: number; sync: number; exited: number }
   period_end: string | null
+  /** 近 8 个报告期标签，旧到新 */
+  recent_periods?: string[]
 }
 
 export interface EquityGroup {

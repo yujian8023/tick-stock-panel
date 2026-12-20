@@ -391,6 +391,10 @@ def test_holder_path_marks_sync_and_subject(tmp_path):
     sub = [x for x in p["legs"] if x["is_subject"]][0]
     assert sub["first_delta"] == 0
     assert all(x["still_held"] for x in p["legs"])
+    # 近 8 期时间轴与股东页同口径：最后一格是当期，本股当期必亮
+    assert p["recent_periods"][-1] == "2026Q3"
+    assert len(p["recent_periods"]) == 8
+    assert sub["timeline"][-1] == "2026Q3"
     assert query_holder_path(root, "600519.SH", name="不存在")["ok"] is False
 
 
