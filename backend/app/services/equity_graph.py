@@ -574,7 +574,30 @@ def _group_layer(
     return rows, anchors
 
 
-def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list[tuple], pl.DataFrame]:
+def _holder_persistence(
+    history: pl.DataFrame,
+    key_by_norm: dict[str, str],
+) -> dict[tuple[str, str], int]:
+    """统计每个 (股东节点, 股票) 在近几期十大股东里出现的期数。
+
+    history 为 total 榜、近 4 期；key_by_norm 用名称归一到最新期的 node_key，
+    历史期名称对不上的行直接跳过（当作「无法判定」，不惩罚）。
+    """
+    counts: dict[tuple[str, str], set[str]] = {}
+    rows = history.select(["holder_name", "symbol", "period_end"]).unique().rows()
+    for name, symbol, period in rows:
+        key = key_by_norm.get(_norm(name))
+        if not key:
+            continue
+        counts.setdefault((key, symbol), set()).add(str(period))
+    return {k: len(v) for k, v in counts.items()}
+
+
+def _holder_layer(
+    holders: pl.DataFrame,
+    industry: dict[str, str],
+    persistence: dict[tuple[str, str], int] | None = None,
+) -> tuple[list[tuple], pl.DataFrame]:
     """共同产业股东配对 + 节点聚合。通道/QFII/产品/个人/国资不进这一层。"""
     h = holders if "node_type" in holders.columns else _with_node_type(holders)
     # 同一节点在同一股票同一 board 只算一次（并列名次可能出现多行同名）
@@ -613,12 +636,24 @@ def _holder_layer(holders: pl.DataFrame, industry: dict[str, str]) -> tuple[list
         # 节点越大、合计持股越高，单条边的信息越弱（指数化持仓），按覆盖数衰减
         decay = 1.0 / max(1.0, (len(syms) - 1) ** 0.5)
         name = rec["node_key"].split(":", 1)[1]
+        key = rec["node_key"]
         for a, b in combinations(syms, 2):
             same_ind = industry.get(a) and industry.get(a) == industry.get(b)
             weight = round(min(1.0, 0.6 * decay + (0.2 if same_ind else 0.0)), 3)
             evidence = f"共同股东：{name}（共持 {len(syms)} 只）" + (
                 f"·同行业 {industry.get(a)}" if same_ind else ""
             )
+            if persistence:
+                pa = persistence.get((key, a))
+                pb = persistence.get((key, b))
+                if pa and pb:
+                    held = min(pa, pb)
+                    if held >= 2:
+                        evidence += f"·连续同持 {held} 期"
+                    else:
+                        # 只出现过一期：打新配售/纾困专户/过桥资金居多，降到强关联线以下
+                        weight = round(weight * 0.8, 3)
+                        evidence += "·仅本期共持"
             rows.append((a, b, "holder", evidence, weight))
     return rows, nodes
 
@@ -972,6 +1007,8 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     if stale:
         holders = holders.filter(~pl.col("symbol").is_in(list(stale)))
         ctrl = ctrl.filter(~pl.col("symbol").is_in(list(stale)))
+    history_all = holders  # 两榜全量历史：变动对比要用
+    history = holders.filter(pl.col("board") == "total")  # 持续期数只看总股本榜
     if period:
         holders = holders.filter(pl.col("period_end") == pl.lit(period).str.strptime(pl.Date, "%Y-%m-%d"))
     if holders.is_empty():
@@ -989,8 +1026,48 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         .alias("layer")
     )
 
+    # 股东变动：近 4 期持续期数 + 与上一期的持股变化（只做展示与降权，不新增边）
+    periods_hist = sorted(history["period_end"].unique().to_list())[-4:]
+    key_by_norm = {
+        _norm(name): key
+        for name, key in holders.select(["holder_name", "node_key"]).unique().rows()
+    }
+    persistence = _holder_persistence(
+        history.filter(pl.col("period_end").is_in(periods_hist)),
+        key_by_norm,
+    )
+    if len(periods_hist) < 2:
+        persistence = None  # 只有一期时「持续 1 期」没有信息量，不降权
+    prev_period = periods_hist[-2] if len(periods_hist) >= 2 else None
+    if prev_period is not None:
+        prev = (
+            history_all.filter(pl.col("period_end") == prev_period)
+            .with_columns(
+                pl.col("holder_name").map_elements(_norm, return_dtype=pl.String).alias("_norm")
+            )
+            .with_columns(pl.col("_norm").replace(key_by_norm, default=None).alias("node_key"))
+            .group_by(["symbol", "board", "node_key"])
+            .agg(pl.col("ratio").sum().alias("prev_ratio"))
+        )
+        holders = holders.join(prev, on=["symbol", "board", "node_key"], how="left")
+        holders = holders.with_columns(
+            pl.when(pl.col("prev_ratio").is_null())
+            .then(pl.lit("新进"))
+            .when(pl.col("ratio") - pl.col("prev_ratio") > 0.05)
+            .then(pl.lit("增持"))
+            .when(pl.col("prev_ratio") - pl.col("ratio") > 0.05)
+            .then(pl.lit("减持"))
+            .otherwise(pl.lit("持平"))
+            .alias("chg_status")
+        )
+    else:
+        holders = holders.with_columns(
+            pl.lit(None, dtype=pl.Float64).alias("prev_ratio"),
+            pl.lit(None, dtype=pl.String).alias("chg_status"),
+        )
+
     controller_pairs = _controller_layer(ctrl, industry)
-    holder_pairs, nodes = _holder_layer(holders, industry)
+    holder_pairs, nodes = _holder_layer(holders, industry, persistence)
     nodes = nodes.join(
         holders.select(["node_key", "identity", "subtype", "ownership", "confidence"])
         .unique(subset=["node_key"]),
@@ -1043,7 +1120,8 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
 
     stock_holder = holders.select(
         ["symbol", "board", "period_end", "rank", "holder_name", "node_key",
-         "node_type", "identity", "subtype", "ownership", "shares", "ratio", "holder_code"]
+         "node_type", "identity", "subtype", "ownership", "shares", "ratio",
+         "prev_ratio", "chg_status", "holder_code"]
     )
 
     _write_sqlite(
@@ -1086,6 +1164,11 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         "subtype_counts": {
             r["subtype"]: r["len"]
             for r in nodes.group_by("subtype").len().sort("len", descending=True).to_dicts()
+        },
+        "holder_persistence": {
+            "periods": [str(p) for p in periods_hist],
+            "single_period_edges": sum(1 for r in holder_pairs if "仅本期共持" in r[3]),
+            "multi_period_edges": sum(1 for r in holder_pairs if "连续同持" in r[3]),
         },
         "elapsed_seconds": round((datetime.now(UTC) - started).total_seconds(), 1),
     }
@@ -1229,14 +1312,15 @@ def query_symbol(
         try:
             holder_rows = con.execute(
                 "SELECT holder_name, node_type, identity, subtype, ownership, ratio, shares, "
-                "rank, board, node_key FROM stock_holder WHERE symbol = ? "
+                "rank, board, node_key, prev_ratio, chg_status FROM stock_holder WHERE symbol = ? "
                 "ORDER BY CASE board WHEN 'total' THEN 0 ELSE 1 END, rank LIMIT 40",
                 (symbol,),
             )
         except sqlite3.OperationalError:
             # 旧库没有身份列时退化为原查询，避免整页 500
             holder_rows = con.execute(
-                "SELECT holder_name, node_type, ratio, shares, rank, board, node_key "
+                "SELECT holder_name, node_type, ratio, shares, rank, board, node_key, "
+                "NULL AS prev_ratio, NULL AS chg_status "
                 "FROM stock_holder WHERE symbol = ? "
                 "ORDER BY CASE board WHEN 'total' THEN 0 ELSE 1 END, rank LIMIT 40",
                 (symbol,),

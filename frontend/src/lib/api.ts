@@ -3351,6 +3351,10 @@ export interface EquityHolder {
   rank: number
   board: 'total' | 'float'
   node_key: string | null
+  /** 上一期占比（%），无上期数据时为 null */
+  prev_ratio?: number | null
+  /** 较上期：新进 / 增持 / 减持 / 持平，无上期数据时为 null */
+  chg_status?: string | null
 }
 
 export interface EquityController {

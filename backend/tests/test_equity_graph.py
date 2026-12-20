@@ -123,6 +123,18 @@ def test_holder_layer_excludes_noise_types():
     assert len(pairs) == 3
     assert nodes.filter(pl.col("node_type") == "channel").height == 1
 
+    # 持续期数：4 期维持原权重并写进证据；仅 1 期打八折、降到强关联线以下
+    key = "industrial:贵州金融控股集团有限责任公司"
+    long_pers = {(key, s): 4 for s in ("600519.SH", "600036.SH", "601318.SH")}
+    pairs_long, _ = _holder_layer(df, {}, long_pers)
+    assert all("连续同持 4 期" in p[3] for p in pairs_long)
+    assert all(abs(p[4] - 0.424) < 0.01 for p in pairs_long)
+
+    one_pers = {(key, "600519.SH"): 1, (key, "600036.SH"): 1, (key, "601318.SH"): 1}
+    pairs_one, _ = _holder_layer(df, {}, one_pers)
+    assert all("仅本期共持" in p[3] for p in pairs_one)
+    assert all(p[4] < 0.4 for p in pairs_one)
+
 
 def test_group_layer_bridges_disclosure_gap():
     """中广核：003816 披露国资委、000881 披露集团，应通过第一大股东并到同一集团。"""
@@ -291,6 +303,8 @@ def test_query_layer(tmp_path):
     boards = [h["board"] for h in one["holders"]]
     assert boards == ["total", "float"]
     assert {h["node_type"] for h in one["holders"]} == {"industrial", "channel"}
+    # 样本只有一期：无法对比上期，变动列必须是 null 而不是「新进」
+    assert all(h["prev_ratio"] is None and h["chg_status"] is None for h in one["holders"])
     assert one["peer_total"] == len(one["peers"])
     assert {p["peer"] for p in one["peers"]} == {"600036.SH", "601318.SH"}
     assert one["peers"][0]["name"]

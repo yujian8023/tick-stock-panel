@@ -184,6 +184,38 @@ function PeerTable({
   )
 }
 
+function ChgBadge({
+  status,
+  prev,
+  cur,
+}: {
+  status?: string | null
+  prev?: number | null
+  cur?: number | null
+}) {
+  if (!status) return <span className="text-[10px] text-muted">—</span>
+  const style =
+    status === '新进'
+      ? 'border-accent/40 text-accent'
+      : status === '增持'
+        ? 'border-up/40 text-up'
+        : status === '减持'
+          ? 'border-down/40 text-down'
+          : 'border-border text-muted'
+  const title =
+    prev == null
+      ? '上期未进入前十大'
+      : `上期 ${prev.toFixed(2)}% → 本期 ${(cur ?? 0).toFixed(2)}%`
+  return (
+    <span
+      title={title}
+      className={`inline-block rounded-sm border px-1 text-[10px] leading-4 whitespace-nowrap ${style}`}
+    >
+      {status}
+    </span>
+  )
+}
+
 function HolderBlock({
   title,
   rows,
@@ -207,6 +239,7 @@ function HolderBlock({
             <th className="px-1 py-1.5 text-left text-[11px] font-medium">股东名称</th>
             <th className="px-1 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">占比</th>
             <th className="px-1 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">持股数</th>
+            <th className="px-1 py-1.5 text-right text-[11px] font-medium whitespace-nowrap">较上期</th>
           </tr>
         </thead>
         <tbody>
@@ -236,6 +269,9 @@ function HolderBlock({
               </td>
               <td className="px-1 py-1.5 text-right font-mono text-[11px] tabular-nums text-secondary">
                 {h.shares == null ? '—' : fmtBigNum(h.shares)}
+              </td>
+              <td className="px-1 py-1.5 text-right">
+                <ChgBadge status={h.chg_status} prev={h.prev_ratio} cur={h.ratio} />
               </td>
             </tr>
           ))}
