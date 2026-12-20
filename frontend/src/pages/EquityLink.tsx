@@ -118,10 +118,13 @@ function PeerTable({
   peers,
   onPick,
   emptyText,
+  dimFin = false,
 }: {
   peers: EquityPeer[]
   onPick: (symbol: string, name: string) => void
   emptyText?: string
+  /** 强关联视图里资管/创投线索灰显，提示是低置信补位 */
+  dimFin?: boolean
 }) {
   if (!peers.length) {
     return (
@@ -148,7 +151,9 @@ function PeerTable({
             <tr
               key={`${p.peer}-${p.layer}`}
               onClick={() => onPick(p.peer, p.name ?? p.peer)}
-              className="cursor-pointer border-b border-border/40 transition-colors hover:bg-elevated/50"
+              className={`cursor-pointer border-b border-border/40 transition-colors hover:bg-elevated/50 ${
+                dimFin && p.layer === 'holder_fin' ? 'opacity-55' : ''
+              }`}
             >
               <td className="px-1.5 py-1.5 font-mono text-[11px] text-muted">{p.peer}</td>
               <td className="whitespace-nowrap px-1.5 py-1.5 text-[11px] text-foreground">
@@ -257,6 +262,8 @@ export function EquityLink() {
   const [selected, setSelected] = useState<{ symbol: string; name: string } | null>(null)
   const [layer, setLayer] = useState<EquityLayer | 'all'>('all')
   const [strongOnly, setStrongOnly] = useState(false)
+  // 强关联视图里默认保留资管/创投线索（权重≤0.35，灰显置底），符合「宁可留干扰项」
+  const [includeFin, setIncludeFin] = useState(true)
   const { last, remember } = useLastStock('equity-link')
   const pick = (symbol: string, name: string) => {
     setSelected({ symbol, name })
@@ -288,11 +295,12 @@ export function EquityLink() {
   })
 
   const linkage = useQuery({
-    queryKey: ['equity', 'linkage', selected?.symbol, layer, strongOnly],
+    queryKey: ['equity', 'linkage', selected?.symbol, layer, strongOnly, includeFin],
     queryFn: () =>
       api.equityLinkage(selected!.symbol, 60, {
         layers: layer === 'all' ? undefined : [layer],
         minWeight: strongOnly ? 0.6 : 0,
+        includeFin: strongOnly && includeFin,
       }),
     enabled: hasFinancial && !!selected,
     staleTime: 10 * 60_000,
@@ -592,6 +600,18 @@ export function EquityLink() {
                     />
                     只看强关联 ≥0.60
                   </button>
+                  {strongOnly && (
+                    <button
+                      onClick={() => setIncludeFin(v => !v)}
+                      className={chipCls(includeFin)}
+                      title="资管/创投线索权重上限 0.35，够不到强关联；打开时仍列出但灰显置底"
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${includeFin ? 'bg-accent' : 'bg-muted'}`}
+                      />
+                      含资管线索
+                    </button>
+                  )}
                   {filtered && (
                     <button
                       onClick={() => {
@@ -608,9 +628,14 @@ export function EquityLink() {
                 <PeerTable
                   peers={lk.peers}
                   onPick={pick}
+                  dimFin={strongOnly && includeFin}
                   emptyText={
                     totalAll > 0
-                      ? '当前筛选下没有关联股票，切回「全部」或关闭强关联即可'
+                      ? strongOnly && includeFin
+                        ? '该股没有强关联，也没有资管/创投线索'
+                        : strongOnly
+                          ? '该股没有强关联；可打开「含资管线索」或关闭强关联'
+                          : '当前筛选下没有关联股票，切回「全部」即可'
                       : undefined
                   }
                 />
@@ -618,7 +643,7 @@ export function EquityLink() {
                   <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
                   <span>
                     关联度只是关系强度（集团规模、共同股东数量、是否同行业），不代表涨跌相关性；
-                    同国资实控人分组在关联度上已折半；超过 60 只的国资集团只保留同行业弱关联；同集团用第一大产业股东补齐披露口径差异；实控人参股只算 ≥3% 且前 5 大股东，权重 ≤0.50；资管/创投持仓为低置信层（权重 ≤0.35），宁可多连也不丢线索。
+                    同国资实控人分组在关联度上已折半；超过 60 只的国资集团只保留同行业弱关联；同集团用第一大产业股东补齐披露口径差异；实控人参股只算 ≥3% 且前 5 大股东，权重 ≤0.50；资管/创投持仓为低置信层（权重 ≤0.35），不参与强关联判定，但强关联视图默认保留成灰显线索，宁可多连也不丢线索。
                   </span>
                 </div>
               </div>

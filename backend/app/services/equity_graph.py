@@ -1180,6 +1180,25 @@ def _db(data_dir: Path) -> sqlite3.Connection | None:
 LAYER_KEYS = tuple(_LAYER_LABEL)
 
 
+def _apply_weight_filter(
+    merged: dict[tuple[str, str], dict],
+    min_weight: float,
+    include_fin: bool,
+) -> dict[tuple[str, str], dict]:
+    """按关联度裁剪；include_fin 时保留资管/创投低置信线索。
+
+    资管/创投层权重上限 0.35，永远够不到强关联阈值；它们仍要能出现在
+    「只看强关联」视图里（灰显置底），所以单独豁免，不改权重口径。
+    """
+    if min_weight <= 0:
+        return merged
+    return {
+        k: v
+        for k, v in merged.items()
+        if v["weight"] >= min_weight or (include_fin and v["layer"] == "holder_fin")
+    }
+
+
 def query_symbol(
     data_dir: Path,
     symbol: str,
@@ -1187,6 +1206,7 @@ def query_symbol(
     limit: int = 30,
     layers: set[str] | None = None,
     min_weight: float = 0.0,
+    include_fin: bool = False,
 ) -> dict:
     """个股关联视图：实控人 + 关联股票 + 十大股东。
 
@@ -1246,7 +1266,7 @@ def query_symbol(
         if layers:
             merged = {k: v for k, v in merged.items() if v["layer"] in layers}
         if min_weight > 0:
-            merged = {k: v for k, v in merged.items() if v["weight"] >= min_weight}
+            merged = _apply_weight_filter(merged, min_weight, include_fin)
         peers = sorted(merged.values(), key=lambda r: r["weight"], reverse=True)[:limit]
         total_peers = len(merged)
         period = con.execute("SELECT MAX(period_end) FROM stock_holder").fetchone()[0]
@@ -1292,7 +1312,11 @@ def query_symbol(
         "peer_total_all": peer_total_all,
         "strong_total": strong_peers,
         "peer_layers": peer_layers,
-        "filters": {"layers": sorted(layers) if layers else [], "min_weight": min_weight},
+        "filters": {
+            "layers": sorted(layers) if layers else [],
+            "min_weight": min_weight,
+            "include_fin": include_fin,
+        },
         "holders": holders,
     }
 

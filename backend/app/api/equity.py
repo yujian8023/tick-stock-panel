@@ -30,6 +30,7 @@ def get_linkage(
     limit: int = Query(30, ge=5, le=200),
     layers: str = Query("", description="逗号分隔的关系层，如 controller,soe_group；空=全部"),
     min_weight: float = Query(0.0, ge=0, le=1, description="最小关联度，0.6=只看强关联"),
+    include_fin: bool = Query(False, description="强关联筛选下仍保留资管/创投低置信线索"),
 ):
     """个股股权关联：实控人、关联股票（含证据与权重）、十大股东明细。
 
@@ -48,6 +49,7 @@ def get_linkage(
         limit=limit,
         layers=layer_set or None,
         min_weight=min_weight,
+        include_fin=include_fin,
     )
     if not out.get("ok"):
         raise HTTPException(503, out.get("reason") or "股权图谱不可用")

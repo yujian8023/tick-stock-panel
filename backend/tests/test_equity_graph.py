@@ -13,6 +13,7 @@ from app.services.equity_graph import (
     _company_names,
     _live_symbol_map,
     _controller_layer,
+    _apply_weight_filter,
     _controller_stake_layer,
     _finance_layer,
     _group_layer,
@@ -533,3 +534,15 @@ def test_soe_registry_and_group_layer():
     rows = _soe_group_layer(holders, {}, set())
     pairs = {(a, b): w for a, b, _l, _e, w in rows}
     assert pairs.get(("000881.SZ", "301516.SZ")) == 0.6, rows
+
+
+def test_weight_filter_keeps_fin_when_asked():
+    merged = {
+        ("600001.SH", "600002.SH"): {"layer": "controller", "weight": 0.95},
+        ("600001.SH", "600003.SH"): {"layer": "holder_fin", "weight": 0.35},
+    }
+    # 只看强关联：资管线索默认被裁掉，打开 include_fin 后保留
+    assert set(_apply_weight_filter(merged, 0.6, False)) == {("600001.SH", "600002.SH")}
+    assert set(_apply_weight_filter(merged, 0.6, True)) == set(merged)
+    # 不设阈值时原样返回（include_fin 不改变全集）
+    assert set(_apply_weight_filter(merged, 0.0, False)) == set(merged)

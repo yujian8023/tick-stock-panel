@@ -5103,11 +5103,12 @@ export const api = {
   equityLinkage: (
     symbol: string,
     limit = 40,
-    opts: { layers?: EquityLayer[]; minWeight?: number } = {},
+    opts: { layers?: EquityLayer[]; minWeight?: number; includeFin?: boolean } = {},
   ) => {
     const params = new URLSearchParams({ symbol, limit: String(limit) })
     if (opts.layers?.length) params.set('layers', opts.layers.join(','))
     if (opts.minWeight) params.set('min_weight', String(opts.minWeight))
+    if (opts.includeFin) params.set('include_fin', '1')
     return request<EquityLinkage>(`/api/equity/linkage?${params.toString()}`)
   },
 
