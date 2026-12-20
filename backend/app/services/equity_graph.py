@@ -245,6 +245,11 @@ _BROAD_FUND_TOKENS = (
 _FIN_SUBTYPES = ("pe_vc", "amc", "broker_am", "trust", "bank")
 _FIN_NODE_CAP = 30
 
+# 实控人参股补齐（P6.14）：实控人以小比例参股、但不控股的标的，group 层只认第一大股东会漏
+_STAKE_RATIO_FLOOR = 3.0
+_STAKE_MAX_RANK = 5
+_STAKE_WEIGHT = 0.45
+
 
 def _is_fin_holder(name: str) -> bool:
     up = _norm(name).upper()
@@ -817,6 +822,58 @@ def _soe_group_layer(
     return rows
 
 
+def _controller_stake_layer(
+    ctrl: pl.DataFrame,
+    holders: pl.DataFrame,
+    industry: dict[str, str],
+    taken: set[tuple[str, str]],
+) -> list[tuple]:
+    """实控人参股补齐（1.5 跳）：A 的产业实控人 X 同时持有 B（≥3%、前 5 大股东）。
+
+    现有 group 层只用「第一大产业股东」当锚点，X 以 3%–20% 参股 B 时拼不上同一体系；
+    这里按「X 既控制 A、又参股 B」补一条弱边，权重 ≤0.5，不进强关联。
+    证据是硬的（两条披露事实），不做名称模糊匹配。
+    """
+    c = ctrl.filter(pl.col("layer") == "controller").select(["symbol", "controller_name"])
+    h = holders if "node_type" in holders.columns else _with_node_type(holders)
+    h = (
+        h.filter(
+            (pl.col("board") == "total")
+            & (pl.col("node_type") == "industrial")
+            & (pl.col("ratio") >= _STAKE_RATIO_FLOOR)
+            & (pl.col("rank") <= _STAKE_MAX_RANK)
+        )
+        .group_by(["symbol", "holder_name"])
+        .agg(pl.col("ratio").max(), pl.col("rank").min())
+    )
+    by_holder: dict[str, list[dict]] = {}
+    for rec in h.iter_rows(named=True):
+        by_holder.setdefault(rec["holder_name"], []).append(rec)
+
+    rows: list[tuple] = []
+    seen: set[tuple[str, str]] = set()
+    for rec in c.iter_rows(named=True):
+        a, x = rec["symbol"], rec["controller_name"]
+        if not x:
+            continue
+        for s in by_holder.get(x, ()):
+            b = s["symbol"]
+            if not b or b == a:
+                continue
+            key = (a, b) if a < b else (b, a)
+            if key in taken or key in seen:
+                continue
+            seen.add(key)
+            same_ind = bool(industry.get(a)) and industry.get(a) == industry.get(b)
+            weight = round(min(0.5, _STAKE_WEIGHT + (0.05 if same_ind else 0.0)), 3)
+            evidence = (
+                f"实控人参股：{x} 控制 {a}，同时持有 {b} "
+                f"{s['ratio']:.1f}%（第 {s['rank']} 大股东）"
+            ) + (f"·同行业 {industry.get(a)}" if same_ind else "")
+            rows.append((a, b, "controller_stake", evidence, weight))
+    return rows
+
+
 def _finance_layer(
     holders: pl.DataFrame,
     industry: dict[str, str],
@@ -953,10 +1010,13 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     taken |= {(a, b) if a < b else (b, a) for a, b, *_ in group_pairs}
     soe_pairs = _soe_group_layer(holders, industry, taken)
     taken |= {(a, b) if a < b else (b, a) for a, b, *_ in soe_pairs}
+    # 实控人参股补齐：group 只认第一大股东，X 参股 3%–20% 的标的在这里补一条弱边
+    stake_pairs = _controller_stake_layer(ctrl, holders, industry, taken)
+    taken |= {(a, b) if a < b else (b, a) for a, b, *_ in stake_pairs}
     fin_pairs = _finance_layer(holders, industry, taken)
 
     pairs = pl.DataFrame(
-        controller_pairs + holder_pairs + listed_pairs + group_pairs + soe_pairs + fin_pairs,
+        controller_pairs + holder_pairs + listed_pairs + group_pairs + soe_pairs + stake_pairs + fin_pairs,
         schema={
             "symbol_a": pl.String,
             "symbol_b": pl.String,
@@ -965,7 +1025,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             "weight": pl.Float64,
         },
         orient="row",
-    ) if (controller_pairs or holder_pairs or listed_pairs or group_pairs or soe_pairs or fin_pairs) else pl.DataFrame(
+    ) if (controller_pairs or holder_pairs or listed_pairs or group_pairs or soe_pairs or stake_pairs or fin_pairs) else pl.DataFrame(
         schema={"symbol_a": pl.String, "symbol_b": pl.String, "layer": pl.String,
                 "evidence": pl.String, "weight": pl.Float64}
     )
@@ -1094,6 +1154,7 @@ _LAYER_LABEL = {
     "controller_gov": "同国资实控人",
     "group": "同集团",
     "soe_group": "同国企集团",
+    "controller_stake": "实控人参股",
     "holder": "共同股东",
     "shareholder_listed": "上市公司持股",
     "holder_fin": "资管/创投持仓",

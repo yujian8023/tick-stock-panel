@@ -40,6 +40,7 @@ const cardCls =
 const LAYER_STYLE: Record<string, string> = {
   controller: 'border-accent/35 bg-accent/10 text-accent',
   controller_gov: 'border-warning/35 bg-warning/10 text-warning',
+  controller_stake: 'border-accent/20 bg-accent/5 text-accent/80',
   group: 'border-accent/25 bg-accent/5 text-accent/90',
   soe_group: 'border-warning/25 bg-warning/5 text-warning/90',
   shareholder_listed: 'border-success/30 bg-success/10 text-success',
@@ -51,6 +52,7 @@ const LAYER_STYLE: Record<string, string> = {
 const LAYER_CHIPS: { key: EquityLayer; label: string }[] = [
   { key: 'controller', label: '同实控人' },
   { key: 'controller_gov', label: '同国资' },
+  { key: 'controller_stake', label: '实控人参股' },
   { key: 'group', label: '同集团' },
   { key: 'soe_group', label: '同国企' },
   { key: 'shareholder_listed', label: '上市持股' },
@@ -370,7 +372,7 @@ export function EquityLink() {
     <>
       <PageHeader
         title="股权关联"
-        subtitle="同实控人 / 同国资实控人 / 同集团 / 同国企集团 / 上市公司持股 / 共同产业股东 / 资管·创投持仓（低置信） · 关系来自东方财富 F10 十大股东"
+        subtitle="同实控人 / 同国资实控人 / 实控人参股 / 同集团 / 同国企集团 / 上市公司持股 / 共同产业股东 / 资管·创投持仓（低置信） · 关系来自东方财富 F10 十大股东"
         right={headRight}
       />
 
@@ -616,7 +618,7 @@ export function EquityLink() {
                   <Info className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
                   <span>
                     关联度只是关系强度（集团规模、共同股东数量、是否同行业），不代表涨跌相关性；
-                    同国资实控人分组在关联度上已折半；超过 60 只的国资集团只保留同行业弱关联；同集团用第一大产业股东补齐披露口径差异；资管/创投持仓为低置信层（权重 ≤0.35），宁可多连也不丢线索。
+                    同国资实控人分组在关联度上已折半；超过 60 只的国资集团只保留同行业弱关联；同集团用第一大产业股东补齐披露口径差异；实控人参股只算 ≥3% 且前 5 大股东，权重 ≤0.50；资管/创投持仓为低置信层（权重 ≤0.35），宁可多连也不丢线索。
                   </span>
                 </div>
               </div>

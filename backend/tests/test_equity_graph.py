@@ -13,6 +13,7 @@ from app.services.equity_graph import (
     _company_names,
     _live_symbol_map,
     _controller_layer,
+    _controller_stake_layer,
     _finance_layer,
     _group_layer,
     _holder_layer,
@@ -179,6 +180,44 @@ def test_finance_layer_keeps_amc_but_not_broad_funds():
     assert weight <= 0.35
     # 已有边（taken）不重复出
     assert _finance_layer(holders, {}, {("001388.SZ", "001390.SZ")}) == []
+
+
+def test_controller_stake_layer_bridges_second_holder():
+    """实控人参股补齐：X 控制 A、同时以 ≥3% 进 B 前 5 大股东 → A~B 弱边。"""
+    ctrl = pl.DataFrame([
+        _ctrl("600001.SH", "中国测试集团有限公司"),
+        _ctrl("600002.SH", "其他地方集团有限公司"),
+    ]).with_columns(pl.lit("controller").alias("layer"))
+    holders = pl.DataFrame([
+        {"symbol": "600002.SH", "board": "total", "period_end": date(2026, 9, 30), "rank": 1,
+         "holder_name": "某控股集团有限公司", "holder_type": "机构",
+         "shares": 10.0, "ratio": 30.0, "holder_code": None},
+        {"symbol": "600002.SH", "board": "total", "period_end": date(2026, 9, 30), "rank": 3,
+         "holder_name": "中国测试集团有限公司", "holder_type": "机构",
+         "shares": 1.0, "ratio": 4.0, "holder_code": None},
+        # 双榜重复披露：同股东同股票只取一次
+        {"symbol": "600002.SH", "board": "float", "period_end": date(2026, 9, 30), "rank": 3,
+         "holder_name": "中国测试集团有限公司", "holder_type": "机构",
+         "shares": 1.0, "ratio": 4.0, "holder_code": None},
+    ])
+    rows = _controller_stake_layer(ctrl, holders, {"600001.SH": "军工", "600002.SH": "军工"}, set())
+    assert len(rows) == 1
+    a, b, layer, evidence, weight = rows[0]
+    assert {a, b} == {"600001.SH", "600002.SH"}
+    assert layer == "controller_stake"
+    assert "实控人参股" in evidence and "4.0%" in evidence and "第 3 大股东" in evidence
+    assert weight == 0.5  # 0.45 + 同行业 0.05，封顶 0.50，不进强关联
+    # 已有边不重复出
+    assert _controller_stake_layer(ctrl, holders, {}, {("600001.SH", "600002.SH")}) == []
+
+    # 门槛：2.9% 或第 6 大股东都不算
+    weak = holders.with_columns(
+        pl.when(pl.col("holder_name") == "中国测试集团有限公司")
+        .then(pl.lit(2.9)).otherwise(pl.col("ratio")).alias("ratio"),
+        pl.when(pl.col("holder_name") == "中国测试集团有限公司")
+        .then(pl.lit(6)).otherwise(pl.col("rank")).alias("rank"),
+    )
+    assert _controller_stake_layer(ctrl, weak, {}, set()) == []
 
 
 def _build_fixture(tmp: Path) -> Path:

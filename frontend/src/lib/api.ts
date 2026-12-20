@@ -3318,6 +3318,7 @@ export type CbBacktestResult = {
 export type EquityLayer =
   | 'controller'
   | 'controller_gov'
+  | 'controller_stake'
   | 'group'
   | 'soe_group'
   | 'holder'
