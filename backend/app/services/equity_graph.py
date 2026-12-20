@@ -1009,6 +1009,8 @@ def _write_sqlite(path: Path, tables: dict[str, pl.DataFrame]) -> None:
         con.execute("CREATE INDEX IF NOT EXISTS idx_peer_b ON stock_peer(symbol_b)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_holder_sym ON stock_holder(symbol)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_ctrl_sym ON stock_controller(symbol)")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_tenure_key ON holder_tenure(node_key)")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_tenure_sym ON holder_tenure(symbol)")
         con.commit()
     finally:
         con.close()
