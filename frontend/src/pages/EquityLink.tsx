@@ -232,6 +232,17 @@ function PeerTable({
                     />
                   </div>
                 )}
+                {!!p.co_runs?.length && !!p.own_runs?.length && (
+                  <RunBar
+                    runs={p.co_runs}
+                    overlayRuns={p.own_runs}
+                    span={p.own_span ?? p.co_span}
+                    width={120}
+                    label="同持"
+                    overlayLabel="仅在册"
+                    className="mt-1"
+                  />
+                )}
               </td>
             </tr>
           ))}

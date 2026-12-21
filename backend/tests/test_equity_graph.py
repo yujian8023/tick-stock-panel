@@ -324,6 +324,11 @@ def test_query_layer(tmp_path):
     for p in one["peers"]:
         assert p["timeline"] == ["2026Q3"]
         assert p["co_timeline"] == ["2026Q3"]
+        # 行内全历史条：样本一期，单方在册段与同持段重合，跨度都是当期
+        assert p["own_runs"] == [{"start": "2026Q3", "end": "2026Q3", "len": 1}]
+        assert p["co_runs"] == p["own_runs"]
+        assert p["own_span"] == {"start": "2026Q3", "end": "2026Q3"}
+        assert p["co_span"] == p["own_span"]
 
     # 筛选在 limit 之前生效：筛掉整层后为空，但全集计数不变
     none_layer = query_symbol(root, "600519.SH", limit=10, layers={"controller"})

@@ -3348,6 +3348,12 @@ export interface EquityPeer {
   timeline?: string[]
   /** 近 8 期里两侧同时被这名股东持有的季度（timeline 的子集） */
   co_timeline?: string[]
+  /** 全历史：这名股东在对端股票上的连续在册段（与抽屉 leg.own_runs 同口径） */
+  own_runs?: { start: string; end: string; len: number }[]
+  own_span?: { start: string; end: string } | null
+  /** 全历史：两侧同时在册的连续段（own_runs 的子集） */
+  co_runs?: { start: string; end: string; len: number }[]
+  co_span?: { start: string; end: string } | null
 }
 
 export interface EquityHolder {

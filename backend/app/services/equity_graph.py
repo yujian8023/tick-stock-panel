@@ -1638,6 +1638,22 @@ def query_symbol(
                 peer_csv = tenure[(key, p["peer"])]
                 p["timeline"] = [q for q in recent if q in peer_csv]
                 p["co_timeline"] = [q for q in recent if q in sub_csv and q in peer_csv]
+                # 全历史区间：与抽屉同一套 _runs，own=这名股东在该股票上的在册段，
+                # co=两边的交集段（列表行内条与抽屉条因此可以直接对账）
+                own_runs = _runs(sorted(peer_csv, key=_q_ord))
+                co_runs = _runs(sorted(sub_csv & peer_csv, key=_q_ord))
+                p["own_runs"] = own_runs
+                p["own_span"] = (
+                    {"start": own_runs[0]["start"], "end": own_runs[-1]["end"]}
+                    if own_runs
+                    else None
+                )
+                p["co_runs"] = co_runs
+                p["co_span"] = (
+                    {"start": co_runs[0]["start"], "end": co_runs[-1]["end"]}
+                    if co_runs
+                    else None
+                )
 
         group_size = None
         if ctrl:
