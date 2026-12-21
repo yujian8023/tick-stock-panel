@@ -3344,6 +3344,10 @@ export interface EquityPeer {
   via_key?: string | null
   /** 同持期数里最长的一段连续季度；小于 hold_periods 说明中间有断档 */
   run_periods?: number | null
+  /** 近 8 期里对端股票被这名共同股东持有的季度（与抽屉 leg.timeline 同口径） */
+  timeline?: string[]
+  /** 近 8 期里两侧同时被这名股东持有的季度（timeline 的子集） */
+  co_timeline?: string[]
 }
 
 export interface EquityHolder {
@@ -3382,6 +3386,8 @@ export interface EquityLinkage {
   name: string | null
   industry: string | null
   period_end: string | null
+  /** 近 8 个报告期标签，旧到新；共同股东行的小时间轴据此对齐 */
+  recent_periods?: string[]
   controller: EquityController[]
   peers: EquityPeer[]
   peer_total: number

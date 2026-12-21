@@ -118,12 +118,15 @@ function WeightCell({ weight }: { weight: number }) {
 
 function PeerTable({
   peers,
+  recentPeriods = [],
   onPick,
   onPath,
   emptyText,
   dimFin = false,
 }: {
   peers: EquityPeer[]
+  /** 近 8 期标签，用于共同股东行的小时间轴（与抽屉同口径） */
+  recentPeriods?: string[]
   onPick: (symbol: string, name: string) => void
   /** 共同股东层：展开「本股 ← 股东 → 名下其他股票」的路径 */
   onPath?: (p: EquityPeer) => void
@@ -218,6 +221,16 @@ function PeerTable({
                 <div className="truncate" title={p.evidence}>
                   {p.evidence}
                 </div>
+                {!!p.co_timeline?.length && (
+                  <div className="mt-0.5">
+                    <MiniTimeline
+                      labels={recentPeriods}
+                      present={p.timeline}
+                      coPresent={p.co_timeline}
+                      title={`${recentPeriods.join(' / ')}（实心＝与本股同持 ${p.co_timeline.length} 期，空心＝仅该股东在册）`}
+                    />
+                  </div>
+                )}
               </td>
             </tr>
           ))}
@@ -1059,6 +1072,7 @@ export function EquityLink() {
 
                 <PeerTable
                   peers={syncOnly ? lk.peers.filter(p => p.sync_flag === 1) : lk.peers}
+                  recentPeriods={lk.recent_periods ?? []}
                   onPick={pick}
                   onPath={openPath}
                   dimFin={strongOnly && includeFin}

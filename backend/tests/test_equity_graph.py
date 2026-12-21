@@ -319,6 +319,11 @@ def test_query_layer(tmp_path):
     assert one["peer_layers"] == {"holder": 2}
     assert sum(one["peer_layers"].values()) == one["peer_total"]
     assert one["peer_total_all"] == one["peer_total"]
+    # 共同股东行带近 8 期小时间轴：样本只有一期，对端在册且与本股同持的季度就是最新一期
+    assert len(one["recent_periods"]) == 8 and one["recent_periods"][-1] == "2026Q3"
+    for p in one["peers"]:
+        assert p["timeline"] == ["2026Q3"]
+        assert p["co_timeline"] == ["2026Q3"]
 
     # 筛选在 limit 之前生效：筛掉整层后为空，但全集计数不变
     none_layer = query_symbol(root, "600519.SH", limit=10, layers={"controller"})

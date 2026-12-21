@@ -1588,6 +1588,42 @@ def query_symbol(
         peers = sorted(merged.values(), key=lambda r: r["weight"], reverse=True)[:limit]
         total_peers = len(merged)
         period = con.execute("SELECT MAX(period_end) FROM stock_holder").fetchone()[0]
+        # 共同股东行的迷你时间轴：与该行抽屉同一口径（这名股东在两边的 periods_csv 求交），
+        # 列表页不点开也能看出这条边是「一直同持」还是「中间断过」
+        recent = _recent_quarters(period, 8) if period else []
+        if recent:
+            keys = {
+                p["via_key"]
+                for p in peers
+                if p.get("via_key") and p["layer"] in ("holder", "holder_fin")
+            }
+            # 本股这一侧的 tenure 也要取出来，才能算交集（只查对端会永远拿不到 symbol 行）
+            pairs = [(k, p["peer"]) for k in keys for p in peers if p.get("via_key") == k]
+            pairs += [(k, symbol) for k in keys]
+            tenure: dict[tuple[str, str], set[str]] = {}
+            if pairs:
+                try:
+                    marks = ",".join(["(?,?)"] * len(pairs))
+                    args = [x for pair in pairs for x in pair]
+                    for r in con.execute(
+                        "SELECT node_key, symbol, periods_csv FROM holder_tenure "
+                        f"WHERE (node_key, symbol) IN ({marks})",
+                        args,
+                    ):
+                        tenure[(r[0], r[1])] = {q for q in (r[2] or "").split("|") if q}
+                except sqlite3.OperationalError:
+                    # 旧库没有 holder_tenure：不给时间轴，前端自动退回纯文字
+                    tenure = {}
+            for p in peers:
+                key = p.get("via_key")
+                if not key:
+                    continue
+                if (key, symbol) not in tenure or (key, p["peer"]) not in tenure:
+                    continue
+                sub_csv = tenure[(key, symbol)]
+                peer_csv = tenure[(key, p["peer"])]
+                p["timeline"] = [q for q in recent if q in peer_csv]
+                p["co_timeline"] = [q for q in recent if q in sub_csv and q in peer_csv]
 
         group_size = None
         if ctrl:
@@ -1624,6 +1660,7 @@ def query_symbol(
         "name": _clean_name(names.get(symbol)),
         "industry": industry.get(symbol),
         "period_end": period,
+        "recent_periods": recent,
         "controller": ctrl,
         "peers": peers,
         "peer_total": total_peers,
