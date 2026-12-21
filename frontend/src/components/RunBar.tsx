@@ -11,19 +11,26 @@ export type Run = { start: string; end: string; len: number }
 /**
  * 区间条：把若干连续季度段画成一条按季度数分配宽度的细条。
  * 实色 = 段内，底色 = 缺口；跨度跨年时下方补年份刻度，悬停任一段显示该段起止。
+ * 传 overlayRuns 时叠加第二口径：只在 overlay 里出现的季度画浅色（实色仍以 runs 为准）。
  */
 export function RunBar({
   runs,
+  overlayRuns,
   span,
   width = 76,
   label = '持有',
+  overlayLabel = '仅在册',
   className = '',
 }: {
   runs?: Run[]
+  /** 第二口径（如「单方在册」）：与 runs 重叠的部分不改变实色，只在缺口处补浅色 */
+  overlayRuns?: Run[]
   span?: { start: string; end: string } | null
   width?: number
   /** tooltip 里的动词：抽屉用「同持」，股东页用「持有」 */
   label?: string
+  /** 浅色段在 tooltip 里的说法 */
+  overlayLabel?: string
   className?: string
 }) {
   if (!runs?.length || !span) return null
@@ -35,17 +42,27 @@ export function RunBar({
   for (const r of runs) {
     for (let i = qOrd(r.start); i <= qOrd(r.end); i += 1) on.add(i)
   }
-  const segs: { len: number; on: boolean; from: number }[] = []
+  const over = new Set<number>()
+  for (const r of overlayRuns ?? []) {
+    for (let i = qOrd(r.start); i <= qOrd(r.end); i += 1) over.add(i)
+  }
+  // 0 = 都不在册，1 = 实色（runs），2 = 浅色（只有 overlayRuns）
+  const stateAt = (i: number) => (on.has(i) ? 1 : over.has(i) ? 2 : 0)
+  const segs: { len: number; state: number; from: number }[] = []
   for (let i = from; i <= to; i += 1) {
-    const cur = on.has(i)
+    const cur = stateAt(i)
     const last = segs[segs.length - 1]
-    if (last && last.on === cur) last.len += 1
-    else segs.push({ len: 1, on: cur, from: i })
+    if (last && last.state === cur) last.len += 1
+    else segs.push({ len: 1, state: cur, from: i })
   }
 
   const total = to - from + 1
+  const coN = runs.reduce((n, r) => n + r.len, 0)
+  const ownOnlyN = (overlayRuns ?? []).reduce((n, r) => n + r.len, 0) - coN
   const tip =
-    `${label} ${runs.reduce((n, r) => n + r.len, 0)} 期，跨 ${total} 个季度：` +
+    `${label} ${coN} 期` +
+    (ownOnlyN > 0 ? `，另有 ${ownOnlyN} 期${overlayLabel}` : '') +
+    `，跨 ${total} 个季度：` +
     runs.map(r => `${r.start}–${r.end}（${r.len} 期）`).join(' · ')
 
   // 年份刻度：跨度 ≥6 个季度才画，起/止各一个；≥10 个季度补中间年
@@ -71,12 +88,20 @@ export function RunBar({
         {segs.map((s, i) => (
           <span
             key={i}
-            className={s.on ? 'bg-accent/80' : ''}
+            className={
+              s.state === 1
+                ? 'bg-accent/80'
+                : s.state === 2
+                  ? 'bg-accent/35 ring-1 ring-inset ring-accent/50'
+                  : ''
+            }
             style={{ flexGrow: s.len, flexBasis: 0 }}
             title={
-              s.on
+              s.state === 1
                 ? `${qOf(s.from)}–${qOf(s.from + s.len - 1)}（${s.len} 期）`
-                : `${qOf(s.from)}–${qOf(s.from + s.len - 1)} 未在册`
+                : s.state === 2
+                  ? `${qOf(s.from)}–${qOf(s.from + s.len - 1)}（${s.len} 期）${overlayLabel}，本股未同榜`
+                  : `${qOf(s.from)}–${qOf(s.from + s.len - 1)} 未在册`
             }
           />
         ))}
