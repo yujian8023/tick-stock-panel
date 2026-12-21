@@ -2028,6 +2028,8 @@ def query_holder_path(
         co = sorted(set(sub_csv) & held_set, key=_q_ord)
         co_run, _co_start, _co_end = _longest_run(co)
         co_runs = _runs(co)
+        # 单方在册区间：这名股东自己在这只股票上的连续持有段（不要求本股同期在册）
+        own_runs = _runs(sorted(held_set, key=_q_ord))
         legs.append({
             "symbol": sym,
             "name": _clean_name(names.get(sym)),
@@ -2041,6 +2043,10 @@ def query_holder_path(
             "co_runs": co_runs,
             "co_span": (
                 {"start": co[0], "end": co[-1]} if co else None
+            ),
+            "own_runs": own_runs,
+            "own_span": (
+                {"start": own_runs[0]["start"], "end": own_runs[-1]["end"]} if own_runs else None
             ),
             "first_period": first,
             "last_period": last,

@@ -3491,6 +3491,10 @@ export interface EquityHolderPathLeg {
   co_runs?: { start: string; end: string; len: number }[]
   /** 同持区间整体跨度：首个到最后一个同持季度 */
   co_span?: { start: string; end: string } | null
+  /** 全历史在册区间：该股东自己在这只股票上的连续持有段（不要求本股同期在册） */
+  own_runs?: { start: string; end: string; len: number }[]
+  /** 在册区间整体跨度 */
+  own_span?: { start: string; end: string } | null
 }
 
 export interface EquityHolderPath {

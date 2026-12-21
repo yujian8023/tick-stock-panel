@@ -418,6 +418,9 @@ def test_holder_path_marks_sync_and_subject(tmp_path):
         x["co_runs"] == [{"start": "2026Q3", "end": "2026Q3", "len": 1}] for x in p["legs"]
     )
     assert all(x["co_span"] == {"start": "2026Q3", "end": "2026Q3"} for x in p["legs"])
+    # 单方在册：样本只有一期，与同持重合，两套区间条在这里应当完全一致
+    assert all(x["own_runs"] == x["co_runs"] for x in p["legs"])
+    assert all(x["own_span"] == {"start": "2026Q3", "end": "2026Q3"} for x in p["legs"])
     assert query_holder_path(root, "600519.SH", name="不存在")["ok"] is False
 
 

@@ -385,6 +385,8 @@ function HolderPathDrawer({
   onPick: (symbol: string, name: string) => void
   onOpenHolder: (holder: string) => void
 }) {
+  // 区间条口径：同持（与本股交集）或单方在册（只算这名股东自己的持有段）
+  const [barMode, setBarMode] = useState<'co' | 'own'>('co')
   const q = useQuery({
     queryKey: ['equity', 'path', target.symbol, target.key ?? target.holder],
     queryFn: () =>
@@ -515,6 +517,31 @@ function HolderPathDrawer({
                   </span>
                 </div>
               )}
+              {d.legs.some(l => l.own_runs?.length) && (
+                <div className="mt-1.5 flex items-center gap-1 text-[9px] text-muted">
+                  <span>区间条</span>
+                  <button
+                    onClick={() => setBarMode('co')}
+                    className={`rounded border px-1 leading-4 ${
+                      barMode === 'co'
+                        ? 'border-accent/40 bg-accent/10 text-accent'
+                        : 'border-border text-muted hover:text-secondary'
+                    }`}
+                  >
+                    同持
+                  </button>
+                  <button
+                    onClick={() => setBarMode('own')}
+                    className={`rounded border px-1 leading-4 ${
+                      barMode === 'own'
+                        ? 'border-accent/40 bg-accent/10 text-accent'
+                        : 'border-border text-muted hover:text-secondary'
+                    }`}
+                  >
+                    单方在册
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto">
@@ -633,14 +660,26 @@ function HolderPathDrawer({
                             </span>
                           )}
                         </div>
-                        {!l.is_subject && !!l.co_runs?.length && !!l.co_span && (
-                          <RunBar
-                            runs={l.co_runs}
-                            span={l.co_span}
-                            label="同持"
-                            className="mt-1"
-                          />
-                        )}
+                        {barMode === 'co'
+                          ? !l.is_subject &&
+                            !!l.co_runs?.length &&
+                            !!l.co_span && (
+                              <RunBar
+                                runs={l.co_runs}
+                                span={l.co_span}
+                                label="同持"
+                                className="mt-1"
+                              />
+                            )
+                          : !!l.own_runs?.length &&
+                            !!l.own_span && (
+                              <RunBar
+                                runs={l.own_runs}
+                                span={l.own_span}
+                                label="在册"
+                                className="mt-1"
+                              />
+                            )}
                       </td>
                     </tr>
                   ))}
