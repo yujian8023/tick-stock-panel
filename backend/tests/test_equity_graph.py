@@ -408,6 +408,11 @@ def test_holder_path_marks_sync_and_subject(tmp_path):
     # 时间轴上的「同持」格子是 timeline 的子集
     assert sub["co_timeline"] == sub["timeline"] == ["2026Q3"]
     assert all(x["co_timeline"] == x["timeline"] for x in p["legs"])
+    # 同持区间条：样本只有一期，正好是一段长度 1 的区间，跨度为当期
+    assert all(
+        x["co_runs"] == [{"start": "2026Q3", "end": "2026Q3", "len": 1}] for x in p["legs"]
+    )
+    assert all(x["co_span"] == {"start": "2026Q3", "end": "2026Q3"} for x in p["legs"])
     assert query_holder_path(root, "600519.SH", name="不存在")["ok"] is False
 
 

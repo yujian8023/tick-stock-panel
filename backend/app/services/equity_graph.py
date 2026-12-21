@@ -655,6 +655,20 @@ def _longest_run(labels: list[str]) -> tuple[int, str | None, str | None]:
     return best
 
 
+def _runs(labels: list[str]) -> list[dict]:
+    """把有序季度列表切成连续段：[{start, end, len}, …]，用于画同持区间条。"""
+    if not labels:
+        return []
+    out = [{"start": labels[0], "end": labels[0], "len": 1}]
+    for lab in labels[1:]:
+        if _q_ord(lab) - _q_ord(out[-1]["end"]) == 1:
+            out[-1]["end"] = lab
+            out[-1]["len"] += 1
+        else:
+            out.append({"start": lab, "end": lab, "len": 1})
+    return out
+
+
 def _top_up_latest(
     tenure: dict[tuple[str, str], tuple[int, object, object, str]],
     holders: pl.DataFrame,
@@ -2000,6 +2014,7 @@ def query_holder_path(
         # periods 仍是该股东自己的持有期数，两者在腿上手写区分
         co = sorted(set(sub_csv) & held_set, key=_q_ord)
         co_run, _co_start, _co_end = _longest_run(co)
+        co_runs = _runs(co)
         legs.append({
             "symbol": sym,
             "name": _clean_name(names.get(sym)),
@@ -2009,6 +2024,11 @@ def query_holder_path(
             "periods": held,
             "co_periods": len(co),
             "co_run": co_run,
+            # 全历史同持区间：抽屉里画成一条带缺口的长条，「连续 M 期」不必再靠文字想象
+            "co_runs": co_runs,
+            "co_span": (
+                {"start": co[0], "end": co[-1]} if co else None
+            ),
             "first_period": first,
             "last_period": last,
             "still_held": (last_i is not None and last_i == last_idx),

@@ -373,6 +373,54 @@ function MiniTimeline({
   )
 }
 
+/** 季度标签转序号，用于把同持区间条按季度数切段 */
+function qOrd(q: string): number {
+  const m = /^(\d{4})Q([1-4])$/.exec(q)
+  return m ? Number(m[1]) * 4 + Number(m[2]) : 0
+}
+
+/** 全历史同持区间条：宽度按季度数分配，缺口留底色 */
+function CoRunBar({
+  runs,
+  span,
+}: {
+  runs: { start: string; end: string; len: number }[]
+  span: { start: string; end: string }
+}) {
+  const from = qOrd(span.start)
+  const to = qOrd(span.end)
+  if (!runs.length || !from || to < from) return null
+  const on = new Set<number>()
+  for (const r of runs) {
+    for (let i = qOrd(r.start); i <= qOrd(r.end); i += 1) on.add(i)
+  }
+  const segs: { len: number; on: boolean }[] = []
+  for (let i = from; i <= to; i += 1) {
+    const cur = on.has(i)
+    const last = segs[segs.length - 1]
+    if (last && last.on === cur) last.len += 1
+    else segs.push({ len: 1, on: cur })
+  }
+  const total = to - from + 1
+  const tip =
+    `同持 ${runs.reduce((n, r) => n + r.len, 0)} 期，跨 ${total} 个季度：` +
+    runs.map(r => `${r.start}–${r.end}（${r.len} 期）`).join(' · ')
+  return (
+    <div
+      className="mt-1 flex h-1 w-[76px] overflow-hidden rounded-[2px] bg-elevated"
+      title={tip}
+    >
+      {segs.map((s, i) => (
+        <span
+          key={i}
+          className={s.on ? 'bg-accent/80' : ''}
+          style={{ flexGrow: s.len, flexBasis: 0 }}
+        />
+      ))}
+    </div>
+  )
+}
+
 function HolderPathDrawer({
   target,
   onClose,
@@ -632,6 +680,9 @@ function HolderPathDrawer({
                             </span>
                           )}
                         </div>
+                        {!l.is_subject && !!l.co_runs?.length && !!l.co_span && (
+                          <CoRunBar runs={l.co_runs} span={l.co_span} />
+                        )}
                       </td>
                     </tr>
                   ))}

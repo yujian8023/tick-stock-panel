@@ -3481,6 +3481,10 @@ export interface EquityHolderPathLeg {
   timeline?: string[]
   /** 近 8 期里与本股同持的季度标签（timeline 的子集） */
   co_timeline?: string[]
+  /** 全历史同持区间（连续段），用于抽屉里的区间条 */
+  co_runs?: { start: string; end: string; len: number }[]
+  /** 同持区间整体跨度：首个到最后一个同持季度 */
+  co_span?: { start: string; end: string } | null
 }
 
 export interface EquityHolderPath {
