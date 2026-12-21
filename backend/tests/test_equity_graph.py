@@ -397,6 +397,9 @@ def test_holder_path_marks_sync_and_subject(tmp_path):
     assert p["recent_periods"][-1] == "2026Q3"
     assert len(p["recent_periods"]) == 8
     assert sub["timeline"][-1] == "2026Q3"
+    # 「同持」按与本股的交集算：只有一期数据时，每条腿都是同持 1 期、连续 1 期
+    assert sub["co_periods"] == 1 and sub["co_run"] == 1
+    assert all(x["co_periods"] == 1 and x["co_run"] == 1 for x in p["legs"])
     assert query_holder_path(root, "600519.SH", name="不存在")["ok"] is False
 
 

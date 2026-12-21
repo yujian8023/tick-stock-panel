@@ -533,7 +533,22 @@ function HolderPathDrawer({
                         {l.ratio == null ? '—' : fmtPct(l.ratio)}
                       </td>
                       <td className="px-1.5 py-1.5 text-right font-mono text-[10px] tabular-nums text-secondary">
-                        {l.periods || '—'}
+                        <div title={`该股东共持有 ${l.periods ?? 0} 期`}>{l.periods || '—'}</div>
+                        {!l.is_subject && !!l.co_periods && (
+                          <div
+                            className="text-[9px] font-normal text-muted"
+                            title={
+                              l.co_run != null && l.co_run < l.co_periods
+                                ? `与本股同时上榜 ${l.co_periods} 期，中间有断档，最长连续 ${l.co_run} 期`
+                                : `与本股同时上榜 ${l.co_periods} 期`
+                            }
+                          >
+                            同持 {l.co_periods}
+                            {l.co_run != null && l.co_run < l.co_periods && (
+                              <span className="ml-1 text-accent/80">连续 {l.co_run}</span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-1.5 py-1.5">
                         <MiniTimeline

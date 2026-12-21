@@ -3455,6 +3455,10 @@ export interface EquityHolderPathLeg {
   ratio: number | null
   rank: number | null
   periods: number
+  /** 与本股同时上榜的季度数（交集） */
+  co_periods?: number
+  /** 交集里最长连续段 */
+  co_run?: number | null
   first_period: string | null
   last_period: string | null
   /** 最新报告期仍在名单里 */

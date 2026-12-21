@@ -1946,6 +1946,7 @@ def query_holder_path(
     sub_first = sub.get("first_period")
     sub_idx = idx.get(str(sub_first)[:10]) if sub_first is not None else None
     sub_last_idx = idx.get(str(sub["last_period"])[:10]) if sub.get("last_period") is not None else None
+    sub_csv = set(str(sub.get("periods_csv") or "").split("|")) if sub.get("periods_csv") else set()
 
     legs = []
     for sym, t in tenure.items():
@@ -1958,6 +1959,10 @@ def query_holder_path(
             delta = abs(first_idx - sub_idx)
         lv = live.get(sym) or {}
         held_set = set(str(t.get("periods_csv") or "").split("|")) if t.get("periods_csv") else set()
+        # 「同持」= 与本股同时上榜的季度交集，和关联表徽标同口径；
+        # periods 仍是该股东自己的持有期数，两者在腿上手写区分
+        co = sorted(set(sub_csv) & held_set, key=_q_ord)
+        co_run, _co_start, _co_end = _longest_run(co)
         legs.append({
             "symbol": sym,
             "name": _clean_name(names.get(sym)),
@@ -1965,6 +1970,8 @@ def query_holder_path(
             "ratio": lv.get("ratio"),
             "rank": lv.get("rank"),
             "periods": held,
+            "co_periods": len(co),
+            "co_run": co_run,
             "first_period": first,
             "last_period": last,
             "still_held": (last_i is not None and last_i == last_idx),
