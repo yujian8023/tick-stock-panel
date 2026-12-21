@@ -176,9 +176,16 @@ function PeerTable({
                   {p.layer === 'holder' && !!p.hold_periods && (
                     <span
                       className="inline-flex items-center rounded border border-border px-1 py-0.5 text-[9px] leading-none text-muted"
-                      title="两侧同时出现在前十大股东的报告期数（全历史）"
+                      title={
+                        p.run_periods && p.run_periods < p.hold_periods
+                          ? `两侧同时出现在前十大股东的报告期数（全历史 ${p.hold_periods} 期），中间有断档，最长连续 ${p.run_periods} 期`
+                          : '两侧同时出现在前十大股东的报告期数（全历史，连续）'
+                      }
                     >
                       同持 {p.hold_periods} 期
+                      {!!p.run_periods && p.run_periods < p.hold_periods && (
+                        <span className="ml-1 text-accent/80">连续 {p.run_periods}</span>
+                      )}
                     </span>
                   )}
                   {p.layer === 'holder' && p.sync_flag === 1 && (

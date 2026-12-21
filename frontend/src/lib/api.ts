@@ -3342,6 +3342,8 @@ export interface EquityPeer {
   since_period?: string | null
   /** 共同股东/资管层的股东 node_key：路径抽屉直接按 key 打开，不再靠名称反查 */
   via_key?: string | null
+  /** 同持期数里最长的一段连续季度；小于 hold_periods 说明中间有断档 */
+  run_periods?: number | null
 }
 
 export interface EquityHolder {

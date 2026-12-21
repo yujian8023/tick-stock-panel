@@ -18,6 +18,7 @@ from app.services.equity_graph import (
     _finance_layer,
     _group_layer,
     _holder_layer,
+    _longest_run,
     _norm,
     _shareholder_listed_layer,
     _soe_group_layer,
@@ -659,6 +660,62 @@ def test_holder_sync_entry_flag():
     # 起点取两侧较晚的首次进入（同步时就是同一期），供页面显示「同步建仓·2024」
     assert meta_list[0][2:4] == (4, 1)
     assert meta_list[0][4].year == 2024
+
+
+def test_longest_run_splits_on_gap():
+    """季度序列按自然季判断连续；中间空一格就断开。"""
+    assert _longest_run([]) == (0, None, None)
+    assert _longest_run(["2024Q1", "2024Q2", "2024Q3"]) == (3, "2024Q1", "2024Q3")
+    # 2023Q4 → 2024Q1 也连续；2024Q2 断档后重新起算
+    assert _longest_run(["2023Q4", "2024Q1", "2024Q2", "2024Q4", "2025Q1"]) == (
+        3, "2023Q4", "2024Q2"
+    )
+
+
+def test_holder_hold_periods_marks_gap():
+    """同持期数改为两侧上榜季度的交集；断档时取最长连续段，证据里写明区间。"""
+    holders = pl.DataFrame(
+        {
+            "symbol": ["000001.SZ", "000002.SZ"],
+            "board": ["total", "total"],
+            "period_end": [date(2024, 12, 31)] * 2,
+            "rank": [1, 2],
+            "holder_name": ["甲公司", "甲公司"],
+            "holder_type": ["机构", "机构"],
+            "shares": [1.0, 1.0],
+            "ratio": [5.0, 4.0],
+            "node_type": ["industrial", "industrial"],
+            "node_key": ["industrial:甲公司"] * 2,
+        }
+    )
+    quarter = ["2023Q1", "2023Q2", "2023Q3", "2023Q4", "2024Q1", "2024Q2", "2024Q3", "2024Q4"]
+    periods = [
+        date(2023, 3, 31), date(2023, 6, 30), date(2023, 9, 30), date(2023, 12, 31),
+        date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30), date(2024, 12, 31),
+    ]
+    tenure = {
+        ("industrial:甲公司", "000001.SZ"): (8, periods[0], periods[-1], "|".join(quarter)),
+        # 少了 2023Q3/Q4、2024Q1/Q2：同持 4 期，但最长只连续 2 期
+        ("industrial:甲公司", "000002.SZ"): (
+            4, periods[0], periods[-1], "2023Q1|2023Q2|2024Q3|2024Q4"
+        ),
+    }
+    meta, meta_list = {}, []
+    rows, _ = _holder_layer(
+        holders,
+        {},
+        {("industrial:甲公司", "000001.SZ"): 8, ("industrial:甲公司", "000002.SZ"): 4},
+        tenure,
+        {d: i for i, d in enumerate(periods)},
+        periods[-1],
+        meta,
+        meta_list=meta_list,
+    )
+    assert len(rows) == 1
+    assert "同持 4 期，最长连续 2 期（2024Q3–2024Q4）" in rows[0][3]
+    assert meta_list[0][2] == 4
+    assert meta_list[0][5] == 2
+    assert meta[("000001.SZ", "000002.SZ")][0] == 4
 
 
 def test_holder_sync_entry_needs_close_gap():

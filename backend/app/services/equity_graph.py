@@ -628,6 +628,33 @@ def _quarter_label(d) -> str:
     return f"{d.year}Q{(d.month - 1) // 3 + 1}" if d else ""
 
 
+def _q_ord(label: str) -> int:
+    """'2024Q3' → 2024*4+2，用于判断两个季度是否相邻。"""
+    try:
+        y, q = label.split("Q")
+        return int(y) * 4 + int(q) - 1
+    except (ValueError, AttributeError):
+        return -10**6
+
+
+def _longest_run(labels: list[str]) -> tuple[int, str | None, str | None]:
+    """按季度序找最长连续段，返回 (期数, 起, 止)；断档会切开。"""
+    if not labels:
+        return 0, None, None
+    best = (1, labels[0], labels[0])
+    cur_n, cur_start, prev = 1, labels[0], labels[0]
+    for lab in labels[1:]:
+        if _q_ord(lab) - _q_ord(prev) == 1:
+            cur_n += 1
+        else:
+            cur_n, cur_start = 1, lab
+        # 等长时取更近的一段：页面上的「最长连续」更该指向最近的持仓状态
+        if cur_n >= best[0]:
+            best = (cur_n, cur_start, lab)
+        prev = lab
+    return best
+
+
 def _holder_layer(
     holders: pl.DataFrame,
     industry: dict[str, str],
@@ -684,37 +711,56 @@ def _holder_layer(
                 f"·同行业 {industry.get(a)}" if same_ind else ""
             )
             held = 0
+            run = 0
             sync = 0
             since = None
             if persistence:
                 pa = persistence.get((key, a))
                 pb = persistence.get((key, b))
-                if pa and pb:
-                    recent = min(pa, pb)
-                    if recent >= 2:
-                        # 展示用全历史期数，起点取两侧较晚者（共同持有从那时开始）
-                        ta = (tenure or {}).get((key, a))
-                        tb = (tenure or {}).get((key, b))
-                        if ta and tb:
-                            held = min(ta[0], tb[0])
-                            since = max(ta[1], tb[1])
-                            evidence += f"·连续同持 {held} 期（{_quarter_label(since)} 起）"
-                            idx = period_index or {}
-                            # 边只从最新期股东生成，两侧必然都还在；
-                            # 同步建仓 = 首次进入相差 ≤1 个报告期
-                            if abs(idx.get(ta[1], -99) - idx.get(tb[1], 99)) <= 1:
-                                sync = 1
-                            if meta is not None:
-                                meta[(a, b)] = (held, sync)
+                ta = (tenure or {}).get((key, a))
+                tb = (tenure or {}).get((key, b))
+                recent = min(pa, pb) if pa and pb else 0
+                if ta and tb:
+                    # 展示用全历史期数，起点取两侧较晚者（共同持有从那时开始）
+                    since = max(ta[1], tb[1])
+                    csv_a = ta[3] if len(ta) > 3 else None
+                    csv_b = tb[3] if len(tb) > 3 else None
+                    if csv_a and csv_b:
+                        # 真同持 = 两侧都上榜的季度交集；断档不计入「连续」
+                        qa = set(csv_a.split("|"))
+                        qb = set(csv_b.split("|"))
+                        overlap = sorted(qa & qb, key=_q_ord)
+                        held = len(overlap)
+                        run, run_start, run_end = _longest_run(overlap)
+                        if held and run < held:
+                            evidence += f"·同持 {held} 期，最长连续 {run} 期（{run_start}–{run_end}）"
+                        elif held:
+                            evidence += f"·连续同持 {held} 期（{run_start} 起）"
                         else:
-                            evidence += f"·连续同持 {recent} 期"
+                            evidence += "·本期共持"
                     else:
-                        # 只出现过一期：打新配售/纾困专户/过桥资金居多，降到强关联线以下
-                        weight = round(weight * 0.8, 3)
-                        evidence += "·仅本期共持"
+                        # 旧调用方（无 periods_csv）退回两侧历史期数较小者
+                        held = min(ta[0], tb[0])
+                        run = held
+                        evidence += f"·连续同持 {held} 期（{_quarter_label(since)} 起）"
+                    idx = period_index or {}
+                    # 边只从最新期股东生成，两侧必然都还在；
+                    # 同步建仓 = 首次进入相差 ≤1 个报告期
+                    if recent >= 2 and abs(idx.get(ta[1], -99) - idx.get(tb[1], 99)) <= 1:
+                        sync = 1
+                    if meta is not None:
+                        meta[(a, b)] = (held, sync)
+                elif recent >= 2:
+                    held = recent
+                    run = recent
+                    evidence += f"·连续同持 {recent} 期"
+                elif recent:
+                    # 只出现过一期：打新配售/纾困专户/过桥资金居多，降到强关联线以下
+                    weight = round(weight * 0.8, 3)
+                    evidence += "·仅本期共持"
             rows.append((a, b, "holder", evidence, weight, key))
             if meta_list is not None:
-                meta_list.append((a, b, held, sync, since))
+                meta_list.append((a, b, held, sync, since, run))
     return rows, nodes
 
 
@@ -1102,7 +1148,9 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         persistence = None  # 只有一期时「持续 1 期」没有信息量，不降权
     tenure_df = _holder_tenure(history, key_by_norm)
     tenure = {
-        (r["node_key"], r["symbol"]): (r["periods"], r["first_period"], r["last_period"])
+        (r["node_key"], r["symbol"]): (
+            r["periods"], r["first_period"], r["last_period"], r["periods_csv"]
+        )
         for r in tenure_df.iter_rows(named=True)
     }
     all_periods = sorted(history["period_end"].unique().to_list())
@@ -1150,7 +1198,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         if cur is None or row[4] > cur[0][4]:
             best_pair[k] = (row, m)
     holder_pairs = [r for r, _ in best_pair.values()]
-    holder_meta = {(r[0], r[1]): (m[2], m[3], m[4]) for r, m in best_pair.values()}
+    holder_meta = {(r[0], r[1]): (m[2], m[3], m[4], m[5]) for r, m in best_pair.values()}
     nodes = nodes.join(
         holders.select(["node_key", "identity", "subtype", "ownership", "confidence"])
         .unique(subset=["node_key"]),
@@ -1205,17 +1253,19 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
             pl.Series("hold_periods", [], dtype=pl.Int64),
             pl.Series("sync_flag", [], dtype=pl.Int64),
             pl.Series("since_period", [], dtype=pl.Date),
+            pl.Series("run_periods", [], dtype=pl.Int64),
         )
     else:
         # 同持期数/同步标记只属于共同产业股东层；别的层同 pair 不能借用
         _hp = [
-            holder_meta.get((r[0], r[1]), (0, 0, None)) if r[2] == "holder" else (0, 0, None)
+            holder_meta.get((r[0], r[1]), (0, 0, None, 0)) if r[2] == "holder" else (0, 0, None, 0)
             for r in pairs.iter_rows()
         ]
         pairs = pairs.with_columns(
             pl.Series("hold_periods", [x[0] for x in _hp], dtype=pl.Int64),
             pl.Series("sync_flag", [x[1] for x in _hp], dtype=pl.Int64),
             pl.Series("since_period", [x[2] for x in _hp], dtype=pl.Date),
+            pl.Series("run_periods", [x[3] for x in _hp], dtype=pl.Int64),
         )
 
     stock_controller = ctrl.filter(pl.col("controller_name").is_not_null()).select(
@@ -1460,14 +1510,15 @@ def query_symbol(
             )
         holders = [dict(r) for r in holder_rows]
         # via_key（holder/holder_fin 的股东 node_key）是后加的列，旧库没有时退化为 NULL
-        has_via = any(r[1] == "via_key" for r in con.execute("PRAGMA table_info(stock_peer)"))
-        via_col = "via_key" if has_via else "NULL AS via_key"
+        peer_cols = {r[1] for r in con.execute("PRAGMA table_info(stock_peer)")}
+        via_col = "via_key" if "via_key" in peer_cols else "NULL AS via_key"
+        run_col = "run_periods" if "run_periods" in peer_cols else "NULL AS run_periods"
         try:
             raw = [dict(r) for r in con.execute(
                 f"""
-                SELECT symbol_b AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period, {via_col} FROM stock_peer WHERE symbol_a = ?
+                SELECT symbol_b AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period, {via_col}, {run_col} FROM stock_peer WHERE symbol_a = ?
                 UNION ALL
-                SELECT symbol_a AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period, {via_col} FROM stock_peer WHERE symbol_b = ?
+                SELECT symbol_a AS peer, layer, evidence, weight, hold_periods, sync_flag, since_period, {via_col}, {run_col} FROM stock_peer WHERE symbol_b = ?
                 ORDER BY weight DESC
                 """,
                 (symbol, symbol),
@@ -1477,10 +1528,12 @@ def query_symbol(
             raw = [dict(r) for r in con.execute(
                 """
                 SELECT symbol_b AS peer, layer, evidence, weight,
-                       NULL AS hold_periods, NULL AS sync_flag, NULL AS since_period FROM stock_peer WHERE symbol_a = ?
+                       NULL AS hold_periods, NULL AS sync_flag, NULL AS since_period,
+                       NULL AS via_key, NULL AS run_periods FROM stock_peer WHERE symbol_a = ?
                 UNION ALL
                 SELECT symbol_a AS peer, layer, evidence, weight,
-                       NULL AS hold_periods, NULL AS sync_flag, NULL AS since_period FROM stock_peer WHERE symbol_b = ?
+                       NULL AS hold_periods, NULL AS sync_flag, NULL AS since_period,
+                       NULL AS via_key, NULL AS run_periods FROM stock_peer WHERE symbol_b = ?
                 ORDER BY weight DESC
                 """,
                 (symbol, symbol),
