@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ChevronRight, Info, Loader2, Lock, Search, Users } from 'lucide-react'
+import { RunBar } from '@/components/RunBar'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/EmptyState'
 import { useCapabilities, useCapabilityMatrix, useIsAdmin } from '@/lib/useSharedQueries'
@@ -66,47 +67,6 @@ function TimelineStrip({
         )
       })}
     </span>
-  )
-}
-
-/** 季度标签转序号（与股权关联页同一套算法） */
-function qOrd(q: string): number {
-  const m = /^(\d{4})Q([1-4])$/.exec(q)
-  return m ? Number(m[1]) * 4 + Number(m[2]) : 0
-}
-
-/** 全历史持有区间条：股东在这只股票上的连续持有段，缺口留底色 */
-function HoldRunBar({
-  runs,
-  span,
-}: {
-  runs: { start: string; end: string; len: number }[]
-  span: { start: string; end: string } | null | undefined
-}) {
-  if (!runs?.length || !span) return null
-  const from = qOrd(span.start)
-  const to = qOrd(span.end)
-  if (!from || to < from) return null
-  const on = new Set<number>()
-  for (const r of runs) {
-    for (let i = qOrd(r.start); i <= qOrd(r.end); i += 1) on.add(i)
-  }
-  const segs: { len: number; on: boolean }[] = []
-  for (let i = from; i <= to; i += 1) {
-    const cur = on.has(i)
-    const last = segs[segs.length - 1]
-    if (last && last.on === cur) last.len += 1
-    else segs.push({ len: 1, on: cur })
-  }
-  const tip =
-    `持有 ${runs.reduce((n, r) => n + r.len, 0)} 期，跨 ${to - from + 1} 个季度：` +
-    runs.map(r => `${r.start}–${r.end}（${r.len} 期）`).join(' · ')
-  return (
-    <div className="mt-1 flex h-1 w-[76px] overflow-hidden rounded-[2px] bg-elevated" title={tip}>
-      {segs.map((x, i) => (
-        <span key={i} className={x.on ? 'bg-accent/80' : ''} style={{ flexGrow: x.len, flexBasis: 0 }} />
-      ))}
-    </div>
   )
 }
 
@@ -384,7 +344,7 @@ export function EquityHolder() {
                           <td className="px-1.5 py-1.5 text-right font-mono text-[11px] tabular-nums text-secondary">
                             <div>{h.periods == null ? '—' : `${h.periods} 期`}</div>
                             <div className="flex justify-end">
-                              <HoldRunBar runs={h.runs ?? []} span={h.span} />
+                              <RunBar runs={h.runs} span={h.span} />
                             </div>
                           </td>
                           <td className="px-1.5 py-1.5 text-right font-mono text-[11px] tabular-nums text-muted">
@@ -439,7 +399,7 @@ export function EquityHolder() {
                           present={e.timeline}
                           title={`${dh.recent_periods?.join(' / ') ?? ''}`}
                         />
-                        <HoldRunBar runs={e.runs ?? []} span={e.span} />
+                        <RunBar runs={e.runs} span={e.span} />
                       </button>
                     ))}
                   </div>
