@@ -606,6 +606,22 @@ function HolderPathDrawer({
                             )}
                           </div>
                         )}
+                        {!l.is_subject &&
+                          (() => {
+                            // 与区间条同一口径：own 总数减同持总数，就是条上浅色那几格
+                            const ownOnly =
+                              (l.own_runs ?? []).reduce((n, r) => n + r.len, 0) -
+                              (l.co_periods ?? 0)
+                            if (ownOnly <= 0) return null
+                            return (
+                              <div
+                                className="text-[9px] font-normal text-accent/70"
+                                title={`另有 ${ownOnly} 期仅该股东在册（条上的浅色段），本股当期未同榜`}
+                              >
+                                浅色 {ownOnly}
+                              </div>
+                            )
+                          })()}
                       </td>
                       <td className="px-1.5 py-1.5">
                         <MiniTimeline
