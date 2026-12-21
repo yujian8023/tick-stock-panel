@@ -3431,6 +3431,10 @@ export interface EquityHolderHolding {
   first_period?: string | null
   /** 出现过的季度标签，如 ["2025Q4","2026Q1"] */
   timeline?: string[]
+  /** 全历史持有区间（连续段），用于「连续持有」下方的区间条 */
+  runs?: { start: string; end: string; len: number }[]
+  /** 持有区间整体跨度：首个到最后一个在册季度 */
+  span?: { start: string; end: string } | null
 }
 
 export interface EquityHolderDetail {
@@ -3448,6 +3452,8 @@ export interface EquityHolderDetail {
     periods: number
     last_period: string
     timeline?: string[]
+    runs?: { start: string; end: string; len: number }[]
+    span?: { start: string; end: string } | null
   }[]
   exit_total?: number
   /** 最近 8 个季度标签，时间轴列的坐标轴 */

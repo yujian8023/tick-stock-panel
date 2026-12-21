@@ -69,6 +69,47 @@ function TimelineStrip({
   )
 }
 
+/** 季度标签转序号（与股权关联页同一套算法） */
+function qOrd(q: string): number {
+  const m = /^(\d{4})Q([1-4])$/.exec(q)
+  return m ? Number(m[1]) * 4 + Number(m[2]) : 0
+}
+
+/** 全历史持有区间条：股东在这只股票上的连续持有段，缺口留底色 */
+function HoldRunBar({
+  runs,
+  span,
+}: {
+  runs: { start: string; end: string; len: number }[]
+  span: { start: string; end: string } | null | undefined
+}) {
+  if (!runs?.length || !span) return null
+  const from = qOrd(span.start)
+  const to = qOrd(span.end)
+  if (!from || to < from) return null
+  const on = new Set<number>()
+  for (const r of runs) {
+    for (let i = qOrd(r.start); i <= qOrd(r.end); i += 1) on.add(i)
+  }
+  const segs: { len: number; on: boolean }[] = []
+  for (let i = from; i <= to; i += 1) {
+    const cur = on.has(i)
+    const last = segs[segs.length - 1]
+    if (last && last.on === cur) last.len += 1
+    else segs.push({ len: 1, on: cur })
+  }
+  const tip =
+    `持有 ${runs.reduce((n, r) => n + r.len, 0)} 期，跨 ${to - from + 1} 个季度：` +
+    runs.map(r => `${r.start}–${r.end}（${r.len} 期）`).join(' · ')
+  return (
+    <div className="mt-1 flex h-1 w-[76px] overflow-hidden rounded-[2px] bg-elevated" title={tip}>
+      {segs.map((x, i) => (
+        <span key={i} className={x.on ? 'bg-accent/80' : ''} style={{ flexGrow: x.len, flexBasis: 0 }} />
+      ))}
+    </div>
+  )
+}
+
 function ResultRow({ h, onPick }: { h: EquityHolderProfile; onPick: () => void }) {
   return (
     <button
@@ -341,7 +382,10 @@ export function EquityHolder() {
                             {h.rank ?? '—'}
                           </td>
                           <td className="px-1.5 py-1.5 text-right font-mono text-[11px] tabular-nums text-secondary">
-                            {h.periods == null ? '—' : `${h.periods} 期`}
+                            <div>{h.periods == null ? '—' : `${h.periods} 期`}</div>
+                            <div className="flex justify-end">
+                              <HoldRunBar runs={h.runs ?? []} span={h.span} />
+                            </div>
                           </td>
                           <td className="px-1.5 py-1.5 text-right font-mono text-[11px] tabular-nums text-muted">
                             {fmtDay(h.first_period)}
@@ -395,6 +439,7 @@ export function EquityHolder() {
                           present={e.timeline}
                           title={`${dh.recent_periods?.join(' / ') ?? ''}`}
                         />
+                        <HoldRunBar runs={e.runs ?? []} span={e.span} />
                       </button>
                     ))}
                   </div>
@@ -406,7 +451,8 @@ export function EquityHolder() {
                   同一股东在十大股东与十大流通股东两个榜单会重复出现，这里按每只股票取最高披露比例去重；
                   名次取两榜中较靠前的一次。同名不同写法在建图时已归一到同一股东节点。
                   「连续持有」按全部报告期统计，「已退出」指最近一期已不在前十大名单里；
-                  「近 8 期」亮格表示该期进入前十大，从左到右由旧到新。
+                  「近 8 期」亮格表示该期进入前十大，从左到右由旧到新；
+                  「连续持有」下方细条是全历史持有区间，实色＝在册、底色缺口＝中途退出过，长度按季度数分配。
                 </span>
               </div>
             </div>

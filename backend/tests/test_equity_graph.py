@@ -374,6 +374,11 @@ def test_query_layer(tmp_path):
     assert {x["symbol"] for x in h["holdings"]} == {"600519.SH", "600036.SH", "601318.SH"}
     assert h["max_ratio"] == 2.0
     assert all(x["boards"] == ["total"] for x in h["holdings"])
+    # 持有区间条：样本只有一期，每只都是长度 1、跨度等于当期
+    assert all(
+        x["runs"] == [{"start": "2026Q3", "end": "2026Q3", "len": 1}] for x in h["holdings"]
+    )
+    assert all(x["span"] == {"start": "2026Q3", "end": "2026Q3"} for x in h["holdings"])
 
     h2 = query_holder(root, key="industrial:贵州金融控股集团有限责任公司")
     assert h2["holding_total"] == 3

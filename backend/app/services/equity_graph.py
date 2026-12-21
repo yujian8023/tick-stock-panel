@@ -1858,8 +1858,17 @@ def query_holder(
     names = _name_map(data_dir)
     industry = _industry_map(data_dir)
     holdings = []
+
+    def _own_runs(sym: str) -> tuple[list[dict], dict | None]:
+        """该股东在某只股票上的全历史持有区间（连续段），供页面画区间条。"""
+        csv = (tenure.get(sym) or {}).get("periods_csv") or ""
+        runs = _runs([q for q in csv.split("|") if q])
+        span = {"start": runs[0]["start"], "end": runs[-1]["end"]} if runs else None
+        return runs, span
+
     for r in rows:
         boards = (r["boards"] or "").split(",")
+        runs, span = _own_runs(r["symbol"])
         holdings.append({
             "symbol": r["symbol"],
             "name": _clean_name(names.get(r["symbol"])),
@@ -1872,18 +1881,22 @@ def query_holder(
             "periods": (tenure.get(r["symbol"]) or {}).get("periods"),
             "first_period": (tenure.get(r["symbol"]) or {}).get("first_period"),
             "timeline": ((tenure.get(r["symbol"]) or {}).get("periods_csv") or "").split("|") if (tenure.get(r["symbol"]) or {}).get("periods_csv") else [],
+            "runs": runs,
+            "span": span,
         })
-    exits = [
-        {
+    exits = []
+    for e in exited:
+        runs, span = _own_runs(e["symbol"])
+        exits.append({
             "symbol": e["symbol"],
             "name": _clean_name(names.get(e["symbol"])),
             "industry": industry.get(e["symbol"]),
             "periods": e["periods"],
             "last_period": e["last_period"],
             "timeline": (e["periods_csv"] or "").split("|") if e["periods_csv"] else [],
-        }
-        for e in exited
-    ]
+            "runs": runs,
+            "span": span,
+        })
     prof = _holder_row_to_dict(node)
     return {
         "ok": True,
