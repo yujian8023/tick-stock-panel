@@ -655,6 +655,30 @@ def _longest_run(labels: list[str]) -> tuple[int, str | None, str | None]:
     return best
 
 
+def _top_up_latest(
+    tenure: dict[tuple[str, str], tuple[int, object, object, str]],
+    holders: pl.DataFrame,
+    latest: object,
+) -> dict[tuple[str, str], tuple[int, object, object, str]]:
+    """最新快照在册、历史表缺这一期的股东，在内存里补上最新一期。
+
+    改名（深圳安鹏→北京安鹏）、北交所、只在流通榜披露，都会让
+    holder_tenure 缺最新期，进而让共同股东边算不出交集。
+    """
+    lab = _quarter_label(latest)
+    for key, sym in holders.select(["node_key", "symbol"]).unique().rows():
+        row = tenure.get((key, sym))
+        if row is None:
+            tenure[(key, sym)] = (1, latest, latest, lab)
+            continue
+        periods_n, first_p, _last_p, csv_p = row
+        labels = (csv_p or "").split("|") if csv_p else []
+        if lab not in labels:
+            labels = sorted([*labels, lab], key=_q_ord)
+            tenure[(key, sym)] = (periods_n + 1, first_p or latest, latest, "|".join(labels))
+    return tenure
+
+
 def _holder_layer(
     holders: pl.DataFrame,
     industry: dict[str, str],
@@ -1153,6 +1177,7 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
         )
         for r in tenure_df.iter_rows(named=True)
     }
+    tenure = _top_up_latest(tenure, holders, latest)
     all_periods = sorted(history["period_end"].unique().to_list())
     period_index = {d: i for i, d in enumerate(all_periods)}
     prev_period = periods_hist[-2] if len(periods_hist) >= 2 else None
@@ -1192,7 +1217,13 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     # 同一股票对可能被多个共同股东命中：保留关联度最高的一条（与查询层取 max 一致），
     # 同持期数/同步标记跟着存活的那条走，避免证据与徽标来自不同股东
     best_pair: dict[tuple[str, str], tuple[tuple, tuple[str, str, int, int, object]]] = {}
-    for row, m in zip(holder_pairs, holder_meta_list):
+    # 权重相同的多条边按（同持期数、股东 key）定序，避免 group_by 输出顺序变化
+    # 让「同步建仓」这类随存活边走的徽标在两次重建之间漂移
+    ranked = sorted(
+        zip(holder_pairs, holder_meta_list),
+        key=lambda x: (-x[0][4], -x[1][2], x[0][5]),
+    )
+    for row, m in ranked:
         k = (row[0], row[1])
         cur = best_pair.get(k)
         if cur is None or row[4] > cur[0][4]:

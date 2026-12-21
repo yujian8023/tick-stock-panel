@@ -20,6 +20,7 @@ from app.services.equity_graph import (
     _holder_layer,
     _longest_run,
     _norm,
+    _top_up_latest,
     _shareholder_listed_layer,
     _soe_group_layer,
     _with_identity,
@@ -722,3 +723,36 @@ def test_holder_sync_entry_needs_close_gap():
     _, meta, meta_list = _sync_fixture(2)
     assert meta[("000001.SZ", "000002.SZ")] == (2, 0)
     assert meta_list[0][3] == 0
+
+
+def test_top_up_latest_fills_missing_period():
+    """最新快照在册、历史表缺这一期时，补最新一期；已有则不动。"""
+    holders = pl.DataFrame(
+        {
+            "symbol": ["600001.SH", "600002.SH"],
+            "node_key": ["industrial:甲公司", "industrial:乙公司"],
+        }
+    )
+    tenure = {
+        ("industrial:甲公司", "600001.SH"): (
+            3, date(2025, 3, 31), date(2025, 9, 30), "2025Q1|2025Q2|2025Q3"
+        ),
+        ("industrial:乙公司", "600002.SH"): (
+            2, date(2026, 3, 31), date(2026, 6, 30), "2026Q1|2026Q2"
+        ),
+        ("industrial:丙公司", "600003.SH"): (
+            1, date(2026, 9, 30), date(2026, 9, 30), "2026Q3"
+        ),
+    }
+    out = _top_up_latest(tenure, holders, date(2026, 9, 30))
+    # 甲：历史缺最新期 → 补上，期数 +1，csv 追加在末尾
+    assert out[("industrial:甲公司", "600001.SH")] == (
+        4, date(2025, 3, 31), date(2026, 9, 30), "2025Q1|2025Q2|2025Q3|2026Q3"
+    )
+    # 乙：同样补最新期
+    assert out[("industrial:乙公司", "600002.SH")][0] == 3
+    assert out[("industrial:乙公司", "600002.SH")][3].endswith("2026Q3")
+    # 丙不在最新快照里，保持原样
+    assert out[("industrial:丙公司", "600003.SH")][0] == 1
+    # 甲/乙之外没有凭空多出行
+    assert len(out) == 3
