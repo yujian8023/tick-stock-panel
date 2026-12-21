@@ -501,33 +501,26 @@ function HolderPathDrawer({
               </button>
               {d.legs.some(l => !l.is_subject && l.co_timeline) && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] text-muted">
+                  <span className="text-muted/70">近 8 期 / 全历史条</span>
                   <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-[5px] rounded-[1px] bg-accent/80" />
+                    <span className="inline-flex items-center gap-[2px]">
+                      <span className="h-2.5 w-[5px] rounded-[1px] bg-accent/80" />
+                      <span className="h-1 w-3 rounded-[1px] bg-accent/80" />
+                    </span>
                     与本股同持
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-[5px] rounded-[1px] bg-accent/20 ring-1 ring-inset ring-accent/45" />
+                    <span className="inline-flex items-center gap-[2px]">
+                      <span className="h-2.5 w-[5px] rounded-[1px] bg-accent/20 ring-1 ring-inset ring-accent/45" />
+                      <span className="h-1 w-3 rounded-[1px] bg-accent/35 ring-1 ring-inset ring-accent/50" />
+                    </span>
                     仅该股东在册
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-[5px] rounded-[1px] bg-elevated" />
-                    不在册
-                  </span>
-                </div>
-              )}
-              {d.legs.some(l => l.own_runs?.length) && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] text-muted">
-                  <span>区间条</span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-[5px] rounded-[1px] bg-accent/80" />
-                    与本股同持
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-[5px] rounded-[1px] bg-accent/35 ring-1 ring-inset ring-accent/50" />
-                    仅该股东在册
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="h-2.5 w-[5px] rounded-[1px] bg-elevated" />
+                    <span className="inline-flex items-center gap-[2px]">
+                      <span className="h-2.5 w-[5px] rounded-[1px] bg-elevated" />
+                      <span className="h-1 w-3 rounded-[1px] bg-elevated" />
+                    </span>
                     都不在册
                   </span>
                 </div>
