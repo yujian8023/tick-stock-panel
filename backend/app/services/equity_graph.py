@@ -1984,6 +1984,8 @@ def query_holder_path(
                 and last_i == sub_last_idx
             ),
             "timeline": [q for q in recent if q in held_set],
+            # 近 8 期里同时与本股在册的格子：前端用实心/描边区分「自己在册」与「同持」
+            "co_timeline": [q for q in recent if q in held_set and q in sub_csv],
         })
     legs.sort(key=lambda r: (
         0 if r["is_subject"] else 1 if r["still_held"] else 2,

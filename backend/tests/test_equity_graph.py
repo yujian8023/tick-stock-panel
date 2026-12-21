@@ -400,6 +400,9 @@ def test_holder_path_marks_sync_and_subject(tmp_path):
     # 「同持」按与本股的交集算：只有一期数据时，每条腿都是同持 1 期、连续 1 期
     assert sub["co_periods"] == 1 and sub["co_run"] == 1
     assert all(x["co_periods"] == 1 and x["co_run"] == 1 for x in p["legs"])
+    # 时间轴上的「同持」格子是 timeline 的子集
+    assert sub["co_timeline"] == sub["timeline"] == ["2026Q3"]
+    assert all(x["co_timeline"] == x["timeline"] for x in p["legs"])
     assert query_holder_path(root, "600519.SH", name="不存在")["ok"] is False
 
 

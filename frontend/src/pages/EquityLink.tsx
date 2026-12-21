@@ -328,10 +328,13 @@ function HolderBlock({
 function MiniTimeline({
   labels,
   present,
+  coPresent,
   title,
 }: {
   labels: string[]
   present?: string[]
+  /** 与本股同持的格子：实心；只在册不同持的格子画淡色 */
+  coPresent?: string[]
   title?: string
 }) {
   if (!labels.length) return <span className="text-[10px] text-muted">—</span>
@@ -339,10 +342,13 @@ function MiniTimeline({
     <span className="inline-flex items-center gap-[2px]" title={title}>
       {labels.map(q => {
         const on = present?.includes(q)
+        const co = coPresent ? coPresent.includes(q) : on
         return (
           <span
             key={q}
-            className={`h-2.5 w-[5px] rounded-[1px] ${on ? 'bg-accent/75' : 'bg-elevated'}`}
+            className={`h-2.5 w-[5px] rounded-[1px] ${
+              co ? 'bg-accent/80' : on ? 'bg-accent/25' : 'bg-elevated'
+            }`}
           />
         )
       })}
@@ -554,7 +560,12 @@ function HolderPathDrawer({
                         <MiniTimeline
                           labels={d.recent_periods ?? []}
                           present={l.timeline}
-                          title={(d.recent_periods ?? []).join(' / ')}
+                          coPresent={l.co_timeline}
+                          title={`${(d.recent_periods ?? []).join(' / ')}${
+                            l.is_subject
+                              ? ''
+                              : `（实心＝与本股同持 ${l.co_timeline?.length ?? 0} 期，淡色＝仅该股东在册）`
+                          }`}
                         />
                       </td>
                       <td className="px-1.5 py-1.5">

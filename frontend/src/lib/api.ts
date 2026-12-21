@@ -3473,6 +3473,8 @@ export interface EquityHolderPathLeg {
   exit_sync: boolean
   /** 近 8 个报告期里该股东在册的季度标签（如 2025Q1），与股东页时间轴同口径 */
   timeline?: string[]
+  /** 近 8 期里与本股同持的季度标签（timeline 的子集） */
+  co_timeline?: string[]
 }
 
 export interface EquityHolderPath {
