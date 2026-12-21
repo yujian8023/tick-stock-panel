@@ -347,7 +347,11 @@ function MiniTimeline({
           <span
             key={q}
             className={`h-2.5 w-[5px] rounded-[1px] ${
-              co ? 'bg-accent/80' : on ? 'bg-accent/25' : 'bg-elevated'
+              co
+                ? 'bg-accent/80'
+                : on
+                  ? 'bg-accent/20 ring-1 ring-inset ring-accent/45'
+                  : 'bg-elevated'
             }`}
           />
         )
@@ -481,6 +485,22 @@ function HolderPathDrawer({
                 打开股东板块（名下全部持仓与时间轴）
                 <ChevronRight className="h-3 w-3" />
               </button>
+              {d.legs.some(l => !l.is_subject && l.co_timeline) && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] text-muted">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-[5px] rounded-[1px] bg-accent/80" />
+                    与本股同持
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-[5px] rounded-[1px] bg-accent/20 ring-1 ring-inset ring-accent/45" />
+                    仅该股东在册
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-[5px] rounded-[1px] bg-elevated" />
+                    不在册
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto">
@@ -492,7 +512,7 @@ function HolderPathDrawer({
                     <th className="px-1.5 py-1.5 text-right text-[10px] font-medium">持期</th>
                     <th
                       className="px-1.5 py-1.5 text-left text-[10px] font-medium whitespace-nowrap"
-                      title="最近 8 个报告期，亮格 = 该股东该期在册"
+                      title="最近 8 个报告期：实心 = 与本股同持，淡色描边 = 仅该股东在册，空心 = 不在册"
                     >
                       近 8 期
                     </th>
