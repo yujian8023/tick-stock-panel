@@ -138,7 +138,7 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 
 ## 七、API 与前端
 
-- `GET /api/convertible-bond/ipo`：每行新增 `lifecycle`（`status`/`trend_score`/`trend_flag`/`returns` 摘要）与 `score`（早期阶段为 `null`）。
+- `GET /api/convertible-bond/ipo`：每行新增 `lifecycle`（`status`/`trend_score`/`trend_flag`/`returns` 摘要）与 `score`（早期阶段为 `null`）；2026-12-22 起只返回上市委通过及之后（`include_listed=true` 才含已上市，见第十四节）。
 - `GET /api/convertible-bond/ipo/lifecycle/{stock_id}`：单券时间线 + 采样价格 + 全部收益。
 - `GET /api/convertible-bond/ipo/lifecycle/summary`：样本数、各买入时点的平均/中位收益、胜率（仅统计 `listed`），另含 `intervals`（阶段间隔，见 11.8）。
 - `GET /api/convertible-bond/ipo/lifecycle/events`：阶段跃迁事件，`stock_id` 可选、`limit` 默认 200。
@@ -450,3 +450,48 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 | 艾比森 300389 | 交易所受理 | — 待同意注册 | — |
 
 后两行仍为「待同意注册」，符合「只有进入同意注册才给分」的设计。
+
+## 十四、页面口径收窄：上市委通过起算 + 已上市默认隐藏（2026-12-22）
+
+### 14.1 需求
+
+用户提出两条：
+
+1. **生命周期从「上市委通过」开始**——董事会预案、股东大会批准、交易所受理离打新决策太远，列表和漏斗都不该出现；
+2. **上市后默认不显示，但可以筛选出来**——上市意味着这一轮打新已经结束，不该继续占待发列表；但要能回查上市结果（首日转债涨幅、配售收益）。
+
+改动前：列表 75 只，漏斗六档（16/21/25/4/7/2），前三个阶段 62 只占满首屏；已上市券（圣晖转债）直接从待发池消失，页面上完全查不到。
+
+### 14.2 口径
+
+| 项 | 改动前 | 改动后 |
+|---|---|---|
+| 列表范围 | 全部阶段（含 10/20/50） | 仅 80 上市委通过 / 90 同意注册 / N 发行公告·申购，另可叠加 L 已上市 |
+| 漏斗 | 6 档 | 4 档：上市委通过 / 同意注册 / 发行公告·申购 / 已上市 |
+| 已上市 | 源站移出即消失 | 默认隐藏，`已上市` 漏斗卡或工具条 `含已上市` 开关可筛出 |
+| 抽屉「发行流程」 | 从董事会预案开始 4–5 步 | 从上市委通过开始，前置三步不展示 |
+| 数据采集 | 全阶段 | **不变**：10/20/50 仍照常抓取并写生命周期库，只是不进入本页视图 |
+
+生命周期库的 `pending` 状态和早期 `agree_dt` 采样逻辑都没有改——早期阶段数据仍可用于回溯“从预案到上市要多久”，只是不在打新助手页面呈现。
+
+### 14.3 实现
+
+- `backend/app/services/convertible_bond.py`
+  - 新增视图常量 `_VIEW_STAGE_ORDER` / `_VIEW_STAGE_LABELS`（`L` = 已上市）与 `_EARLY_PROGRESS_LABELS`；
+  - 新增 `ipo_view(payload, include_listed=False)`：剔除 `stage < 80` 的行、把 `lifecycle.status == "listed"` 的行改判为 `L`、裁剪 `progress_full`、按四档重算 `summary`；
+  - 新增 `_listed_payload_row(rec)`：源站已不再返回的已上市券，用生命周期库还原成列表行（正股/转债代码名称、规模、含权、登记日、申购日、上市日、冻结评分、`lifecycle.returns`）；
+  - 视图只改行副本（`dict(src)`），不原地改缓存 payload，避免已上市标记污染快照与后续请求。
+- `backend/app/services/convertible_bond_lifecycle.py`：新增 `listed_records()`（`status='listed'`，按上市日倒序）。
+- `backend/app/api/convertible_bond.py`：
+  - `GET /ipo` 增加 `include_listed`（默认 `false`）；`stage=L` 时自动放开；
+  - `GET /ipo/summary` 也走 `ipo_view`，摘要口径与列表一致。
+- `frontend/src/pages/ConvertibleBondIpo.tsx`：新增 `includeListed` 状态（参与 queryKey）、`pickStage` / `toggleListed`、漏斗四档、`含已上市` 开关、页头「待发 X · 申购中 Y · 已上市 Z」；已上市行的阶段列补「上市 YYYY-MM-DD · 转债 +X%」；`STAGE_WEIGHT` 去掉早期阶段、`L` 权重 0（混排时排最后）。
+- 助手工具 `get_cb_ipo_calendar`：`stage` 枚举同步为 `all/80/90/N/L`，数据也走 `ipo_view`，与页面一致。
+
+### 14.4 验收（2026-12-22，快照 2026-12-21 23:00）
+
+- `GET /ipo`：`count=13`，`summary.total=13`，`applying=2`，`listed=1`，四档计数 4/7/2/1；行 stage 集合仅 `{80,90,N}`。
+- `GET /ipo?include_listed=true`：`count=14`，出现 `L` 行；圣晖集成（603163）/ 圣晖转债（113712），上市 2026-12-14，转债首日 +30.0%，每 100 元正股配债收益 2.95 元，冻结评分 42.4。
+- 抽屉：待发行（天山电子）「发行流程」只剩 `2026-12-15 上市委通过`；已上市行抽屉完整显示同意注册/登记/配售/上市四个采样点与四项收益。
+- 缓存不被污染：连续两次 `ipo_view` 结果一致，缓存 payload 里 `stage` 集合仍为 `{10,20,50,80,90,N}`。
+- 容器内断言脚本覆盖：早期阶段剔除、默认隐藏、`progress_full` 裁剪、已上市计数与行一致、视图幂等，全部通过。

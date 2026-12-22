@@ -3559,12 +3559,15 @@ def _get_cb_ipo_calendar(args: dict[str, Any], ctx: ToolContext) -> dict[str, An
     from app.services import convertible_bond as cb_service
 
     stage = str(args.get("stage") or "all").strip().upper()
-    if stage not in {"ALL", "10", "20", "50", "80", "90", "N"}:
-        raise ValueError("stage 必须是 all/10/20/50/80/90/N 之一。")
+    if stage not in {"ALL", "80", "90", "N", "L"}:
+        raise ValueError("stage 必须是 all/80/90/N/L 之一（打新口径从上市委通过起算）。")
     query = str(args.get("q") or "").strip().upper()
     limit = _clamp(args.get("limit"), 1, 50, 20)
 
-    payload = cb_service.get_ipo_payload(force=False)
+    payload = cb_service.ipo_view(
+        cb_service.get_ipo_payload(force=False),
+        include_listed=stage == "L",
+    )
     rows = list(payload.get("rows") or [])
     if stage != "ALL":
         rows = [r for r in rows if str(r.get("stage") or "").upper() == stage]
@@ -3797,7 +3800,7 @@ def _local_tool_schemas() -> list[dict[str, Any]]:
             "股权登记日/申购日/上市日、抢权与风险标记。stage: 10=董事会预案 20=股东大会批准 "
             "50=交易所受理 80=上市委通过 90=同意注册 N=发行公告·申购。",
             {
-                "stage": {"type": "string", "enum": ["all", "10", "20", "50", "80", "90", "N"], "description": "阶段筛选, 默认 all"},
+                "stage": {"type": "string", "enum": ["all", "80", "90", "N", "L"], "description": "阶段筛选(上市委通过起算), 默认 all; L=已上市"},
                 "q": {"type": "string", "description": "按转债/正股代码或名称模糊搜索"},
                 "limit": {"type": "integer", "description": "返回行数 (1-50, 默认 20)"},
             },

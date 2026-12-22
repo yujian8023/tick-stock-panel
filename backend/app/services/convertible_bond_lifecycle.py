@@ -310,6 +310,26 @@ def _load_all(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     return {r["stock_id"]: dict(r) for r in rows}
 
 
+def listed_records() -> list[dict[str, Any]]:
+    """已上市的转债记录（status=listed），按上市日倒序。
+
+    打新助手上市后会把它从待发池移出，页面要「筛出已上市」只能从这里还原。
+    """
+    with _LOCK:
+        conn = _conn()
+        try:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM cb_lifecycle WHERE status='listed' "
+                    "ORDER BY COALESCE(list_date,'') DESC, stock_id"
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+    return rows
+
+
 def _upsert(conn: sqlite3.Connection, rec: dict[str, Any]) -> None:
     cols = ["stock_id", *_TEXT_FIELDS, *_NUM_FIELDS, "adjusted", "created_at", "updated_at"]
     vals = []

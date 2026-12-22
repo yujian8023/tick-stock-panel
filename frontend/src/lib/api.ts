@@ -3066,6 +3066,10 @@ export type CbIpoRow = {
   apply_date: string | null
   apply_cd: string | null
   ration_cd: string | null
+  /** 上市日：已上市行才有（来源站上市后移出待发池，由生命周期库补） */
+  list_date?: string | null
+  /** 上市首日转债开盘价 */
+  list_price?: number | null
   progress: string
   progress_dt: string | null
   progress_text: string
@@ -3093,7 +3097,17 @@ export type CbIpoResponse = {
   /** true = 已降级到备用源（东财+同花顺），只覆盖已公告发行阶段 */
   partial?: boolean
   coverage_note?: string | null
-  summary: { total: number; applying: number; stages: CbStage[]; avg_score: number | null; scored?: number }
+  summary: {
+    total: number
+    applying: number
+    /** 已上市（默认不进列表，仅作为可筛选入口） */
+    listed?: number
+    stages: CbStage[]
+    avg_score: number | null
+    scored?: number
+  }
+  /** 本次返回是否含已上市 */
+  include_listed?: boolean
   count: number
   sort: string
   order: 'asc' | 'desc'
@@ -3551,7 +3565,14 @@ export const api = {
   health: () => request<{ status: string; version: string; mode: string }>('/health'),
   // ===== 可转债打新助手（上市前） =====
   cbIpo: (
-    params: { stage?: string; q?: string; sort?: string; order?: 'asc' | 'desc'; refresh?: boolean } = {},
+    params: {
+      stage?: string
+      q?: string
+      sort?: string
+      order?: 'asc' | 'desc'
+      refresh?: boolean
+      includeListed?: boolean
+    } = {},
   ) => {
     const qs = new URLSearchParams()
     if (params.stage && params.stage !== 'all') qs.set('stage', params.stage)
@@ -3559,6 +3580,7 @@ export const api = {
     if (params.sort) qs.set('sort', params.sort)
     if (params.order) qs.set('order', params.order)
     if (params.refresh) qs.set('refresh', 'true')
+    if (params.includeListed) qs.set('include_listed', 'true')
     const s = qs.toString()
     return request<CbIpoResponse>(`/api/convertible-bond/ipo${s ? `?${s}` : ''}`)
   },

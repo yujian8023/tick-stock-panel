@@ -1,10 +1,12 @@
 /**
  * 可转债打新助手（转债上市前）
  *
- * 数据：后端 /api/convertible-bond/ipo（集思录 webapi/cb/pre 快照，74 只待发）
+ * 数据：后端 /api/convertible-bond/ipo（集思录 webapi/cb/pre 快照）
  * 结构：阶段漏斗 + 待发列表 + 个券抽屉（流程时间线 + 抢权测算器）
  *
  * 口径提醒（与后端一致，勿改）：
+ * - 生命周期从「上市委通过」起算：董事会预案/股东大会批准/交易所受理不进本页；
+ * - 上市后默认不显示（含已上市=开 或 点“已上市”漏斗卡才返回），数据从生命周期库还原；
  * - 「百元含权」是每 100 元正股市值对应的配售额，不是百分比；
  * - 「配售 10 张所需股数」直接用集思录 apply10，不要用 1000/每股配售额 反推；
  * - 「现价比转股价」<100% 表示转债上市初始转股价值不足 100 元，抢权端大概率负期望。
@@ -32,12 +34,11 @@ const cardCls =
 
 
 const STAGE_STYLE: Record<string, string> = {
-  '10': 'bg-foreground/5 text-muted',
-  '20': 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-  '50': 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
   '80': 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
   '90': 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
   N: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+  // 已上市：历史口径，默认不出现，仅“含已上市”时展示
+  L: 'bg-foreground/5 text-muted',
 }
 
 type SortField = 'stage' | 'score' | 'cb_amount' | 'pma_rt' | 'amount' | 'record_dt' | 'lucky_draw_rt'
@@ -52,8 +53,8 @@ const SORT_LABELS: Record<SortField, string> = {
   lucky_draw_rt: '中签率',
 }
 
-// 发行流程权重：越大越接近发行（N=发行公告·申购排最前）
-const STAGE_WEIGHT: Record<string, number> = { '10': 1, '20': 2, '50': 3, '80': 4, '90': 5, N: 6 }
+// 发行流程权重：越大越接近发行（N=发行公告·申购排最前）；已上市排在最后
+const STAGE_WEIGHT: Record<string, number> = { '80': 4, '90': 5, N: 6, L: 0 }
 
 const fmt = (v: number | null | undefined, d = 2) =>
   v == null || Number.isNaN(v) ? '—' : v.toFixed(d)
@@ -97,6 +98,8 @@ function TrendTag({ flag, withLabel = false }: { flag?: string | null; withLabel
 
 export function ConvertibleBondIpo() {
   const [stage, setStage] = useState('all')
+  // 上市后默认不显示：只有「含已上市」或点“已上市”漏斗卡时才请求已上市券
+  const [includeListed, setIncludeListed] = useState(false)
   const [q, setQ] = useState('')
   const [dq, setDq] = useState('')
   const [sortField, setSortField] = useState<SortField>('stage')
@@ -113,8 +116,8 @@ export function ConvertibleBondIpo() {
   }, [q])
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['cb-ipo'],
-    queryFn: () => api.cbIpo({}),
+    queryKey: ['cb-ipo', includeListed],
+    queryFn: () => api.cbIpo({ includeListed }),
     staleTime: 5 * 60 * 1000,
   })
 
@@ -159,6 +162,22 @@ export function ConvertibleBondIpo() {
   const summary = data?.summary
   const stages = summary?.stages ?? []
 
+  /** 漏斗点选：已上市是“默认隐藏”的档，点它自动放开已上市请求。 */
+  const pickStage = (key: string) => {
+    const next = stage === key ? 'all' : key
+    setStage(next)
+    setIncludeListed(next === 'L')
+  }
+
+  /** “含已上市”开关：关掉时若正停在已上市档，退回全部。 */
+  const toggleListed = () => {
+    setIncludeListed(v => {
+      const next = !v
+      if (!next && stage === 'L') setStage('all')
+      return next
+    })
+  }
+
   // 给 AI 助手提供当前阶段、搜索词、排序与打开抽屉的券；不传全量行，避免上下文过大。
   useEffect(() => {
     setPageContext({
@@ -166,6 +185,7 @@ export function ConvertibleBondIpo() {
       route: '/convertible-bond/ipo',
       page_data: {
         stage,
+        include_listed: includeListed,
         query: dq,
         sort: `${sortField}:${asc ? 'asc' : 'desc'}`,
         visible_count: rows.length,
@@ -176,7 +196,7 @@ export function ConvertibleBondIpo() {
         fetched_at: data?.fetched_at ?? null,
       },
     }, '/convertible-bond/ipo')
-  }, [stage, dq, sortField, asc, rows.length, selected, data?.fetched_at])
+  }, [stage, includeListed, dq, sortField, asc, rows.length, selected, data?.fetched_at])
 
   // 申购提醒只在申购当天出现：不做提前预告、不做盘后补发。
   // 申购日以生命周期落库值为准（源接口当天失败也不影响），回落到行上的 apply_date。
@@ -237,7 +257,11 @@ export function ConvertibleBondIpo() {
         <div className="flex items-center gap-2">
           <span className="text-[11px] text-muted">
             {data?.fetched_at ? `快照 ${data.fetched_at.slice(0, 16).replace('T', ' ')}` : '尚未取数'}
-            {summary ? ` · 共 ${summary.total} 只 · 申购中 ${summary.applying} 只` : ''}
+            {summary
+              ? ` · 待发 ${summary.total} 只 · 申购中 ${summary.applying} 只${
+                  summary.listed ? ` · 已上市 ${summary.listed} 只` : ''
+                }`
+              : ''}
           </span>
           <button
             onClick={onRefresh}
@@ -282,13 +306,13 @@ export function ConvertibleBondIpo() {
       )}
 
       {/* 阶段漏斗 */}
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {stages.map(s => {
           const active = stage === s.key
           return (
             <button
               key={s.key}
-              onClick={() => setStage(active ? 'all' : s.key)}
+              onClick={() => pickStage(s.key)}
               className={`${cardCls} group relative flex items-center justify-between px-3 py-2.5 text-left transition-colors ${
                 active ? 'border-accent/60 bg-accent/5' : 'hover:bg-elevated/60'
               }`}
@@ -341,9 +365,23 @@ export function ConvertibleBondIpo() {
         >
           {asc ? '升序 ↑' : '降序 ↓'}
         </button>
+        <button
+          onClick={toggleListed}
+          title="上市后默认不显示；打开后列出已上市券（含上市首日转债涨幅与配售收益）"
+          className={`h-8 rounded-btn border px-2.5 text-xs transition-colors ${
+            includeListed
+              ? 'border-accent/40 bg-accent/5 text-accent'
+              : 'border-border text-muted hover:bg-elevated hover:text-foreground'
+          }`}
+        >
+          {includeListed ? '含已上市 ✓' : '含已上市'}
+        </button>
         {stage !== 'all' && (
           <button
-            onClick={() => setStage('all')}
+            onClick={() => {
+              setStage('all')
+              setIncludeListed(false)
+            }}
             className="h-8 rounded-btn border border-accent/40 bg-accent/5 px-2.5 text-xs text-accent"
           >
             已筛：{stages.find(s => s.key === stage)?.label ?? stage} · 清除
@@ -390,6 +428,7 @@ export function ConvertibleBondIpo() {
               <button
                 onClick={() => {
                   setStage('all')
+                  setIncludeListed(false)
                   setQ('')
                 }}
                 className="text-accent hover:underline"
@@ -462,8 +501,24 @@ export function ConvertibleBondIpo() {
                       >
                         {r.stage_label}
                       </span>
-                      {r.apply_date && (
-                        <div className="mt-0.5 text-[11px] text-rose-500">申购 {r.apply_date}</div>
+                      {r.stage === 'L' ? (
+                        <div className="mt-0.5 text-[11px] text-muted">
+                          上市 {r.list_date ?? '—'}
+                          {r.lifecycle?.returns?.cb_ret != null && (
+                            <span
+                              className={`ml-1.5 tabular-nums ${
+                                r.lifecycle.returns.cb_ret >= 0 ? 'text-accent' : 'text-danger'
+                              }`}
+                            >
+                              · 转债 {r.lifecycle.returns.cb_ret >= 0 ? '+' : ''}
+                              {(r.lifecycle.returns.cb_ret * 100).toFixed(1)}%
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        r.apply_date && (
+                          <div className="mt-0.5 text-[11px] text-rose-500">申购 {r.apply_date}</div>
+                        )
                       )}
                     </td>
                     <td className="px-3 py-2 text-right">

@@ -665,6 +665,185 @@ def _apply_snapshot_guard(payload: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+# ---------- 打新助手视图口径 ----------
+# 页面只从「上市委通过」起算：董事会预案/股东大会批准/交易所受理属于更早的前置流程，
+# 与打新决策无关，列表与漏斗都不再展示（数据仍照常采集，供生命周期库留档）。
+_VIEW_STAGE_ORDER = ["80", "90", "N", "L"]
+_VIEW_STAGE_LABELS = {
+    "80": "上市委通过",
+    "90": "同意注册",
+    "N": "发行公告·申购",
+    "L": "已上市",
+}
+# 抽屉「发行流程」里同样从上市委通过开始，前置环节不再展示
+_EARLY_PROGRESS_LABELS = {"董事会预案", "股东大会通过", "股东大会批准", "交易所受理"}
+
+
+def _trim_progress(row: dict[str, Any]) -> None:
+    steps = row.get("progress_full") or []
+    if not steps:
+        return
+    row["progress_full"] = [
+        s for s in steps if str((s or {}).get("label") or "").strip() not in _EARLY_PROGRESS_LABELS
+    ]
+
+
+def _listed_payload_row(rec: dict[str, Any]) -> dict[str, Any]:
+    """把生命周期库里的已上市记录还原成列表行（源站上市后会把它移出待发池）。"""
+    import json
+
+    stock_id = str(rec.get("stock_id") or "").strip()
+    bond_id = str(rec.get("bond_id") or "").strip()
+    bond_nm = str(rec.get("bond_nm") or "").strip()
+    stock_nm = str(rec.get("stock_nm") or "").strip()
+    list_date = str(rec.get("list_date") or "").strip() or None
+    returns = None
+    if rec.get("returns"):
+        try:
+            returns = json.loads(rec["returns"])
+        except (TypeError, ValueError):
+            returns = None
+    row: dict[str, Any] = {
+        "row_key": f"listed:{stock_id}",
+        "bond_id": bond_id,
+        "bond_nm": bond_nm,
+        "display_name": bond_nm or f"{stock_nm}·已上市",
+        "stock_id": stock_id,
+        "stock_nm": stock_nm,
+        "cb_type": "可转债",
+        "rating": "",
+        "amount": None,
+        "stock_price": None,
+        "convert_price": None,
+        "ma20_price": None,
+        "pma_rt": None,
+        "pb": None,
+        "cb_amount": rec.get("cb_amount"),
+        "apply10": None,
+        "per_share": None,
+        "record_dt": str(rec.get("record_dt") or "").strip() or None,
+        "record_price": None,
+        "ration_rt": None,
+        "online_amount": None,
+        "lucky_draw_rt": None,
+        "single_draw": None,
+        "valid_apply": None,
+        "underwriter_rt": None,
+        "apply_date": str(rec.get("apply_date") or "").strip() or None,
+        "apply_cd": None,
+        "ration_cd": None,
+        "list_date": list_date,
+        "list_price": rec.get("list_open_cb"),
+        "progress": "L",
+        "progress_dt": list_date,
+        "progress_text": "已上市",
+        "progress_full": [],
+        "stage": "L",
+        "stage_label": _VIEW_STAGE_LABELS["L"],
+        "stage_rank": 0,
+        "score_base": rec.get("score_base") if rec.get("score_base") is not None else rec.get("score"),
+        "score": rec.get("score"),
+        "trend_score": rec.get("trend_score"),
+        "trend_flag": rec.get("trend_flag") or "unknown",
+        "trend_asof": rec.get("trend_asof"),
+        "good_flags": [],
+        "risk_flags": [],
+        "listed": True,
+        "lifecycle": {
+            "status": "listed",
+            "agree_dt": rec.get("agree_dt"),
+            "record_dt": rec.get("record_dt"),
+            "apply_date": rec.get("apply_date"),
+            "list_date": list_date,
+            "agree_next_open": rec.get("agree_next_open"),
+            "record_open": rec.get("record_open"),
+            "apply_open": rec.get("apply_open"),
+            "list_open_stock": rec.get("list_open_stock"),
+            "list_open_cb": rec.get("list_open_cb"),
+            "trend_score": rec.get("trend_score"),
+            "trend_flag": rec.get("trend_flag"),
+            "trend_asof": rec.get("trend_asof"),
+            "trend_frozen_at": rec.get("trend_frozen_at"),
+            "score": rec.get("score"),
+            "returns": returns,
+        },
+    }
+    return row
+
+
+def ipo_view(payload: dict[str, Any], *, include_listed: bool = False) -> dict[str, Any]:
+    """按「打新助手」口径裁剪 payload：上市委通过起算，已上市默认隐藏。
+
+    - 阶段 < 80（董事会预案/股东大会批准/交易所受理）一律不返回；
+    - 已上市的券（生命周期库 status=listed）默认不进列表，``include_listed=True`` 时补回，
+      来源站已不再返回的券用生命周期库还原（收益/评分来自上市当天的冻结值）；
+    - 摘要里的 stages 固定为 上市委通过/同意注册/发行公告·申购/已上市 四档，
+      已上市计数始终给出，作为可筛选入口。
+    """
+    listed: dict[str, dict[str, Any]] = {}
+    try:
+        from app.services import convertible_bond_lifecycle as lifecycle
+
+        listed = {
+            str(r.get("stock_id") or "").strip(): r
+            for r in lifecycle.listed_records()
+            if str(r.get("stock_id") or "").strip()
+        }
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("读取已上市清单失败（不影响打新列表）：%s", exc)
+
+    rows: list[dict[str, Any]] = []
+    present: set[str] = set()
+    for src in payload.get("rows") or []:
+        # 只改视图副本：payload 是进程内缓存，原地改 stage 会污染后续请求与快照
+        row = dict(src)
+        stage = str(row.get("stage") or "")
+        if stage not in ("80", "90", "N"):
+            continue
+        stock_id = str(row.get("stock_id") or "").strip()
+        _trim_progress(row)
+        is_listed = bool(row.get("listed")) or str((row.get("lifecycle") or {}).get("status") or "") == "listed"
+        if is_listed:
+            row["stage"] = "L"
+            row["stage_label"] = _VIEW_STAGE_LABELS["L"]
+            row["stage_rank"] = 0
+            row["listed"] = True
+            if not row.get("list_date"):
+                row["list_date"] = (row.get("lifecycle") or {}).get("list_date")
+        rows.append(row)
+
+    if include_listed:
+        for stock_id, rec in listed.items():
+            if stock_id and stock_id not in present:
+                rows.append(_listed_payload_row(rec))
+    else:
+        rows = [r for r in rows if str(r.get("stage")) != "L"]
+
+    counts = {k: 0 for k in _VIEW_STAGE_ORDER}
+    for r in rows:
+        counts[str(r.get("stage"))] = counts.get(str(r.get("stage")), 0) + 1
+    counts["L"] = len(listed)
+
+    scored = [r for r in rows if r.get("score") is not None]
+    summary = {
+        "total": len([r for r in rows if str(r.get("stage")) != "L"]),
+        "applying": counts.get("N", 0),
+        "listed": counts["L"],
+        "stages": [
+            {"key": k, "label": _VIEW_STAGE_LABELS[k], "count": counts.get(k, 0)}
+            for k in _VIEW_STAGE_ORDER
+        ],
+        "avg_score": round(sum(r["score"] for r in scored) / len(scored), 1) if scored else None,
+        "scored": len(scored),
+    }
+
+    body = {k: v for k, v in payload.items() if k != "rows"}
+    body["rows"] = rows
+    body["summary"] = summary
+    body["include_listed"] = include_listed
+    return body
+
+
 def _summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     counts = {k: 0 for k in _STAGE_ORDER}
     for r in rows:
