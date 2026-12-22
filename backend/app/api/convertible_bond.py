@@ -44,14 +44,14 @@ _SORT_FIELDS = {
 
 @router.get("/ipo")
 def ipo_list(
-    stage: str = Query("all", max_length=8, description="阶段码 80/90/N/L，all 为全部（不含已上市）"),
+    stage: str = Query("all", max_length=8, description="阶段码 10/20/50/80/90/N/L，all 为全部（不含已上市）"),
     q: str = Query("", max_length=32, description="按转债代码/名称、正股代码/名称模糊搜索"),
     sort: str = Query("stage_rank", max_length=16),
     order: str = Query("desc", max_length=4),
     refresh: bool = Query(False, description="强制刷新（30 秒冷却）"),
     include_listed: bool = Query(False, description="是否包含已上市（默认隐藏，仅筛选时返回）"),
 ):
-    # 打新口径：上市委通过起算，已上市默认隐藏；指定 stage=L 时自动放开
+    # 列表为待发全流程；仅已上市默认隐藏，指定 stage=L 时自动放开
     if stage == "L":
         include_listed = True
     payload = cb_service.ipo_view(

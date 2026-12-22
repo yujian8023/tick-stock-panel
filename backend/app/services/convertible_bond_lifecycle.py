@@ -3,6 +3,8 @@
 口径见 docs/convertible-bond-lifecycle-and-score.md，实现必须与文档一致：
 
 - 评分只在「同意注册」之后计算；早期阶段 score=None。
+- 价格生命周期从「上市委通过」起算：过会次一交易日采正股开盘价（``pass_next_open``），
+  作为最早的正股买入基准；之后仍是同意注册次日、股权登记日、配售日三个采样点。
 - 股权登记日采样正股开盘价；申购日（配售日）采样正股开盘价并冻结评分；
   上市日采样转债上市开盘价，生命周期结束。
 - 任一采样点缺失即记 None，不填默认值；收益算不出来就是 null。
@@ -34,12 +36,15 @@ CREATE TABLE IF NOT EXISTS cb_lifecycle (
     stock_nm TEXT,
     stage TEXT,
     stage_label TEXT,
+    pass_dt TEXT,
+    pass_dt_source TEXT,
     agree_dt TEXT,
     agree_dt_source TEXT,
     record_dt TEXT,
     apply_date TEXT,
     list_date TEXT,
     status TEXT,
+    pass_next_open REAL,
     agree_next_open REAL,
     record_open REAL,
     apply_open REAL,
@@ -77,12 +82,13 @@ CREATE TABLE IF NOT EXISTS cb_lifecycle_event (
 _EVENT_INDEX = "CREATE INDEX IF NOT EXISTS idx_cb_event_stock ON cb_lifecycle_event(stock_id, at)"
 
 _TEXT_FIELDS = (
-    "bond_id", "bond_nm", "stock_nm", "stage", "stage_label", "agree_dt",
+    "bond_id", "bond_nm", "stock_nm", "stage", "stage_label", "pass_dt",
+    "pass_dt_source", "agree_dt",
     "agree_dt_source", "record_dt", "apply_date", "list_date", "status",
     "trend_flag", "trend_asof", "trend_frozen_at", "returns",
 )
 _NUM_FIELDS = (
-    "agree_next_open", "record_open", "apply_open", "list_open_stock",
+    "pass_next_open", "agree_next_open", "record_open", "apply_open", "list_open_stock",
     "list_open_cb", "cb_amount", "trend_score", "score", "score_base",
 )
 
@@ -134,7 +140,26 @@ def _conn() -> sqlite3.Connection:
     conn.execute(_TABLE)
     conn.execute(_EVENT_TABLE)
     conn.execute(_EVENT_INDEX)
+    _migrate(conn)
     return conn
+
+
+# 老库补列：价格采样起点从「同意注册」前移到「上市委通过」时新增的三列
+_MIGRATION_COLUMNS = {
+    "pass_dt": "TEXT",
+    "pass_dt_source": "TEXT",
+    "pass_next_open": "REAL",
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    try:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(cb_lifecycle)").fetchall()}
+    except sqlite3.DatabaseError:
+        return
+    for name, typ in _MIGRATION_COLUMNS.items():
+        if name not in cols:
+            conn.execute(f"ALTER TABLE cb_lifecycle ADD COLUMN {name} {typ}")
 
 
 def _symbol(stock_id: str) -> str:
@@ -175,6 +200,24 @@ def _agree_dt(row: dict[str, Any]) -> tuple[str | None, str]:
     return None, "observed"
 
 
+def _pass_dt(row: dict[str, Any]) -> tuple[str | None, str]:
+    """取「上市委通过」日期：progress_full 精确到日，源站只给当前阶段时用 progress_dt。
+
+    这一日是价格生命周期的起点（次日开盘买入基准），取不到就留空，不猜。
+    """
+    for item in row.get("progress_full") or []:
+        label = str((item or {}).get("label") or "")
+        if "上市委" in label and "通过" in label:
+            d = _d((item or {}).get("date"))
+            if d:
+                return d, "jisilu"
+    if str(row.get("stage") or "") == "80":
+        d = _d(row.get("progress_dt"))
+        if d:
+            return d, "jisilu"
+    return None, "observed"
+
+
 def _returns(rec: dict[str, Any]) -> dict[str, Any]:
     """生命周期四项收益；缺价即 None，不填默认值。
 
@@ -183,6 +226,7 @@ def _returns(rec: dict[str, Any]) -> dict[str, Any]:
     3. 可转债：配售（面值 100）→ 上市日开盘卖
     4. 每 100 元正股配债收益 = 百元含权 × 第 3 项
     """
+    pass_next = rec.get("pass_next_open")
     agree_next = rec.get("agree_next_open")
     record = rec.get("record_open")
     apply_ = rec.get("apply_open")
@@ -197,6 +241,7 @@ def _returns(rec: dict[str, Any]) -> dict[str, Any]:
     cb_ret = round(list_cb / 100.0 - 1, 6) if list_cb else None
     alloc = round(cb_amount * cb_ret, 2) if (cb_amount and cb_ret is not None) else None
     return {
+        "stock_ret_pass_to_apply": _r(apply_, pass_next),
         "stock_ret_agree_to_apply": _r(apply_, agree_next),
         "stock_ret_record_to_apply": _r(apply_, record),
         "cb_ret": cb_ret,
@@ -218,6 +263,9 @@ def _status(rec: dict[str, Any]) -> str:
         return "aborted"
     if rec.get("agree_dt") or rec.get("stage") in ("90", "N"):
         return "tracking"
+    # 价格生命周期从上市委通过起算：已过会但还没同意注册的券也在跟踪中
+    if rec.get("pass_dt") or rec.get("stage") == "80":
+        return "passed"
     return "pending"
 
 
@@ -530,6 +578,16 @@ def observe(
                         old.get("stage_label"), rec.get("stage_label"), "observe",
                     )
 
+                if not rec.get("pass_dt"):
+                    pd, src = _pass_dt(row)
+                    if pd:
+                        rec["pass_dt"] = pd
+                        rec["pass_dt_source"] = src
+                    elif row.get("stage") == "80":
+                        # 首次观测到刚过会、源站没给日期：用观测日兜底（宁晚不早）
+                        rec["pass_dt"] = today.isoformat()
+                        rec["pass_dt_source"] = "observed"
+
                 if not rec.get("agree_dt"):
                     ad, src = _agree_dt(row)
                     if ad:
@@ -549,7 +607,8 @@ def observe(
             # 批量取正股日线（45 天足够覆盖同意注册→上市；早期券不需要）
             need = [
                 rec for rec in recs.values()
-                if rec.get("agree_dt") or rec.get("record_dt") or rec.get("apply_date") or rec.get("list_date")
+                if rec.get("pass_dt") or rec.get("agree_dt") or rec.get("record_dt")
+                or rec.get("apply_date") or rec.get("list_date")
             ]
             opens: dict[str, dict[str, float]] = {}
             closes: dict[str, dict[str, float]] = {}
@@ -582,6 +641,11 @@ def observe(
             for sid, rec in recs.items():
                 row = row_map.get(sid) or {}
                 series = opens.get(_symbol(sid)) or {}
+                passed = _norm_date(rec.get("pass_dt"))
+                if passed and not rec.get("pass_next_open"):
+                    later = [d for d in series if _norm_date(d) and _norm_date(d) > passed]
+                    if later:
+                        rec["pass_next_open"] = series[min(later)]
                 agree = _norm_date(rec.get("agree_dt"))
                 if agree and not rec.get("agree_next_open"):
                     later = [d for d in series if _norm_date(d) and _norm_date(d) > agree]
@@ -817,6 +881,8 @@ def attach(rows: list[dict[str, Any]]) -> None:
             continue
         row["lifecycle"] = {
             "status": rec.get("status"),
+            "pass_dt": rec.get("pass_dt"),
+            "pass_next_open": rec.get("pass_next_open"),
             "agree_dt": rec.get("agree_dt"),
             "record_dt": rec.get("record_dt"),
             "apply_date": rec.get("apply_date"),
@@ -887,6 +953,7 @@ def summary() -> dict[str, Any]:
         "returns": {
             k: _stat(k)
             for k in (
+                "stock_ret_pass_to_apply",
                 "stock_ret_agree_to_apply",
                 "stock_ret_record_to_apply",
                 "cb_ret",

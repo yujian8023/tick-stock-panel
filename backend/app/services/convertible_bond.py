@@ -666,26 +666,12 @@ def _apply_snapshot_guard(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 # ---------- 打新助手视图口径 ----------
-# 页面只从「上市委通过」起算：董事会预案/股东大会批准/交易所受理属于更早的前置流程，
-# 与打新决策无关，列表与漏斗都不再展示（数据仍照常采集，供生命周期库留档）。
-_VIEW_STAGE_ORDER = ["80", "90", "N", "L"]
-_VIEW_STAGE_LABELS = {
-    "80": "上市委通过",
-    "90": "同意注册",
-    "N": "发行公告·申购",
-    "L": "已上市",
-}
-# 抽屉「发行流程」里同样从上市委通过开始，前置环节不再展示
-_EARLY_PROGRESS_LABELS = {"董事会预案", "股东大会通过", "股东大会批准", "交易所受理"}
-
-
-def _trim_progress(row: dict[str, Any]) -> None:
-    steps = row.get("progress_full") or []
-    if not steps:
-        return
-    row["progress_full"] = [
-        s for s in steps if str((s or {}).get("label") or "").strip() not in _EARLY_PROGRESS_LABELS
-    ]
+# 列表仍覆盖待发全流程（董事会预案/股东大会批准/交易所受理照常展示），抽屉里的
+# 「发行流程」也保持源站原样；只有价格采样口径从「上市委通过」起算，见
+# convertible_bond_lifecycle（pass_dt / pass_next_open / stock_ret_pass_to_apply）。
+# 上市后默认不显示；include_listed=True 时补回，源站已不再返回的券用生命周期库还原。
+_VIEW_STAGE_ORDER = ["10", "20", "50", "80", "90", "N", "L"]
+_VIEW_STAGE_LABELS = {**_STAGE_LABELS, "L": "已上市"}
 
 
 def _listed_payload_row(rec: dict[str, Any]) -> dict[str, Any]:
@@ -772,13 +758,12 @@ def _listed_payload_row(rec: dict[str, Any]) -> dict[str, Any]:
 
 
 def ipo_view(payload: dict[str, Any], *, include_listed: bool = False) -> dict[str, Any]:
-    """按「打新助手」口径裁剪 payload：上市委通过起算，已上市默认隐藏。
+    """打新助手视图：全流程照常展示，已上市默认隐藏。
 
-    - 阶段 < 80（董事会预案/股东大会批准/交易所受理）一律不返回；
+    - 阶段不做裁剪：董事会预案/股东大会批准/交易所受理仍进列表与漏斗；
     - 已上市的券（生命周期库 status=listed）默认不进列表，``include_listed=True`` 时补回，
       来源站已不再返回的券用生命周期库还原（收益/评分来自上市当天的冻结值）；
-    - 摘要里的 stages 固定为 上市委通过/同意注册/发行公告·申购/已上市 四档，
-      已上市计数始终给出，作为可筛选入口。
+    - 摘要 stages 为原六档 + 已上市，已上市计数始终给出，作为可筛选入口。
     """
     listed: dict[str, dict[str, Any]] = {}
     try:
@@ -797,11 +782,7 @@ def ipo_view(payload: dict[str, Any], *, include_listed: bool = False) -> dict[s
     for src in payload.get("rows") or []:
         # 只改视图副本：payload 是进程内缓存，原地改 stage 会污染后续请求与快照
         row = dict(src)
-        stage = str(row.get("stage") or "")
-        if stage not in ("80", "90", "N"):
-            continue
         stock_id = str(row.get("stock_id") or "").strip()
-        _trim_progress(row)
         is_listed = bool(row.get("listed")) or str((row.get("lifecycle") or {}).get("status") or "") == "listed"
         if is_listed:
             row["stage"] = "L"
@@ -810,6 +791,7 @@ def ipo_view(payload: dict[str, Any], *, include_listed: bool = False) -> dict[s
             row["listed"] = True
             if not row.get("list_date"):
                 row["list_date"] = (row.get("lifecycle") or {}).get("list_date")
+        present.add(stock_id)
         rows.append(row)
 
     if include_listed:

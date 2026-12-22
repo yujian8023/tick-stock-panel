@@ -2998,6 +2998,8 @@ export type CbProgressStep = { date: string; label: string }
 
 export type CbLifecycleStatus =
   | 'pending'
+  /** 已过上市委、还没同意注册：价格生命周期已开始 */
+  | 'passed'
   | 'tracking'
   | 'record_captured'
   | 'applied'
@@ -3005,6 +3007,8 @@ export type CbLifecycleStatus =
   | 'aborted'
 
 export type CbLifecycleReturns = {
+  /** 正股：上市委通过次日开盘买 → 配售日开盘卖（价格生命周期起点） */
+  stock_ret_pass_to_apply: number | null
   /** 正股：同意注册次日开盘买 → 配售日开盘卖 */
   stock_ret_agree_to_apply: number | null
   /** 正股：股权登记日开盘买 → 配售日开盘卖 */
@@ -3016,9 +3020,13 @@ export type CbLifecycleReturns = {
   adjusted: boolean
 }
 
-/** 生命周期：只在「同意注册」后开始评分，配售日冻结，上市日结束。 */
+/** 价格生命周期：上市委通过起算，评分仍只在「同意注册」后开始，配售日冻结，上市日结束。 */
 export type CbLifecycle = {
   status: CbLifecycleStatus
+  /** 上市委通过日 */
+  pass_dt: string | null
+  /** 上市委通过次一交易日正股开盘价 */
+  pass_next_open: number | null
   agree_dt: string | null
   record_dt: string | null
   apply_date: string | null

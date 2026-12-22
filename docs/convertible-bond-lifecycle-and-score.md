@@ -1,6 +1,6 @@
 # 可转债打新助手：生命周期采样与评分口径
 
-> 版本 2026-12-08（v2：收益口径收口为四项 + 申购日当天提醒）。本文是可转债打新助手「生命周期 + 评分」的实现基线，代码以本文口径为准。
+> 版本 2026-12-22（v3：价格生命周期前移到上市委通过，收益增至五项；已上市默认隐藏）。本文是可转债打新助手「生命周期 + 评分」的实现基线，代码以本文口径为准。
 > 相关文档：`convertible-bond-p0-ipo-notes.md`（数据源、降级链、权限）。
 > 实测环境：beta 站 `https://beta.lazhuzai.com/convertible-bond/ipo`，容器 `tsp`，样本日 2026-12-08（集思录待发 74 只）。实测数据见第十一节。
 
@@ -10,6 +10,7 @@
 
 所以约定：
 
+- **价格生命周期从「上市委通过」开始采样**：过会次一交易日正股开盘价作为最早买入基准（`pass_next_open`），用于回答“过会就买、拿到配售日”的收益。列表与发行流程仍保留董事会预案等前置步骤，不裁剪。
 - **评分从「同意注册」开始计算**，每日更新一次（日更足够，不做实时）。
 - **股权登记日**记录正股开盘价。
 - **配售日（≈ 发行公告·申购日，T 日）**记录正股开盘价，并**冻结走势评分**，此后不再更新。
@@ -20,14 +21,16 @@
 
 | 状态 | 进入条件 | 每日动作 | 退出 |
 | --- | --- | --- | --- |
-| `pending` | 首次在待发列表出现，阶段 < 同意注册 | 只记录阶段与日期，不计算走势 | 阶段到 90 |
+| `pending` | 首次在待发列表出现，阶段 < 上市委通过 | 只记录阶段与日期，不计算走势 | 阶段到 80 |
+| `passed` | 阶段 = 80「上市委通过」 | 采 `pass_next_open`（过会次一交易日开盘），不计算走势分 | 阶段到 90 |
 | `tracking` | 阶段 = 90「同意注册」 | 算走势分（基于上一交易日收盘），更新 `trend_score` | 登记日到达 |
 | `record_captured` | `record_dt` 已过且取到该日开盘价 | 记录 `record_open`，继续更新走势分 | 申购日到达 |
 | `applied` | `apply_date` 已过且取到该日开盘价 | 记录 `apply_open`，**冻结** `trend_score`/`trend_asof` | 上市日到达 |
-| `listed` | `list_date` 已过且取到转债上市开盘价 | 记录 `list_open_cb`，计算四项收益 | 终态，不再更新 |
+| `listed` | `list_date` 已过且取到转债上市开盘价 | 记录 `list_open_cb`，计算五项收益 | 终态，不再更新 |
 
 说明：
 
+- 「上市委通过」日期取 `progress_full` 中 label 同时含「上市委」「通过」的 date；源站只给当前阶段（stage=80）时回退 `progress_dt`；都取不到时用首次观测日兜底并标 `pass_dt_source=observed`。
 - 「同意注册」日期取集思录 `progress_full` 中 label=「同意注册」的 date；取不到时用首次进入 90 阶段的观测日，并标 `agree_dt_source=observed`。
 - 「配售日」取 `apply_date`（发行公告·申购日）。原股东配售与网上申购基本在同一交易日，用户已确认按此口径；若抓取源后续给出独立的配售日/缴款日字段，以抓到的值为准，卖出价采样点同步平移。
 - 上市日只采转债开盘价；正股持有区间止于配售日，不再采上市日正股开盘（用户明确「其他不用」）。
@@ -39,23 +42,26 @@
 
 | 采样点 | 字段 | 含义 |
 | --- | --- | --- |
-| 同意注册后的首个交易日开盘 | `agree_next_open` | 「知道消息后第一天开盘买入」的价格 |
+| 上市委通过后的首个交易日开盘 | `pass_next_open` | 「过会消息落地后第一天开盘买入」的价格，生命周期起点 |
+| 同意注册后的首个交易日开盘 | `agree_next_open` | 「知道注册消息后第一天开盘买入」的价格 |
 | 股权登记日开盘 | `record_open` | 「登记日开盘买入」的价格 |
 | 配售日（申购日）开盘 | `apply_open` | 正股卖出价；走势评分在此冻结 |
 | 上市日转债开盘 | `list_open_cb` | 配售到的转债卖出价 |
 
-收益只保留四项（用户 2026-12-08 确认，**其余一律不算**）：
+收益保留五项（原四项，2026-12-22 增加过会起点一项）：
 
 | # | 项目 | 公式 | 单位 | JSON 键 |
 | --- | --- | --- | --- | --- |
-| 1 | 正股：同意注册次日买 → 配售日卖 | `apply_open / agree_next_open - 1` | % | `stock_ret_agree_to_apply` |
-| 2 | 正股：登记日买 → 配售日卖 | `apply_open / record_open - 1` | % | `stock_ret_record_to_apply` |
-| 3 | 可转债：配售 → 上市日卖 | `list_open_cb / 100 - 1` | %（面值 100） | `cb_ret` |
-| 4 | 每 100 元正股配债收益 | `cb_amount × 第 3 项` | 元/100 元正股 | `alloc_ret` |
+| 1 | 正股：上市委通过次日买 → 配售日卖 | `apply_open / pass_next_open - 1` | % | `stock_ret_pass_to_apply` |
+| 2 | 正股：同意注册次日买 → 配售日卖 | `apply_open / agree_next_open - 1` | % | `stock_ret_agree_to_apply` |
+| 3 | 正股：登记日买 → 配售日卖 | `apply_open / record_open - 1` | % | `stock_ret_record_to_apply` |
+| 4 | 可转债：配售 → 上市日卖 | `list_open_cb / 100 - 1` | %（面值 100） | `cb_ret` |
+| 5 | 每 100 元正股配债收益 | `cb_amount × 第 4 项` | 元/100 元正股 | `alloc_ret` |
 
 说明：
 
-- 第 3 项是转债自身的涨幅（面值 100 买入、上市开盘卖出）；第 4 项乘上百元含权 `cb_amount`，换成「每 100 元正股」口径。两者不是重复项。
+- 前三项都是正股区间收益，买入时点不同：过会次日 / 同意注册次日 / 登记日，卖出同为配售日。
+- 第 4 项是转债自身的涨幅（面值 100 买入、上市开盘卖出）；第 5 项乘上百元含权 `cb_amount`，换成「每 100 元正股」口径。两者不是重复项。
 - 不做合计收益、不算打新中签收益（中签 1 手 10 张的收益与配售收益是两回事，用户只要配售视角）。
 - 早前版本的 `stock_ret_agree_to_list` / `stock_ret_record_to_list` / `ipo_ret` 已删除，不再落库、不再展示。
 
@@ -113,6 +119,9 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 | `bond_id` | TEXT | 转债代码，未定则空 |
 | `bond_nm` / `stock_nm` | TEXT | 名称 |
 | `stage` / `stage_label` | TEXT | 最近观测阶段 |
+| `pass_dt` | TEXT | 上市委通过日期（价格生命周期起点） |
+| `pass_dt_source` | TEXT | `jisilu` / `observed` |
+| `pass_next_open` | REAL | 过会次一交易日正股开盘价 |
 | `agree_dt` | TEXT | 同意注册日期 |
 | `agree_dt_source` | TEXT | `jisilu` / `observed` |
 | `record_dt` | TEXT | 股权登记日 |
@@ -124,7 +133,7 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 | `trend_score` / `trend_flag` / `trend_asof` / `trend_frozen_at` | REAL/TEXT | 走势分与冻结信息 |
 | `score` | REAL | 总分（= 抢权分 + 走势分） |
 | `score_base` | REAL | 抢权分 |
-| `returns` | TEXT(JSON) | 四项收益（两个正股区间、转债自身、每百元正股配债收益）+ `adjusted` 标记 |
+| `returns` | TEXT(JSON) | 五项收益（三个正股区间、转债自身、每百元正股配债收益）+ `adjusted` 标记 |
 | `created_at` / `updated_at` | TEXT | 观测时间 |
 
 写入策略：**幂等 upsert**，每次只更新本日观测到的字段；已冻结的 `trend_*` 与已采价格不被覆盖。
@@ -138,7 +147,7 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 
 ## 七、API 与前端
 
-- `GET /api/convertible-bond/ipo`：每行新增 `lifecycle`（`status`/`trend_score`/`trend_flag`/`returns` 摘要）与 `score`（早期阶段为 `null`）；2026-12-22 起只返回上市委通过及之后（`include_listed=true` 才含已上市，见第十四节）。
+- `GET /api/convertible-bond/ipo`：每行新增 `lifecycle`（`status`/`trend_score`/`trend_flag`/`returns` 摘要）与 `score`（早期阶段为 `null`）；列表覆盖待发全流程（10/20/50/80/90/N），已上市默认不返回（`include_listed=true` 才含，见第十四节）。
 - `GET /api/convertible-bond/ipo/lifecycle/{stock_id}`：单券时间线 + 采样价格 + 全部收益。
 - `GET /api/convertible-bond/ipo/lifecycle/summary`：样本数、各买入时点的平均/中位收益、胜率（仅统计 `listed`），另含 `intervals`（阶段间隔，见 11.8）。
 - `GET /api/convertible-bond/ipo/lifecycle/events`：阶段跃迁事件，`stock_id` 可选、`limit` 默认 200。
@@ -147,8 +156,8 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 - 前端：
   - 列表评分列：`pending` 显示「—」并标「未到同意注册」；`tracking` 起显示总分 + 走势箭头（↑/→/↓）。
   - 页面顶部**今日申购提醒条**：`apply_date` 等于当天才显示（取生命周期落库值，回落到行上的 `apply_date`），列出正股/转债名、申购代码，点击直接打开抽屉；当天没有申购则不出现。
-  - 个券抽屉：生命周期时间线（各阶段日期）、四个采样点（后一个是转债开盘）、四项收益（两组正股、转债配售、每百元正股配债收益）。
-  - 页头说明：「评分自同意注册起算，申购日冻结」。
+  - 个券抽屉：发行流程（完整步骤，不裁剪）、五个采样点（过会次日 / 同意注册次日 / 登记日 / 配售日 / 上市日转债开盘）、五项收益（三组正股、转债配售、每百元正股配债收益）。
+  - 页头说明：「评分自同意注册起算，申购日冻结」；价格生命周期自上市委通过起算。
 
 ## 八、边界与风险
 
@@ -172,7 +181,7 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 页面验收（管理员账号，beta 站）：
 
 - 列表表头为「评分 / 走势」，同意注册行显示分数 + 箭头（↑/→/↓/↓↓），早期阶段显示「— 待同意注册」。
-- 抽屉出现「生命周期」块：状态徽标 + 四个采样点 + 四项收益 + 口径脚注（正股/配售两组分开）。
+- 抽屉出现「生命周期」块：状态徽标 + 五个采样点 + 五项收益 + 口径脚注（正股/配售两组分开）。
 - 接口 `/ipo`、`/ipo/lifecycle/summary`、`/ipo/lifecycle/{stock_id}` 均需登录（未登录 401）。
 
 ## 十、实施顺序（已完成）
@@ -451,47 +460,58 @@ SQLite：`{data_dir}/convertible_bond/lifecycle.db`，单表 `cb_lifecycle`，�
 
 后两行仍为「待同意注册」，符合「只有进入同意注册才给分」的设计。
 
-## 十四、页面口径收窄：上市委通过起算 + 已上市默认隐藏（2026-12-22）
+## 十四、价格生命周期前移到「上市委通过」+ 已上市默认隐藏（2026-12-22）
 
-### 14.1 需求
+### 14.1 需求与边界
 
-用户提出两条：
+用户两条要求：
 
-1. **生命周期从「上市委通过」开始**——董事会预案、股东大会批准、交易所受理离打新决策太远，列表和漏斗都不该出现；
-2. **上市后默认不显示，但可以筛选出来**——上市意味着这一轮打新已经结束，不该继续占待发列表；但要能回查上市结果（首日转债涨幅、配售收益）。
+1. **统计价格的生命周期从「上市委通过」开始**——过会之后的持有区间才纳入收益统计，多一个「过会次日买入」的起点；
+2. **上市后默认不显示，但可以筛选出来**——已上市券不占待发列表，但要能回查首日转债涨幅与配售收益。
 
-改动前：列表 75 只，漏斗六档（16/21/25/4/7/2），前三个阶段 62 只占满首屏；已上市券（圣晖转债）直接从待发池消失，页面上完全查不到。
+关键边界（第一版曾误解为“页面口径收窄”，已纠正）：
 
-### 14.2 口径
+- **上市流程（发行流程时间线）保持原样**：董事会预案 / 股东大会 / 交易所受理 / 上市委通过 / 同意注册 / 发行公告·申购 全部照常展示，不裁剪；
+- **列表与漏斗仍是待发全流程**：10/20/50 阶段照常出现，共 75 只；
+- 只把**价格采样与收益的起点**从「同意注册次日」前移到「上市委通过次日」；评分仍从「同意注册」开始，配售日冻结。
+
+### 14.2 口径变化
 
 | 项 | 改动前 | 改动后 |
 |---|---|---|
-| 列表范围 | 全部阶段（含 10/20/50） | 仅 80 上市委通过 / 90 同意注册 / N 发行公告·申购，另可叠加 L 已上市 |
-| 漏斗 | 6 档 | 4 档：上市委通过 / 同意注册 / 发行公告·申购 / 已上市 |
-| 已上市 | 源站移出即消失 | 默认隐藏，`已上市` 漏斗卡或工具条 `含已上市` 开关可筛出 |
-| 抽屉「发行流程」 | 从董事会预案开始 4–5 步 | 从上市委通过开始，前置三步不展示 |
-| 数据采集 | 全阶段 | **不变**：10/20/50 仍照常抓取并写生命周期库，只是不进入本页视图 |
-
-生命周期库的 `pending` 状态和早期 `agree_dt` 采样逻辑都没有改——早期阶段数据仍可用于回溯“从预案到上市要多久”，只是不在打新助手页面呈现。
+| 列表 / 漏斗 | 全流程 6 档 | 不变（6 档 + 已上市入口） |
+| 抽屉「发行流程」 | 完整步骤 | 不变 |
+| 价格采样起点 | 同意注册次日 | **上市委通过次日**（新增 `pass_next_open`） |
+| 收益项 | 4 项（2 组正股 + 转债 + 每百元配债） | 5 项（新增 `stock_ret_pass_to_apply`） |
+| 生命周期状态 | pending / tracking / record_captured / applied / listed | 新增 `passed`（已过会、未同意注册） |
+| 已上市 | 源站移出即消失 | 默认隐藏；`已上市` 漏斗卡或 `含已上市` 开关可筛出 |
 
 ### 14.3 实现
 
+- `backend/app/services/convertible_bond_lifecycle.py`
+  - 表新增 `pass_dt` / `pass_dt_source` / `pass_next_open`，`_migrate()` 用 `PRAGMA table_info` + `ALTER TABLE` 给旧库补列；
+  - `_pass_dt(row)`：从 `progress_full` 取 label 同时含「上市委」「通过」的 `date`；stage=80 且无日期时回退 `progress_dt`；仍取不到用观测日兜底并标 `observed`；
+  - `_returns()` 新增 `stock_ret_pass_to_apply = apply_open / pass_next_open - 1`；
+  - `_status()` 新增 `passed`（有 `pass_dt` 或 stage=80，且未到同意注册）；
+  - `observe()`：补采 `pass_dt`，在过会次一交易日采 `pass_next_open`，并把 `pass_dt` 纳入日线批量拉取条件；
+  - `attach()` / `summary()` / `listed_records()` 输出 `pass_dt` / `pass_next_open` / 新收益键。
 - `backend/app/services/convertible_bond.py`
-  - 新增视图常量 `_VIEW_STAGE_ORDER` / `_VIEW_STAGE_LABELS`（`L` = 已上市）与 `_EARLY_PROGRESS_LABELS`；
-  - 新增 `ipo_view(payload, include_listed=False)`：剔除 `stage < 80` 的行、把 `lifecycle.status == "listed"` 的行改判为 `L`、裁剪 `progress_full`、按四档重算 `summary`；
-  - 新增 `_listed_payload_row(rec)`：源站已不再返回的已上市券，用生命周期库还原成列表行（正股/转债代码名称、规模、含权、登记日、申购日、上市日、冻结评分、`lifecycle.returns`）；
-  - 视图只改行副本（`dict(src)`），不原地改缓存 payload，避免已上市标记污染快照与后续请求。
-- `backend/app/services/convertible_bond_lifecycle.py`：新增 `listed_records()`（`status='listed'`，按上市日倒序）。
-- `backend/app/api/convertible_bond.py`：
-  - `GET /ipo` 增加 `include_listed`（默认 `false`）；`stage=L` 时自动放开；
-  - `GET /ipo/summary` 也走 `ipo_view`，摘要口径与列表一致。
-- `frontend/src/pages/ConvertibleBondIpo.tsx`：新增 `includeListed` 状态（参与 queryKey）、`pickStage` / `toggleListed`、漏斗四档、`含已上市` 开关、页头「待发 X · 申购中 Y · 已上市 Z」；已上市行的阶段列补「上市 YYYY-MM-DD · 转债 +X%」；`STAGE_WEIGHT` 去掉早期阶段、`L` 权重 0（混排时排最后）。
-- 助手工具 `get_cb_ipo_calendar`：`stage` 枚举同步为 `all/80/90/N/L`，数据也走 `ipo_view`，与页面一致。
+  - `ipo_view()`：不裁剪阶段，`progress_full` 原样返回；`lifecycle.status == "listed"` 的行改判 `L` 并从默认列表剔除；`include_listed=True` 时用 `_listed_payload_row()` 从生命周期库补回已上市券；
+  - 摘要恢复 6 档 + 已上市计数；`total` 不含已上市。
+- `backend/app/api/convertible_bond.py`：`GET /ipo` 保留 `include_listed`（默认 false，`stage=L` 自动放开）；`/ipo/summary` 同走 `ipo_view`。
+- 助手工具 `get_cb_ipo_calendar`：`stage` 枚举恢复 `all/10/20/50/80/90/N/L`，数据走 `ipo_view`。
+- `frontend/src/pages/ConvertibleBondIpo.tsx`
+  - 漏斗恢复 7 张卡（4 列栅格），`STAGE_STYLE` / `STAGE_WEIGHT` 恢复 10/20/50；
+  - `LIFE_STATUS` 增加 `passed`（「上市委通过 · 跟踪中」）；
+  - 抽屉采样列表新增「上市委通过 → 次日开盘」，收益列表新增「正股 上市委通过次日买 → 配售日卖」；
+  - 页头恢复「共 X 只 · 申购中 Y 只 · 已上市 Z 只」。
+- `frontend/src/lib/api.ts`：`CbLifecycle` 增加 `pass_dt` / `pass_next_open`，`CbLifecycleStatus` 增加 `passed`，`CbLifecycleReturns` 增加 `stock_ret_pass_to_apply`。
 
 ### 14.4 验收（2026-12-22，快照 2026-12-21 23:00）
 
-- `GET /ipo`：`count=13`，`summary.total=13`，`applying=2`，`listed=1`，四档计数 4/7/2/1；行 stage 集合仅 `{80,90,N}`。
-- `GET /ipo?include_listed=true`：`count=14`，出现 `L` 行；圣晖集成（603163）/ 圣晖转债（113712），上市 2026-12-14，转债首日 +30.0%，每 100 元正股配债收益 2.95 元，冻结评分 42.4。
-- 抽屉：待发行（天山电子）「发行流程」只剩 `2026-12-15 上市委通过`；已上市行抽屉完整显示同意注册/登记/配售/上市四个采样点与四项收益。
-- 缓存不被污染：连续两次 `ipo_view` 结果一致，缓存 payload 里 `stage` 集合仍为 `{10,20,50,80,90,N}`。
-- 容器内断言脚本覆盖：早期阶段剔除、默认隐藏、`progress_full` 裁剪、已上市计数与行一致、视图幂等，全部通过。
+- **列表与流程**：默认 `count=75`，stage 集合 `{10,20,50,80,90,N}`；漏斗 16/21/25/4/7/2，已上市 1。页面卡片与接口一致。
+- **已上市筛选**：默认 75 行且无 603163；打开「含已上市」后 76 行，圣晖集成 / 圣晖转债行显示「上市 2026-12-14 · 转债 +30.0%」，冻结评分 42.4；关闭后恢复 75 行。
+- **过会采样**：库内 13 条记录有 `pass_dt`（4 条 stage=80 由 `progress_dt` 补齐，其余从 `progress_full` 回溯）。三联锻造 001282：过会 2026-11-11，次日开盘 19.81；抽屉「发行流程」仍完整显示 5 步（2025-08-28 预案 → 2026-12-08 同意注册）。
+- **收益**：中创智领 601717（applied）抽屉显示 过会次日 → 配售日 `-0.33%`、同意注册次日 `-2.55%`、登记日 `-3.10%`；配售收益待上市。
+- **旧库迁移**：`cb_lifecycle` 自动补 3 列；`recalc_returns()` 重算 77 行，已上市券的 `returns` 补出 `stock_ret_pass_to_apply` 键（圣晖因历史无 `pass_dt` 为 `null`，不猜）。
+- **缓存隔离**：`ipo_view` 只改行副本，连续请求后缓存 payload 的 stage 集合仍是 `{10,20,50,80,90,N}`。

@@ -5,7 +5,8 @@
  * 结构：阶段漏斗 + 待发列表 + 个券抽屉（流程时间线 + 抢权测算器）
  *
  * 口径提醒（与后端一致，勿改）：
- * - 生命周期从「上市委通过」起算：董事会预案/股东大会批准/交易所受理不进本页；
+ * - 列表与发行流程仍是待发全流程（预案/股东大会/受理都保留）；
+ * - 价格生命周期从「上市委通过」起算：过会次一交易日正股开盘价作为最早买入基准；
  * - 上市后默认不显示（含已上市=开 或 点“已上市”漏斗卡才返回），数据从生命周期库还原；
  * - 「百元含权」是每 100 元正股市值对应的配售额，不是百分比；
  * - 「配售 10 张所需股数」直接用集思录 apply10，不要用 1000/每股配售额 反推；
@@ -34,6 +35,9 @@ const cardCls =
 
 
 const STAGE_STYLE: Record<string, string> = {
+  '10': 'bg-foreground/5 text-muted',
+  '20': 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+  '50': 'bg-violet-500/10 text-violet-600 dark:text-violet-400',
   '80': 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
   '90': 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
   N: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
@@ -54,7 +58,7 @@ const SORT_LABELS: Record<SortField, string> = {
 }
 
 // 发行流程权重：越大越接近发行（N=发行公告·申购排最前）；已上市排在最后
-const STAGE_WEIGHT: Record<string, number> = { '80': 4, '90': 5, N: 6, L: 0 }
+const STAGE_WEIGHT: Record<string, number> = { '10': 1, '20': 2, '50': 3, '80': 4, '90': 5, N: 6, L: 0 }
 
 const fmt = (v: number | null | undefined, d = 2) =>
   v == null || Number.isNaN(v) ? '—' : v.toFixed(d)
@@ -258,7 +262,7 @@ export function ConvertibleBondIpo() {
           <span className="text-[11px] text-muted">
             {data?.fetched_at ? `快照 ${data.fetched_at.slice(0, 16).replace('T', ' ')}` : '尚未取数'}
             {summary
-              ? ` · 待发 ${summary.total} 只 · 申购中 ${summary.applying} 只${
+              ? ` · 共 ${summary.total} 只 · 申购中 ${summary.applying} 只${
                   summary.listed ? ` · 已上市 ${summary.listed} 只` : ''
                 }`
               : ''}
@@ -306,7 +310,7 @@ export function ConvertibleBondIpo() {
       )}
 
       {/* 阶段漏斗 */}
-      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {stages.map(s => {
           const active = stage === s.key
           return (
@@ -800,7 +804,8 @@ function DetailDrawer({ row, onClose }: { row: CbIpoRow; onClose: () => void }) 
 }
 
 const LIFE_STATUS: Record<string, { label: string; cls: string }> = {
-  pending: { label: '待同意注册', cls: 'bg-foreground/5 text-muted' },
+  pending: { label: '待上会', cls: 'bg-foreground/5 text-muted' },
+  passed: { label: '上市委通过 · 跟踪中', cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
   tracking: { label: '同意注册 · 跟踪中', cls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
   record_captured: { label: '已采样登记日', cls: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
   applied: { label: '已申购 · 评分冻结', cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-400' },
@@ -811,10 +816,11 @@ const LIFE_STATUS: Record<string, { label: string; cls: string }> = {
 const retPct = (v: number | null | undefined) => (v == null ? '—' : `${(v * 100).toFixed(2)}%`)
 const retCls = (v: number | null | undefined) => (v == null ? 'text-muted' : v >= 0 ? 'text-accent' : 'text-danger')
 
-/** 生命周期：同意注册起算 → 登记日/配售日采样并冻结 → 上市日只补转债开盘价，流程结束。 */
+/** 价格生命周期：上市委通过起算 → 同意注册 → 登记日/配售日采样并冻结 → 上市日结束。 */
 function LifecycleBlock({ lc }: { lc: CbLifecycle }) {
   const st = LIFE_STATUS[lc.status] ?? LIFE_STATUS.pending
   const samples: Array<[string, string | null, number | null, string]> = [
+    ['上市委通过', lc.pass_dt, lc.pass_next_open, '次日开盘'],
     ['同意注册', lc.agree_dt, lc.agree_next_open, '次日开盘'],
     ['股权登记日', lc.record_dt, lc.record_open, '当日开盘'],
     ['配售日（申购）', lc.apply_date, lc.apply_open, '当日开盘'],
@@ -825,6 +831,7 @@ function LifecycleBlock({ lc }: { lc: CbLifecycle }) {
 
   const stockRows: Array<[string, number | null]> = r
     ? [
+        ['正股 上市委通过次日买 → 配售日卖', r.stock_ret_pass_to_apply],
         ['正股 同意注册次日买 → 配售日卖', r.stock_ret_agree_to_apply],
         ['正股 登记日买 → 配售日卖', r.stock_ret_record_to_apply],
       ]
