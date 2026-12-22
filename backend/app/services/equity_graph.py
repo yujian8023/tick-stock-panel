@@ -1153,6 +1153,14 @@ def build_graph(data_dir: Path, *, period: str | None = None) -> dict:
     if stale:
         holders = holders.filter(~pl.col("symbol").is_in(list(stale)))
         ctrl = ctrl.filter(~pl.col("symbol").is_in(list(stale)))
+    # 只保留 A 股域：东财十大股东整表含 B 股/三板，B 股与 A 股同属一家发行人，
+    # 共享控股股东 → 必然生成一条「自己关联自己」的高权重边，且没有简称可展示。
+    holders = holders.filter(
+        pl.col("symbol").map_elements(_is_a_share, return_dtype=pl.Boolean)
+    )
+    ctrl = ctrl.filter(
+        pl.col("symbol").map_elements(_is_a_share, return_dtype=pl.Boolean)
+    )
     history_all = holders  # 两榜全量历史：变动对比要用
     history = holders.filter(pl.col("board") == "total")  # 持续期数只看总股本榜
     if period:
@@ -1479,6 +1487,26 @@ def _clean_name(name: str | None) -> str | None:
     return re.sub(r"^(XD|XR|DR)(?=[^A-Za-z])", "", name.strip()) or None
 
 
+# A 股代码域：沪深主板/创业板/科创板 + 北交所。
+# 排除 B 股（200/900/201）、老三板（400）与各种非股票代码——它们会作为
+# 独立节点混进共同股东层，且 instruments 里没有名称，页面上就是「—」。
+_A_SHARE_PREFIXES = {
+    "SH": ("600", "601", "603", "605", "688", "689"),
+    "SZ": ("000", "001", "002", "003", "300", "301", "302"),
+    "BJ": ("43", "83", "87", "88", "92"),
+}
+
+
+def _is_a_share(symbol: str | None) -> bool:
+    """是否 A 股/北交所标的（带交易所后缀）。B 股、三板、指数一律 False。"""
+    s = str(symbol or "").strip().upper()
+    code, _, exchange = s.partition(".")
+    if len(code) != 6 or not exchange:
+        return False
+    prefixes = _A_SHARE_PREFIXES.get(exchange)
+    return bool(prefixes) and code.startswith(prefixes)
+
+
 def _db(data_dir: Path) -> sqlite3.Connection | None:
     path = data_dir / "equity" / "graph.sqlite"
     if not path.exists():
@@ -1586,6 +1614,8 @@ def query_symbol(
         # 同一只标的可能既有「同实控人」又有「共同股东」，只保留最强的一条
         merged: dict[str, dict] = {}
         for r in raw:
+            if not _is_a_share(r["peer"]):
+                continue  # 旧库兜底：B 股/三板边即使还在库里也不返回
             cur = merged.get(r["peer"])
             if cur is None or r["weight"] > cur["weight"]:
                 merged[r["peer"]] = r
@@ -1873,6 +1903,9 @@ def query_holder(
 
     names = _name_map(data_dir)
     industry = _industry_map(data_dir)
+    rows = [r for r in rows if _is_a_share(r["symbol"])]
+    exited = [e for e in exited if _is_a_share(e["symbol"])]
+    exit_total = len(exited)
     holdings = []
 
     def _own_runs(sym: str) -> tuple[list[dict], dict | None]:
@@ -2030,6 +2063,8 @@ def query_holder_path(
 
     legs = []
     for sym, t in tenure.items():
+        if not _is_a_share(sym):
+            continue
         first, last = t.get("first_period"), t.get("last_period")
         held = t.get("periods") or 0
         delta = None
