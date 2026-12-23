@@ -46,6 +46,7 @@ import {
   Newspaper,
   Activity,
   Layers3,
+  ShieldAlert,
 } from 'lucide-react'
 import {
   IconDashboard,
@@ -117,6 +118,7 @@ const nav = [
   { to: '/equity-link',      label: '股权关联', icon: IconEquity,     group: '行情分析' as NavGroup },
   { to: '/limit-ladder',     label: '连板梯队', icon: IconLadder,    group: '行情分析' as NavGroup },
   { to: '/cycle',            label: '周期定位', icon: Activity,      group: '行情分析' as NavGroup },
+  { to: '/delist-monitor',   label: '退市监控', icon: ShieldAlert,   group: '行情分析' as NavGroup },
   { to: '/convertible-bond/ipo', label: '打新助手', icon: IconConvertibleBond, group: '可转债' as NavGroup },
   { to: '/convertible-bond/dual-low', label: '双低榜单', icon: IconBacktest, group: '可转债' as NavGroup },
   { to: '/convertible-bond/events', label: '条款事件', icon: IconAlert, group: '可转债' as NavGroup },

@@ -172,9 +172,18 @@ def test_build_snapshot_filters_delisted_and_marks_triggered(tmp_path: Path):
     assert row["risk_level"] == "triggered"
     assert row["price_days_below_1"] == 25
     assert row["amount"] is not None
+    # pct_chg 与前端 fmtPct 对齐，使用小数（-0.1 = -10%），不是百分数点
+    assert row["pct_chg"] is None or abs(row["pct_chg"]) < 1
 
     q = dm.query(tmp_path, level="triggered")
     assert q["total"] == 1 and q["items"][0]["symbol"] == risk
+
+    q_t = dm.query(tmp_path, level="flagged", rule="T")
+    assert q_t["total"] == 1
+    assert all(any(str(h).startswith("T") for h in r["rule_hits"]) for r in q_t["items"])
+    q_f = dm.query(tmp_path, level="flagged", rule="F")
+    assert q_f["total"] == 1
+    assert all(any(str(h).startswith("F") for h in r["rule_hits"]) for r in q_f["items"])
 
     d = dm.detail(tmp_path, risk)
     assert d["ok"] is True

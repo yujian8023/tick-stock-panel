@@ -6007,6 +6007,184 @@ export const api = {
   },
   industryChainCompany: (symbol: string, chainId = 'embodied') =>
     request<IndustryChainCompanyDetail>(`/api/industry-chain/${chainId}/company/${encodeURIComponent(symbol)}`),
+
+  // ===== 退市监控 =====
+  delistSummary: () => request<DelistSummary>('/api/delist/summary'),
+
+  delistMonitor: (params: {
+    level?: DelistRiskLevel | 'all' | 'flagged'
+    board?: DelistBoard | ''
+    rule?: string
+    st?: boolean | null
+    q?: string
+    sort?: 'risk' | 'price_gap' | 'mv_gap' | 'price_days' | 'mv_days' | 'mv' | 'revenue' | 'name'
+    order?: 'asc' | 'desc'
+    page?: number
+    pageSize?: number
+  } = {}) => {
+    const qs = new URLSearchParams()
+    if (params.level) qs.set('level', params.level)
+    if (params.board) qs.set('board', params.board)
+    if (params.rule) qs.set('rule', params.rule)
+    if (params.st !== undefined && params.st !== null) qs.set('st', String(params.st))
+    if (params.q) qs.set('q', params.q)
+    if (params.sort) qs.set('sort', params.sort)
+    if (params.order) qs.set('order', params.order)
+    if (params.page) qs.set('page', String(params.page))
+    if (params.pageSize) qs.set('page_size', String(params.pageSize))
+    return request<DelistMonitorResponse>(`/api/delist/monitor?${qs.toString()}`)
+  },
+
+  delistDetail: (symbol: string) =>
+    request<DelistDetail>(`/api/delist/detail?symbol=${encodeURIComponent(symbol)}`),
+
+  delistCases: (params: { year?: number | null; board?: DelistBoard | '' } = {}) => {
+    const qs = new URLSearchParams()
+    if (params.year) qs.set('year', String(params.year))
+    if (params.board) qs.set('board', params.board)
+    return request<{ ok: boolean; total: number; items: DelistCase[] }>(
+      `/api/delist/cases?${qs.toString()}`,
+    )
+  },
+
+  delistRebuild: () =>
+    request<{ ok: boolean; as_of: string; universe: number; counts: DelistCounts }>(
+      '/api/delist/rebuild',
+      { method: 'POST', timeoutMs: COMPUTE_REQUEST_TIMEOUT_MS },
+    ),
+}
+
+// ===== 退市监控类型 =====
+
+export type DelistRiskLevel = 'triggered' | 'high' | 'watch' | 'observe' | 'none'
+export type DelistBoard = 'main' | 'gem' | 'star' | 'bj'
+
+export interface DelistCounts {
+  triggered: number
+  high: number
+  watch: number
+  observe: number
+  none: number
+}
+
+export interface DelistSummary {
+  ok: boolean
+  as_of: string | null
+  built_at: string | null
+  universe: number
+  counts: DelistCounts
+  flagged: number
+  near_price: number
+  near_mv: number
+  gaps: string[]
+}
+
+export interface DelistRow {
+  symbol: string
+  name: string
+  board: DelistBoard
+  listing_date: string | null
+  close: number | null
+  prev_close: number | null
+  pct_chg: number | null
+  volume: number | null
+  amount: number | null
+  total_shares: number | null
+  total_mv: number | null
+  mv_line: number | null
+  price_line: number | null
+  price_days_below_1: number
+  mv_days_below_line: number
+  price_days_remaining: number
+  mv_days_remaining: number
+  price_gap_pct: number | null
+  mv_gap_pct: number | null
+  volume_120d: number | null
+  volume_120d_complete: boolean
+  fy_period: string | null
+  revenue_fy: number | null
+  np_fy: number | null
+  combo_fy: boolean
+  combo_fy_prev: boolean
+  ttm_period: string | null
+  revenue_ttm: number | null
+  np_ttm: number | null
+  combo_ttm: boolean
+  equity_fy: number | null
+  equity_fy_prev: number | null
+  equity_latest: number | null
+  equity_period: string | null
+  st: boolean
+  st_type: string
+  exempt_financial: boolean
+  halted: boolean
+  risk_level: DelistRiskLevel
+  risk_label: string
+  risk_rank: number
+  rule_hits: string[]
+  risk_tags: string[]
+  data_gaps: string[]
+  as_of: string
+}
+
+export interface DelistMonitorResponse {
+  ok: boolean
+  as_of: string | null
+  built_at: string | null
+  counts: DelistCounts
+  total: number
+  page: number
+  page_size: number
+  items: DelistRow[]
+  gaps: string[]
+}
+
+export interface DelistRule {
+  id: string
+  name: string
+  status: string
+  actual: unknown
+  threshold: unknown
+  gap: number | null
+  period: string | null
+  note: string
+}
+
+export interface DelistHistoryItem {
+  date: string
+  close: number | null
+  volume: number | null
+  total_mv: number | null
+}
+
+export interface DelistFinanceRow {
+  pe: string
+  announce_date?: string | null
+  revenue?: number | null
+  total_profit?: number | null
+  net_income?: number | null
+  net_income_attributable?: number | null
+  total_equity?: number | null
+  total_assets?: number | null
+  total_liabilities?: number | null
+}
+
+export interface DelistDetail {
+  ok: boolean
+  item: DelistRow
+  history: DelistHistoryItem[]
+  income: DelistFinanceRow[]
+  balance_sheet: DelistFinanceRow[]
+  rules: DelistRule[]
+  gaps: string[]
+}
+
+export interface DelistCase {
+  symbol: string
+  name: string
+  board: DelistBoard
+  listing_date: string | null
+  delist_date: string | null
 }
 
 // ===== 产业研究类型 =====

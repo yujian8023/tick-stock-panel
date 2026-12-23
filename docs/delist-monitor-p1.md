@@ -1,6 +1,6 @@
 # 退市监控 P1 后端落地记录
 
-> 2026-12-23。对应规划 [`delist-monitor-plan.md`](./delist-monitor-plan.md) 的 P1-A/P1-B/P1-C。状态：后端完成、已部署、已重建快照；前端 P2 未开始。
+> 2026-12-23。对应规划 [`delist-monitor-plan.md`](./delist-monitor-plan.md) 的 P1-A/P1-B/P1-C。状态：后端完成、已部署、已重建快照；前端 P2 已完成，见 [`delist-monitor-p2.md`](./delist-monitor-p2.md)。
 
 ## 1. 交付内容
 

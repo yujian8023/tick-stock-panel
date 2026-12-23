@@ -49,6 +49,7 @@ const Settings = lazy(() => import('./pages/Settings').then(m => ({ default: m.S
 const Regime = lazy(() => import('./pages/Regime').then(m => ({ default: m.Regime })))
 const Cycle = lazy(() => import('./pages/Cycle').then(m => ({ default: m.Cycle })))
 const MarketIndicators = lazy(() => import('./pages/MarketIndicators').then(m => ({ default: m.MarketIndicators })))
+const DelistMonitor = lazy(() => import('./pages/DelistMonitor').then(m => ({ default: m.DelistMonitor })))
 const AbnormalMoves = lazy(() => import('./pages/AbnormalMoves').then(m => ({ default: m.AbnormalMoves })))
 const Dev = lazy(() => import('./pages/Dev').then(m => ({ default: m.Dev })))
 const AdminUsers = lazy(() => import('./pages/AdminUsers').then(m => ({ default: m.AdminUsers })))
@@ -91,6 +92,7 @@ const CORE_ROUTE_PATHS = new Set([
   '/convertible-bond/ipo',
   '/convertible-bond/events',
   '/abnormal',
+  '/delist-monitor',
   '/branding',
   '/settings',
   '/dev',
@@ -320,6 +322,7 @@ export const router = createBrowserRouter([
       { path: 'market-indicators', element: <MarketIndicators /> },
       { path: 'news', element: <News /> },
       { path: 'abnormal', element: <AbnormalMoves /> },
+      { path: 'delist-monitor', element: <DelistMonitor /> },
       { path: 'branding', element: <Branding /> },
       { path: 'settings', element: <Settings /> },
       // 管理员用户管理（页面内做角色守卫, 后端 /api/admin/* 二次校验）

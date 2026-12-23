@@ -52,6 +52,21 @@ GLOBAL_GAPS = [
 ]
 
 
+def _fmt_money(v) -> str:
+    if v is None:
+        return "—"
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    a = abs(n)
+    if a >= 1e8:
+        return f"{n / 1e8:.2f}亿"
+    if a >= 1e4:
+        return f"{n / 1e4:.0f}万"
+    return f"{n:.0f}"
+
+
 def _s(v) -> str:
     return "" if v is None else str(v)[:10]
 
@@ -554,7 +569,7 @@ def build_snapshot(data_dir: Path | str) -> dict:
             "listing_date": listing_date,
             "close": close,
             "prev_close": prev_close,
-            "pct_chg": ((close / prev_close - 1) * 100) if prev_close else None,
+            "pct_chg": (close / prev_close - 1) if prev_close else None,
             "volume": _num(s["volume"][-1]) if s["volume"] else None,
             "amount": _num(s["amount"][-1]) if s["amount"] else None,
             "total_shares": shares,
@@ -689,7 +704,10 @@ def query(
     if board:
         rows = [r for r in rows if r["board"] == board]
     if rule:
-        rows = [r for r in rows if rule in (r.get("rule_hits") or [])]
+        rows = [
+            r for r in rows
+            if any(str(h).upper().startswith(rule) for h in (r.get("rule_hits") or []))
+        ]
     if st is not None:
         rows = [r for r in rows if bool(r.get("st")) is bool(st)]
     if q:
@@ -807,7 +825,7 @@ def detail(data_dir: Path | str, symbol: str) -> dict:
         "F01", "财务组合（年报）", "已触及" if row.get("combo_fy") else "未触及",
         {"revenue": row.get("revenue_fy"), "net_profit": row.get("np_fy")},
         {"revenue_max": row.get("revenue_line"), "net_profit_max": 0}, None, row.get("fy_period"),
-        f"营收 {row.get('revenue_fy')}，亏损 {row.get('np_fy')}；扣非未接入",
+        f"营收 {_fmt_money(row.get('revenue_fy'))}，净利润 {_fmt_money(row.get('np_fy'))}；扣非未接入",
     )
     add(
         "F02", "财务组合（TTM）", "预警" if row.get("combo_ttm") else "未触及",
