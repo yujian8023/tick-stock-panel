@@ -1,4 +1,4 @@
-"""P3-1 退市规则回测（T01/T02/F01/F03）。
+"""P3 退市规则回测（T01/T02/F01/F04/F03）。
 
 用法：
   docker exec -w /app tsp /app/.venv/bin/python /app/scripts/delist_backtest.py
@@ -6,7 +6,7 @@
   docker exec -w /app tsp /app/.venv/bin/python /app/scripts/delist_backtest.py --no-write
 
 输出默认写到 ``/app/data/delist/backtest.json``。T01/T02 用日线+历史股本回放，
-F01/F03 用锚点前已公告年报回放；召回分母按退市原因拆分。
+F01/F04/F03 用锚点前已公告年报回放；召回分母按退市原因拆分。
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from app.services.delist_backtest import build_backtest, summary_only
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="退市规则回测（T01 价格路径诊断）")
+    parser = argparse.ArgumentParser(description="退市规则回测（T01/T02/F01/F04/F03）")
     parser.add_argument("--since-year", type=int, default=2024)
     parser.add_argument("--no-write", action="store_true", help="只打印，不写 backtest.json")
     args = parser.parse_args()
@@ -33,7 +33,7 @@ def main() -> None:
         raise SystemExit(1)
 
     s = result["summary"]
-    print("P3-1 退市规则回测（T01/T02/F01/F03）")
+    print("P3 退市规则回测（T01/T02/F01/F04/F03）")
     print(f"样本 {s['cases_total']} 只，行情 {s['with_kline']} 只，锚点 {result['meta']['anchor']}")
     for h in ("60", "30", "20", "10", "5"):
         x = s["horizons"][h]

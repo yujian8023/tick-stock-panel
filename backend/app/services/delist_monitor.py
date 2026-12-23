@@ -416,7 +416,9 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
         high = True
     if combo_ttm and st:
         high = True
-    if min_gap is not None and min_gap < 0.05:
+    near_line = min_gap is not None and min_gap < 0.05
+    streak_any = price_streak > 0 or mv_streak > 0
+    if near_line and (streak_any or remaining <= 5):
         high = True
 
     watch = False
@@ -424,7 +426,7 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
         watch = True
     if fin_ok and combo_ttm:
         watch = True
-    if min_gap is not None and min_gap < 0.20:
+    if min_gap is not None and min_gap < 0.20 and (streak_any or near_line):
         watch = True
     if st and rev_ttm is not None and rev_line and rev_ttm < 1.5 * rev_line:
         watch = True

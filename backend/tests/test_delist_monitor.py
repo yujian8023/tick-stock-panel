@@ -75,6 +75,17 @@ def test_classify_price_and_halt():
     assert level == "high"
 
 
+def test_classify_pure_near_line_is_watch_not_high():
+    """价格贴着 1 元但尚未跌破时，只算预警，不占高危名额。"""
+    level, hits, _ = dm.classify(_m(price_gap=0.0))
+    assert level == "watch"
+    assert hits == []
+    # 已经跌破 1 元但未满 20 日，才是高危
+    level, hits, _ = dm.classify(_m(price_streak=1, price_gap=-0.01))
+    assert level == "high"
+    assert hits == ["T01"]
+
+
 def test_delist_status_and_observe_override():
     assert dm.delist_status_of("萃华退", None, "2026-12-23") == "delisting"
     assert dm.delist_status_of("国华退", "2026-07-14", "2026-12-23") == "delisted"

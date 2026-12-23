@@ -141,6 +141,66 @@ def test_financial_snapshot_f01_f03_and_year_line():
     assert snap["F03"] is True
 
 
+def test_financial_snapshot_f04_from_bad_audit_opinion():
+    rows = [{
+        "period_end": "2023-12-31",
+        "announce_date": "2024-04-30",
+        "fiscal_year": 2023,
+        "revenue": 10e8,
+        "net_income_attributable": 1.0,
+        "bps": 2.0,
+        "audit_opinion": "disclaimer",
+        "audit_label": "无法表示意见",
+        "audit_bad": True,
+    }]
+    snap = db._financial_snapshot(rows, "2024-05-01", board="main")
+    assert snap["audit_available"] is True
+    assert snap["F04"] is True
+    assert snap["F01"] is False
+    assert snap["F03"] is False
+
+
+def test_financial_snapshot_f04_emphasis_does_not_trigger():
+    rows = [{
+        "period_end": "2023-12-31",
+        "announce_date": "2024-04-30",
+        "fiscal_year": 2023,
+        "revenue": 10e8,
+        "net_income_attributable": 1.0,
+        "bps": 2.0,
+        "audit_opinion": "emphasis",
+        "audit_label": "带强调事项段的无保留意见",
+        "audit_bad": False,
+    }]
+    snap = db._financial_snapshot(rows, "2024-05-01", board="main")
+    assert snap["audit_available"] is True
+    assert snap["F04"] is False
+
+
+def test_financial_combined_recall_hits_when_any_rule_triggers():
+    def case(symbol: str, f01: bool, f04: bool, f03: bool) -> dict:
+        snapshot = {"available": True, "audit_available": True, "F01": f01, "F04": f04, "F03": f03}
+        block = {"horizons": {"10": dict(snapshot)}, "final": dict(snapshot)}
+        return {
+            "symbol": symbol,
+            "reason_code": "financial",
+            "F01": block,
+            "F04": block,
+            "F03": block,
+        }
+
+    cases = [
+        case("000001.SZ", False, False, False),
+        case("000002.SZ", False, True, False),
+        case("000003.SZ", True, False, False),
+    ]
+    out = db._financial_combined_recall(cases)
+    assert out["denominator"] == 3
+    assert out["at"]["10"]["hit"] == 2
+    assert out["at"]["10"]["hit_rate"] == 66.7
+    assert out["final"]["hit"] == 2
+
+
 def test_case_stats_t02_market_cap_trigger():
     dates = [(date(2024, 1, 1) + timedelta(days=i)).isoformat() for i in range(40)]
     closes = [10.0] * 40

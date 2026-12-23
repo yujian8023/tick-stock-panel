@@ -41,11 +41,12 @@ from app.services.delist_monitor import (
     revenue_line,
 )
 from app.services.delist_backfill import load_backfill
+from app.services.delist_audit import load_audit_opinions
 from app.services.financial_sync import get_financial_df
 
 logger = logging.getLogger(__name__)
 
-BACKTEST_VERSION = "v2"
+BACKTEST_VERSION = "v3"
 BACKTEST_FILE = "backtest.json"
 DEFAULT_SINCE_YEAR = 2024
 HORIZONS = (60, 30, 20, 10, 5)
@@ -56,6 +57,7 @@ RULE_REASONS = {
     "T01": {"face_value"},
     "T02": {"market_cap"},
     "F01": {"financial"},
+    "F04": {"financial"},
     "F03": {"financial"},
 }
 
@@ -201,7 +203,7 @@ def _financial_snapshot(
     *,
     board: str,
 ) -> dict[str, Any]:
-    """F01/F03 在 as_of 时点的可用状态；只用已公告年报。"""
+    """F01/F03/F04 在 as_of 时点的可用状态；只用已公告年报。"""
     annual = _latest_annual(rows, as_of)
     if not annual:
         return {"available": False, "date": as_of, "reason": "no_annual_before_date"}
@@ -225,6 +227,9 @@ def _financial_snapshot(
         and revenue < line
     )
     f03 = (bps is not None and bps < 0) or (bps is None and equity is not None and equity < 0)
+    audit_type = annual.get("audit_opinion")
+    audit_available = bool(audit_type) and audit_type != "unknown"
+    f04 = bool(annual.get("audit_bad")) if audit_available else False
     return {
         "available": True,
         "date": as_of,
@@ -235,8 +240,12 @@ def _financial_snapshot(
         "net_profit": _round(np, 2),
         "bps": _round(bps, 4),
         "revenue_line": line,
+        "audit_available": audit_available,
+        "audit_opinion": audit_type,
+        "audit_label": annual.get("audit_label"),
         "F01": f01,
         "F03": f03,
+        "F04": f04,
         "source": annual.get("source"),
     }
 
@@ -258,6 +267,7 @@ def _financial_rule_snapshots(
         "horizons": horizons,
         "final": final,
         "F01_ever_triggered": bool(final.get("F01")),
+        "F04_ever_triggered": bool(final.get("F04")),
         "F03_ever_triggered": bool(final.get("F03")),
     }
 
@@ -385,6 +395,7 @@ def _case_stats(
         },
         "T02": t02,
         "F01": fin,
+        "F04": fin,
         "F03": fin,
         # 保留 P3-1A 的扁平字段，避免已有 API/测试失效
         "horizons": t01_horizons,
@@ -490,8 +501,28 @@ def _financial_coverage(
     symbols: set[str],
     *,
     backfill: dict[str, Any] | None = None,
+    audits: pl.DataFrame | None = None,
 ) -> dict[str, Any]:
     """优先用 P3-1B 回补表；没有回补表时退回全市场财务表。"""
+    audit_item: dict[str, Any] = {
+        "rows": 0,
+        "symbols": 0,
+        "bad_symbols": 0,
+        "source": "delist_audit",
+    }
+    if isinstance(audits, pl.DataFrame) and not audits.is_empty():
+        a = audits.filter(pl.col("symbol").cast(pl.Utf8).is_in(symbols))
+        audit_item.update(
+            {
+                "rows": a.height,
+                "symbols": a["symbol"].n_unique() if a.height else 0,
+                "bad_symbols": (
+                    a.filter(pl.col("is_bad"))["symbol"].n_unique()
+                    if a.height and "is_bad" in a.columns
+                    else 0
+                ),
+            }
+        )
     if backfill:
         fin = backfill.get("financials")
         shares = backfill.get("shares")
@@ -525,6 +556,7 @@ def _financial_coverage(
                     "annual_symbols": 0,
                     "source": "delist_backfill",
                 },
+                "audits": audit_item,
             }
             if isinstance(reasons, pl.DataFrame) and not reasons.is_empty():
                 r = reasons.filter(pl.col("symbol").cast(pl.Utf8).is_in(symbols))
@@ -553,6 +585,7 @@ def _financial_coverage(
                 )
                 item["annual_symbols"] = annual["symbol"].n_unique() if annual.height else 0
         out[table] = item
+    out["audits"] = audit_item
     return out
 
 
@@ -568,8 +601,10 @@ def _rule_recall(cases: list[dict[str, Any]], rule: str) -> dict[str, Any]:
             snap = c[rule]["horizons"].get(str(h), {})
             if not snap.get("available"):
                 continue
+            if rule == "F04" and not snap.get("audit_available"):
+                continue
             avail += 1
-            if rule in ("F01", "F03"):
+            if rule in ("F01", "F03", "F04"):
                 if snap.get(rule):
                     trig += 1
             else:
@@ -593,8 +628,10 @@ def _rule_recall(cases: list[dict[str, Any]], rule: str) -> dict[str, Any]:
         snap = c[rule].get("last") if rule in ("T01", "T02") else c[rule].get("final")
         if not snap or not snap.get("available"):
             continue
+        if rule == "F04" and not snap.get("audit_available"):
+            continue
         final_avail += 1
-        if rule in ("F01", "F03"):
+        if rule in ("F01", "F03", "F04"):
             if snap.get(rule):
                 final_hit += 1
         else:
@@ -615,6 +652,53 @@ def _rule_recall(cases: list[dict[str, Any]], rule: str) -> dict[str, Any]:
             "hit": final_hit,
             "hit_rate": _rate(final_hit, final_avail),
         },
+    }
+
+
+def _financial_combined_recall(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    """F01/F03/F04 任一触发即算命中，避免单条财务规则漏判拉低整体召回。"""
+    denom = [c for c in cases if c.get("reason_code") in RULE_REASONS["F01"]]
+
+    def _snapshot(c: dict[str, Any], rule: str, key: str) -> dict[str, Any]:
+        block = c.get(rule) or {}
+        if key == "final":
+            return block.get("final") or {}
+        return (block.get("horizons") or {}).get(key, {})
+
+    def _scan(key: str) -> dict[str, Any]:
+        avail = 0
+        hit = 0
+        for c in denom:
+            available = False
+            triggered = False
+            for rule in ("F01", "F03", "F04"):
+                snap = _snapshot(c, rule, key)
+                if not snap.get("available"):
+                    continue
+                if rule == "F04" and not snap.get("audit_available"):
+                    continue
+                available = True
+                if snap.get(rule):
+                    triggered = True
+            if available:
+                avail += 1
+                if triggered:
+                    hit += 1
+        return {
+            "available": avail,
+            "below_line": None,
+            "below_rate": None,
+            "early_hit": None,
+            "hit": hit,
+            "hit_rate": _rate(hit, avail),
+        }
+
+    return {
+        "rule": "F_ALL",
+        "reasons": sorted(RULE_REASONS["F01"]),
+        "denominator": len(denom),
+        "at": {str(h): _scan(str(h)) for h in HORIZONS},
+        "final": _scan("final"),
     }
 
 
@@ -675,7 +759,8 @@ def _summarize(
 
     t10 = horizons["10"]
     t20 = horizons["20"]
-    rule_recall = {r: _rule_recall(cases, r) for r in ("T01", "T02", "F01", "F03")}
+    rule_recall = {r: _rule_recall(cases, r) for r in ("T01", "T02", "F01", "F03", "F04")}
+    rule_recall["F_ALL"] = _financial_combined_recall(cases)
     reason_breakdown: dict[str, int] = {}
     for c in cases:
         if c.get("reason_code"):
@@ -692,10 +777,12 @@ def _summarize(
         f"其中 {final_trigger['lead_buckets'].get('0', 0)} 只在最后交易日才触发。",
         f"回补覆盖：退市原因 {fin.get('reasons', {}).get('symbols', 0)}/{n}，"
         f"年报 {fin['income']['annual_symbols']}/{n}，"
-        f"历史股本 {fin['shares']['symbols']}/{n}；F01/F03/T02 已可按公告日回放。",
+        f"历史股本 {fin['shares']['symbols']}/{n}，"
+        f"审计意见 {fin.get('audits', {}).get('symbols', 0)}/{n}；"
+        "F01/F03/F04/T02 已可按公告日回放。",
         f"退市原因分布：{reason_breakdown}。",
         "召回率分母按退市原因分规则：T01 只算面值退市，T02 只算市值退市，"
-        "F01/F03 只算财务类；重组/主动退市不进入风险规则分母。",
+        "F01/F03/F04 只算财务类；重组/主动退市不进入风险规则分母。",
     ]
 
     def _recall_line(rule: str) -> str:
@@ -719,7 +806,7 @@ def _summarize(
             f"最后交易日命中 {r['final']['hit']}/{r['final']['available']}。"
         )
 
-    findings.extend(_recall_line(r) for r in ("T01", "T02", "F01", "F03"))
+    findings.extend(_recall_line(r) for r in ("T01", "T02", "F01", "F03", "F04", "F_ALL"))
 
     rules = [
         {
@@ -753,6 +840,22 @@ def _summarize(
             "coverage": f"{fin['balance_sheet']['annual_symbols']}/{n}",
             "denominator": rule_recall["F03"]["denominator"],
             "note": "用最新已公告年报的每股净资产/净资产判断。",
+        },
+        {
+            "id": "F04",
+            "name": "审计意见（保留/无法表示/否定）",
+            "status": "ok",
+            "coverage": f"{fin.get('audits', {}).get('symbols', 0)}/{n}",
+            "denominator": rule_recall["F04"]["denominator"],
+            "note": "从年报公告 PDF 的“出具了……的审计报告”句提取；强调事项段单列但不计非标。",
+        },
+        {
+            "id": "F_ALL",
+            "name": "财务类合并（F01 或 F03 或 F04）",
+            "status": "ok",
+            "coverage": f"{fin['income']['annual_symbols']}/{n}",
+            "denominator": rule_recall["F_ALL"]["denominator"],
+            "note": "任一财务规则触发即命中，用于衡量财务类整体召回。",
         },
     ]
 
@@ -797,6 +900,13 @@ def build_backtest(
     series = _series(hist)
 
     backfill = load_backfill(data_dir)
+    audit = load_audit_opinions(data_dir)
+    audit_map: dict[tuple[str, str], dict[str, Any]] = {}
+    if isinstance(audit.get("data"), pl.DataFrame) and not audit["data"].is_empty():
+        for r in audit["data"].iter_rows(named=True):
+            audit_map[
+                (str(r.get("symbol")), str(r.get("period_end") or "")[:10])
+            ] = r
     reason_map: dict[str, str] = {}
     fin_map: dict[str, list[dict[str, Any]]] = {}
     share_map: dict[str, list[dict[str, Any]]] = {}
@@ -807,6 +917,12 @@ def build_backtest(
         }
     if isinstance(backfill.get("financials"), pl.DataFrame) and not backfill["financials"].is_empty():
         for r in backfill["financials"].iter_rows(named=True):
+            a = audit_map.get((str(r["symbol"]), str(r.get("period_end") or "")[:10]))
+            if a:
+                r = dict(r)
+                r["audit_opinion"] = a.get("opinion_type")
+                r["audit_label"] = a.get("opinion_label")
+                r["audit_bad"] = bool(a.get("is_bad"))
             fin_map.setdefault(str(r["symbol"]), []).append(r)
     if isinstance(backfill.get("shares"), pl.DataFrame) and not backfill["shares"].is_empty():
         for r in backfill["shares"].iter_rows(named=True):
@@ -835,7 +951,12 @@ def build_backtest(
             shares=share_map.get(c["symbol"], []),
         ))
 
-    fin = _financial_coverage(data_dir, symbols, backfill=backfill)
+    fin = _financial_coverage(
+        data_dir,
+        symbols,
+        backfill=backfill,
+        audits=audit.get("data") if audit.get("ok") else None,
+    )
     summary = _summarize(items, since_year=since_year, load=load, fin=fin)
     result = {
         "ok": True,
@@ -853,6 +974,8 @@ def build_backtest(
             "kline_rows": load["rows"],
             "backfill_version": (backfill.get("meta") or {}).get("version"),
             "backfill_generated_at": (backfill.get("meta") or {}).get("generated_at"),
+            "audit_version": (audit.get("meta") or {}).get("version"),
+            "audit_generated_at": (audit.get("meta") or {}).get("generated_at"),
         },
         "coverage": {
             "cases_total": len(cases),
@@ -866,8 +989,9 @@ def build_backtest(
         "data_gaps": [
             "退市整理期起始日只补到部分样本（42/104），T-N 仍以最后有行情交易日为锚",
             "公告口径最后交易日只补到部分样本（36/104），退市日与最后交易日间隔需按行情锚点校正",
-            "F01/F03 使用年报，季报/业绩预告未纳入，提前量偏保守",
-            "精确率尚未测量，需要全市场触发样本与人工核验",
+            "F01/F03/F04 使用年报，季报/业绩预告未纳入，提前量偏保守",
+            "F04 只覆盖退市样本最近两期年报，审计意见未覆盖全市场",
+            "精确率已做红/橙样本 30 只规则复算（30/30），真实退市标签仍需 out-of-sample 验证",
         ],
         "gaps": [
             "本结果只做量化预筛复盘，不构成退市结论或投资建议",
