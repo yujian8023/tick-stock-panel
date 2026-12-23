@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -303,6 +303,16 @@ export function DelistMonitor() {
   })
 
   const resetPage = () => setPage(1)
+
+  // 输入即筛选：保留 350ms 防抖，避免每敲一个字都打一次接口。
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const next = qInput.trim()
+      setQuery(prev => (prev === next ? prev : next))
+      setPage(1)
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [qInput])
   const totalPages = Math.max(1, Math.ceil((monitorQ.data?.total ?? 0) / PAGE_SIZE))
   const isRefreshing = summaryQ.isFetching || monitorQ.isFetching || casesQ.isFetching
 
@@ -544,13 +554,13 @@ export function DelistMonitor() {
               </div>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-warning/25 bg-warning/10 px-3 py-1.5 text-[10px] text-secondary">
+            <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-warning/25 bg-warning/10 px-3 py-1.5 text-[10px] text-secondary lg:max-w-[calc(100%_-_11rem)]">
               <span className="inline-flex items-center gap-1 font-medium text-warning">
                 <AlertTriangle className="h-3 w-3" />
                 口径说明
               </span>
               <span>单年财务触线只判高危（*ST），连续两年才判已触发；净资产两年为负但最新季转正标“待核”。</span>
-              <span>停牌不抵消已满 20 日；成交量为 120 日累计，仅展示。</span>
+              <span>停牌不抵消已满 20 日；成交量 120 日累计仅展示。</span>
             </div>
           </>
         )}
@@ -590,7 +600,7 @@ export function DelistMonitor() {
         )}
       </div>
 
-      <footer className="shrink-0 border-t border-border px-5 py-1.5 text-[10px] text-muted">
+      <footer className="shrink-0 border-t border-border px-5 pr-20 py-1.5 text-[10px] text-muted">
         数据来源：本地日线 + 利润表/资产负债表 + 总股本；仅做量化预筛，不构成退市结论或投资建议。
         <Link to="/data" className="ml-2 text-accent hover:underline">查看数据覆盖</Link>
       </footer>

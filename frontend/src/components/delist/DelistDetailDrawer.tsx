@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Loader2, X } from 'lucide-react'
 import { api, type DelistDetail, type DelistHistoryItem, type DelistRule } from '@/lib/api'
@@ -95,6 +96,14 @@ function Sparkline({ data }: { data: DelistHistoryItem[] }) {
   )
 }
 
+function fmtRuleGap(rule: DelistRule) {
+  const gap = rule.gap
+  if (gap == null) return '—'
+  const suffix = rule.id.startsWith('T') ? '%' : ''
+  if (Math.abs(gap) >= 1000) return `${gap > 0 ? '>' : '<'}${gap > 0 ? '999' : '-999'}${suffix}`
+  return `${gap > 0 ? '+' : ''}${gap.toFixed(2)}${suffix}`
+}
+
 function RuleRow({ rule }: { rule: DelistRule }) {
   return (
     <div className="rounded-md border border-border/70 bg-base/40 px-3 py-2">
@@ -114,7 +123,7 @@ function RuleRow({ rule }: { rule: DelistRule }) {
       <div className="mt-0.5 flex flex-wrap gap-x-3 text-[10px] text-muted">
         {rule.period && <span>报告期 {rule.period}</span>}
         {rule.gap != null && (
-          <span>差额 {rule.gap.toFixed(2)}{rule.id.startsWith('T') ? '%' : ''}</span>
+          <span>差额 {fmtRuleGap(rule)}</span>
         )}
         <span className="min-w-0">{rule.note}</span>
       </div>
@@ -217,7 +226,7 @@ export function DelistDetailDrawer({
     return hits.length ? hits.join(' · ') : '暂无命中规则'
   }, [row])
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[60] flex justify-end" role="dialog" aria-modal="true" aria-label={`${title} 退市详情`}>
       <button
         type="button"
@@ -244,7 +253,7 @@ export function DelistDetailDrawer({
               <span className="font-mono">{symbol}</span>
               {row && <span>{BOARD_LABEL[row.board] ?? row.board}</span>}
               {row?.listing_date && <span>上市 {row.listing_date}</span>}
-              <span className="truncate">命中：{ruleSummary}</span>
+              <span className="truncate">命中：{q.isLoading ? '加载中' : row ? ruleSummary : '—'}</span>
             </div>
           </div>
           <button
@@ -339,6 +348,7 @@ export function DelistDetailDrawer({
           仅做量化预筛，不构成退市结论或投资建议；最终以交易所公告为准。
         </footer>
       </aside>
-    </div>
+    </div>,
+    document.body,
   )
 }
