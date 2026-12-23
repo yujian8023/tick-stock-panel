@@ -57,6 +57,7 @@ def _m(**kw):
         "equity_fy": 1e9, "equity_fy_prev": 1e9, "equity_latest": 1e9,
         "st": False, "revenue_ttm": 1e9, "price_gap": 8.0, "mv_gap": 8.0,
         "fin_applicable": True, "exempt": False, "name": "测试",
+        "delist_status": "normal",
     }
     base.update(kw)
     return base
@@ -72,6 +73,15 @@ def test_classify_price_and_halt():
     assert level == "high"
     level, _, _ = dm.classify(_m(price_streak=2, price_gap=-0.8))
     assert level == "high"
+
+
+def test_delist_status_and_observe_override():
+    assert dm.delist_status_of("萃华退", None, "2026-12-23") == "delisting"
+    assert dm.delist_status_of("国华退", "2026-07-14", "2026-12-23") == "delisted"
+    assert dm.delist_status_of("贵州茅台", None, "2026-12-23") == "normal"
+    level, hits, tags = dm.classify(_m(price_streak=20, delist_status="delisting"))
+    assert level == "observe"
+    assert "T01" in hits and "退市整理期" in tags
 
 
 def test_classify_financial_two_years_vs_single_year():
@@ -145,15 +155,16 @@ def _write_financials(data_dir: Path, symbol: str, *, equity: float, combo: bool
 
 
 def test_build_snapshot_filters_delisted_and_marks_triggered(tmp_path: Path):
-    risk, healthy, gone = "600001.SH", "600002.SH", "600003.SH"
+    risk, healthy, gone, delisting = "600001.SH", "600002.SH", "600003.SH", "600004.SH"
     instruments = pl.DataFrame([
         {"symbol": risk, "name": "*ST测试", "type": "stock", "listing_date": "2000-01-01", "total_shares": 1.2e9},
         {"symbol": healthy, "name": "健康测试", "type": "stock", "listing_date": "2000-01-01", "total_shares": 1.2e9},
         {"symbol": gone, "name": "退市测试", "type": "stock", "listing_date": "2000-01-01", "total_shares": 1.2e9},
+        {"symbol": delisting, "name": "测试退", "type": "stock", "listing_date": "2000-01-01", "total_shares": 1.2e9},
     ])
     (tmp_path / "instruments").mkdir(parents=True)
     instruments.write_parquet(tmp_path / "instruments" / "instruments.parquet")
-    _write_kline(tmp_path, [risk, healthy, gone], days=25)
+    _write_kline(tmp_path, [risk, healthy, gone, delisting], days=25)
     _write_financials(tmp_path, risk, equity=-1e8, combo=True)
     _write_financials(tmp_path, healthy, equity=1e10, combo=False)
     _write_financials(tmp_path, gone, equity=-1e8, combo=True)
@@ -163,8 +174,10 @@ def test_build_snapshot_filters_delisted_and_marks_triggered(tmp_path: Path):
 
     out = dm.build_snapshot(tmp_path)
     assert out["ok"] is True
-    assert out["universe"] == 2
+    assert out["universe"] == 3
     assert out["counts"]["triggered"] >= 1
+    assert out["delisting"] == 1
+    assert out["flagged"] == 1
 
     df = pl.read_parquet(tmp_path / "delist" / "snapshot.parquet")
     assert gone not in set(df["symbol"].to_list())
@@ -174,9 +187,30 @@ def test_build_snapshot_filters_delisted_and_marks_triggered(tmp_path: Path):
     assert row["amount"] is not None
     # pct_chg 与前端 fmtPct 对齐，使用小数（-0.1 = -10%），不是百分数点
     assert row["pct_chg"] is None or abs(row["pct_chg"]) < 1
+    del_row = df.filter(pl.col("symbol") == delisting).row(0, named=True)
+    assert del_row["delist_status"] == "delisting"
+    assert del_row["risk_level"] == "observe"
+    assert "退市整理期" in del_row["risk_tags"]
+
+    summary = dm.summary(tmp_path)
+    assert summary["delisting"] == 1
+    assert summary["flagged"] == 1
+    assert summary["near_price"] == 1
 
     q = dm.query(tmp_path, level="triggered")
     assert q["total"] == 1 and q["items"][0]["symbol"] == risk
+
+    q_normal = dm.query(tmp_path, level="all")
+    assert {r["symbol"] for r in q_normal["items"]} == {risk, healthy}
+    q_delisting = dm.query(tmp_path, level="all", status="delisting")
+    assert [r["symbol"] for r in q_delisting["items"]] == [delisting]
+    q_near = dm.query(tmp_path, level="all", near="price")
+    assert [r["symbol"] for r in q_near["items"]] == [risk]
+
+    q_gap = dm.query(tmp_path, level="all", sort="price_gap", order="asc")
+    assert q_gap["items"][0]["symbol"] == risk
+    q_gap_desc = dm.query(tmp_path, level="all", sort="price_gap", order="desc")
+    assert q_gap_desc["items"][0]["symbol"] == healthy
 
     q_t = dm.query(tmp_path, level="flagged", rule="T")
     assert q_t["total"] == 1

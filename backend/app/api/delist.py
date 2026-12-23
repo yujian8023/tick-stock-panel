@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/delist", tags=["delist"])
 
 _LEVELS = {"all", "flagged", "triggered", "high", "watch", "observe", "none"}
+_STATUSES = {"normal", "delisting", "all"}
+_NEAR = {"price", "mv"}
 _BOARDS = {"main", "gem", "star", "bj"}
 _SORTS = {"risk", "price_gap", "mv_gap", "price_days", "mv_days", "mv", "revenue", "name"}
 
@@ -41,19 +43,25 @@ def get_summary(request: Request):
 def get_monitor(
     request: Request,
     level: str = Query("flagged", description="all/flagged/triggered/high/watch/observe/none"),
+    status: str = Query("normal", description="normal/delisting/all；默认只看正常交易"),
+    near: str = Query("", description="price/mv；1 元/市值临界筛选"),
     board: str = Query("", description="main/gem/star/bj；空=全部"),
     rule: str = Query("", description="规则 ID，如 T01/F01"),
     st: bool | None = Query(None, description="只看 ST / 非 ST"),
     q: str = Query("", description="代码或名称关键词"),
     sort: str = Query("risk"),
-    order: str = Query("desc", pattern="^(asc|desc)$"),
+    order: str = Query("", pattern="^(asc|desc)?$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
 ):
-    """退市风险列表。默认只返回有等级的标的（flagged）。"""
+    """退市风险列表。默认只返回正常交易、有等级的标的。"""
     _require_financial(request.app.state.capabilities)
     if level not in _LEVELS:
         raise HTTPException(400, f"未知 level: {level}")
+    if status not in _STATUSES:
+        raise HTTPException(400, f"未知 status: {status}")
+    if near and near not in _NEAR:
+        raise HTTPException(400, f"未知 near: {near}")
     if board and board not in _BOARDS:
         raise HTTPException(400, f"未知 board: {board}")
     if sort not in _SORTS:
@@ -61,6 +69,8 @@ def get_monitor(
     out = delist_monitor.query(
         _data_dir(request),
         level=level,
+        status=status,
+        near=near,
         board=board,
         rule=rule.strip().upper(),
         st=st,

@@ -1,6 +1,6 @@
 # 退市监控 P2 前端落地记录
 
-> 2026-12-23。承接 [`delist-monitor-plan.md`](./delist-monitor-plan.md) 与 [`delist-monitor-p1.md`](./delist-monitor-p1.md)。状态：前端完成，已在真实 beta 站点完成 E2E 并修复生产可见问题。
+> 2026-12-23。承接 [`delist-monitor-plan.md`](./delist-monitor-plan.md) 与 [`delist-monitor-p1.md`](./delist-monitor-p1.md)。状态：前端完成，已在真实 beta 站点完成 E2E 并修复生产可见问题。后续排序、临界筛选、快照时区与整理期归属见 [`delist-monitor-p2.5.md`](./delist-monitor-p2.5.md)。
 
 ## 1. 交付内容
 
@@ -139,11 +139,11 @@ PY
 - **已退市案例行不做详情跳转。** 当前 `detail` 只读当前快照；要做案例详情，需要下一步让 `detail/history` 支持 `universe_delisted` 回退，或在案例表单独读历史行情。
 - **退市原因未分类。** 案例库只给代码、名称、板块、上市/退市日期，原因需结合公告核对。
 - **规范类/重大违法类未接入。** 页面只覆盖交易类与财务类量化预筛，已在口径说明中标注。
-- **`萃华退 002731.SZ` 数据归属异常。** 它出现在当前高危列表，但不在 `universe_delisted.parquet`；`instruments.parquet` 名称已带“退”，涨跌停价 0.25/0.21。需在 P3 判定它属于退市整理期还是名录缺失，本轮不静默改算法。
+- **`萃华退 002731.SZ` 数据归属异常。** 它出现在当前高危列表，但不在 `universe_delisted.parquet`；`instruments.parquet` 名称已带“退”，涨跌停价 0.25/0.21。P2.5 已按简称末尾“退”把它归为退市整理期、降为 `observe` 并单独统计，详见 [`delist-monitor-p2.5.md`](./delist-monitor-p2.5.md)；交易所公告口径仍待核对。
 
 ## 6. 下一步建议
 
 1. **P3 案例详情**：`detail/history` 对已退市标的回退到 `universe_delisted` + 历史 K 线，案例表恢复点击查看退市前 120 日走势。
 2. **P3 规则命中率回测**：用 `cases` + 历史行情回放 T01/F01 等规则，统计提前天数、误报率，回答「这套规则到底有没有用」。
 3. **P4 提醒**：对 `triggered` 与剩余 ≤5 日的 `high` 做每日盘后推送（站内/飞书），复用现有定时任务。
-4. **数据治理**：补 `萃华退 002731.SZ` 这类「名称已带退但未进 `universe_delisted`」的样本，确认是退市整理期还是名录缺失。
+4. **数据治理**：补 `萃华退 002731.SZ` 这类「名称已带退但未进 `universe_delisted`」的样本；P2.5 已先按简称归入整理期，后续用交易所公告确认起止日与退市原因。

@@ -24,7 +24,7 @@ from app.services.financial_sync import get_financial_df
 
 logger = logging.getLogger(__name__)
 
-SNAPSHOT_VERSION = "v1"
+SNAPSHOT_VERSION = "v2"
 SNAPSHOT_FILE = "snapshot.parquet"
 META_FILE = "meta.json"
 
@@ -49,6 +49,7 @@ GLOBAL_GAPS = [
     "股东人数未接入，T04 停用",
     "上市标准未接入，科创板第五套/研发型豁免只能按上市年份标“待核”",
     "A+B 公司总市值按 A 股收盘价 × 总股本近似",
+    "退市整理期按证券简称末尾“退”识别，未接交易所整理期公告",
 ]
 
 
@@ -228,6 +229,19 @@ def _delisted_map(data_dir: Path) -> dict[str, str]:
     return out
 
 
+def delist_status_of(name: str | None, delist_date: str | None, as_of: str) -> str:
+    """normal / delisting / delisted。
+
+    退市整理期没有单独的交易所状态字段，先按证券简称末尾“退”识别；
+    已到摘牌日的标的仍以 ``universe_delisted`` 为准，由调用方剔除。
+    """
+    if delist_date and as_of and delist_date <= as_of:
+        return "delisted"
+    if name and str(name).strip().endswith("退"):
+        return "delisting"
+    return "normal"
+
+
 def _rows_by_symbol(data_dir: Path, table: str) -> dict[str, list[dict]]:
     df = get_financial_df(data_dir, table)
     if df.is_empty() or "period_end" not in df.columns:
@@ -323,6 +337,7 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
     mv_streak = m.get("mv_streak") or 0
     halted = bool(m.get("halted"))
     st = bool(m.get("st"))
+    delist_status = str(m.get("delist_status") or "normal")
     combo_fy = bool(m.get("combo_fy"))
     combo_ttm = bool(m.get("combo_ttm"))
     combo_fy_prev = bool(m.get("combo_fy_prev"))
@@ -370,6 +385,8 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
         tags.append("北交所口径")
     if halted:
         tags.append("停牌")
+    if delist_status == "delisting":
+        tags.append("退市整理期")
 
     gaps = [g for g in (m.get("price_gap"), m.get("mv_gap")) if g is not None]
     min_gap = min(gaps) if gaps else None
@@ -429,6 +446,11 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
     else:
         level = "none"
 
+    # 整理期标的已进入摘牌流程，不再作为“前瞻性高风险”展示；
+    # 仍保留在观察层，便于按状态单独筛选。
+    if delist_status == "delisting":
+        level = "observe"
+
     return level, hits, tags
 
 
@@ -470,6 +492,8 @@ def build_snapshot(data_dir: Path | str) -> dict:
         ddate = delisted.get(sym)
         if ddate and ddate <= as_of:
             continue
+        name = inst.get("name")
+        status = delist_status_of(name, ddate, as_of)
         closes = [x for x in s["close"] if x is not None]
         if not closes:
             continue
@@ -549,6 +573,7 @@ def build_snapshot(data_dir: Path | str) -> dict:
             "mv_gap": mv_gap,
             "fin_applicable": fin_applicable,
             "exempt": exempt,
+            "delist_status": status,
         }
         level, hits, tags = classify(metrics)
 
@@ -567,6 +592,7 @@ def build_snapshot(data_dir: Path | str) -> dict:
             "name": inst.get("name"),
             "board": board,
             "listing_date": listing_date,
+            "delist_status": status,
             "close": close,
             "prev_close": prev_close,
             "pct_chg": (close / prev_close - 1) if prev_close else None,
@@ -602,7 +628,7 @@ def build_snapshot(data_dir: Path | str) -> dict:
             "exempt_financial": exempt,
             "halted": halted,
             "risk_level": level,
-            "risk_label": RISK_LABELS[level],
+            "risk_label": "退市整理" if status == "delisting" else RISK_LABELS[level],
             "risk_rank": RISK_RANK[level],
             "rule_hits": hits,
             "risk_tags": tags,
@@ -618,14 +644,17 @@ def build_snapshot(data_dir: Path | str) -> dict:
     df.write_parquet(tmp)
     tmp.replace(_snapshot_path(data_dir))
 
-    counts = Counter(df["risk_level"].to_list())
+    normal_df = df.filter(pl.col("delist_status") == "normal")
+    counts = Counter(normal_df["risk_level"].to_list())
+    delisting_count = int((df["delist_status"] == "delisting").sum())
     meta = {
         "version": SNAPSHOT_VERSION,
         "as_of": as_of,
         "built_at": datetime.now(timezone.utc).isoformat(),
         "universe": len(rows),
         "counts": {k: int(counts.get(k, 0)) for k in ("triggered", "high", "watch", "observe", "none")},
-        "flagged": int(len(rows) - counts.get("none", 0)),
+        "flagged": int(len(normal_df) - counts.get("none", 0)),
+        "delisting": delisting_count,
         "gaps": GLOBAL_GAPS,
     }
     _meta_path(data_dir).write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -642,6 +671,9 @@ def load_snapshot(data_dir: Path | str) -> tuple[pl.DataFrame, dict]:
     except Exception as exc:  # noqa: BLE001
         logger.warning("读取退市快照失败: %s", exc)
         return pl.DataFrame(), {}
+    # v1 快照没有整理期字段；旧文件按正常交易读取，重建后升级为 v2。
+    if not df.is_empty() and "delist_status" not in df.columns:
+        df = df.with_columns(pl.lit("normal").alias("delist_status"))
     meta: dict = {}
     mp = _meta_path(data_dir)
     if mp.exists():
@@ -661,16 +693,18 @@ def summary(data_dir: Path | str) -> dict:
     df, meta = load_snapshot(data_dir)
     if df.is_empty():
         return {"ok": False, "reason": "退市快照未生成，请先重建"}
-    counts = _counts(df)
-    near_price = df.filter(pl.col("close") < 1.2).height
-    near_mv = df.filter(pl.col("total_mv") < pl.col("mv_line") * 1.2).height
+    normal = df.filter(pl.col("delist_status") == "normal")
+    counts = _counts(normal)
+    near_price = normal.filter(pl.col("close") < 1.2).height
+    near_mv = normal.filter(pl.col("total_mv") < pl.col("mv_line") * 1.2).height
     return {
         "ok": True,
         "as_of": meta.get("as_of"),
         "built_at": meta.get("built_at"),
         "universe": len(df),
         "counts": counts,
-        "flagged": int(len(df) - counts["none"]),
+        "flagged": int(len(normal) - counts["none"]),
+        "delisting": int(len(df) - len(normal)),
         "near_price": int(near_price),
         "near_mv": int(near_mv),
         "gaps": meta.get("gaps", GLOBAL_GAPS),
@@ -681,26 +715,42 @@ def query(
     data_dir: Path | str,
     *,
     level: str = "flagged",
+    status: str = "normal",
+    near: str = "",
     board: str = "",
     rule: str = "",
     st: bool | None = None,
     q: str = "",
     sort: str = "risk",
-    order: str = "desc",
+    order: str = "",
     page: int = 1,
     page_size: int = 50,
 ) -> dict:
     df, meta = load_snapshot(data_dir)
     if df.is_empty():
         return {"ok": False, "reason": "退市快照未生成，请先重建"}
-    counts = _counts(df)
+    normal = df.filter(pl.col("delist_status") == "normal")
+    counts = _counts(normal)
     rows = df.to_dicts()
+
+    if status and status != "all":
+        rows = [r for r in rows if (r.get("delist_status") or "normal") == status]
+        if status == "delisting" and level == "flagged":
+            # 整理期统一落在 observe；默认的 flagged 会把它们全部过滤掉。
+            level = "all"
 
     if level and level != "all":
         if level == "flagged":
             rows = [r for r in rows if r["risk_level"] != "none"]
         else:
             rows = [r for r in rows if r["risk_level"] == level]
+    if near == "price":
+        rows = [r for r in rows if r.get("close") is not None and r["close"] < 1.2]
+    elif near == "mv":
+        rows = [
+            r for r in rows
+            if r.get("total_mv") is not None and r.get("mv_line") and r["total_mv"] < r["mv_line"] * 1.2
+        ]
     if board:
         rows = [r for r in rows if r["board"] == board]
     if rule:
@@ -714,13 +764,22 @@ def query(
         kw = q.strip().upper()
         rows = [r for r in rows if kw in str(r.get("symbol", "")).upper() or kw in str(r.get("name", "")).upper()]
 
+    # 未显式传方向时，按字段语义给默认：距离/名称升序，其余降序。
+    if order not in ("asc", "desc"):
+        order = "asc" if sort in ("price_gap", "mv_gap", "name") else "desc"
     reverse = order != "asc"
     if sort == "risk":
         rows.sort(key=lambda r: (r.get("risk_rank") or 0, -(r.get("mv_gap_pct") or 0)), reverse=reverse)
     elif sort == "price_gap":
-        rows.sort(key=lambda r: (r.get("price_gap_pct") is None, r.get("price_gap_pct") or 0), reverse=reverse)
+        rows.sort(
+            key=lambda r: (r.get("price_gap_pct") is None, abs(r.get("price_gap_pct") or 0)),
+            reverse=reverse,
+        )
     elif sort == "mv_gap":
-        rows.sort(key=lambda r: (r.get("mv_gap_pct") is None, r.get("mv_gap_pct") or 0), reverse=reverse)
+        rows.sort(
+            key=lambda r: (r.get("mv_gap_pct") is None, abs(r.get("mv_gap_pct") or 0)),
+            reverse=reverse,
+        )
     elif sort == "price_days":
         rows.sort(key=lambda r: r.get("price_days_below_1") or 0, reverse=reverse)
     elif sort == "mv_days":

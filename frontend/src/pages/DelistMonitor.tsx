@@ -19,9 +19,11 @@ import { RiskBadge } from '@/components/delist/RiskBadge'
 import { api, type DelistBoard, type DelistRiskLevel, type DelistRow } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { cn } from '@/lib/cn'
-import { fmtBigNum, fmtDate, fmtPct, fmtPrice } from '@/lib/format'
+import { cnDateTimeFromUtc, fmtBigNum, fmtDate, fmtPct, fmtPrice } from '@/lib/format'
 
 type LevelFilter = DelistRiskLevel | 'flagged' | 'all'
+type StatusFilter = 'normal' | 'delisting' | 'all'
+type NearFilter = '' | 'price' | 'mv'
 type RuleFilter = '' | 'T' | 'F'
 type StFilter = '' | 'only' | 'exclude'
 type SortKey = 'risk' | 'price_gap' | 'mv_gap' | 'price_days' | 'mv_days' | 'mv' | 'revenue' | 'name'
@@ -61,6 +63,23 @@ const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
   { value: 'mv', label: '总市值' },
   { value: 'revenue', label: '营收 TTM' },
   { value: 'name', label: '名称' },
+]
+
+const SORT_ORDER: Record<SortKey, 'asc' | 'desc'> = {
+  risk: 'desc',
+  price_days: 'desc',
+  mv_days: 'desc',
+  price_gap: 'asc',
+  mv_gap: 'asc',
+  mv: 'desc',
+  revenue: 'desc',
+  name: 'asc',
+}
+
+const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
+  { value: 'normal', label: '正常交易' },
+  { value: 'delisting', label: '退市整理期' },
+  { value: 'all', label: '全部状态' },
 ]
 
 const BOARD_LABEL: Record<string, string> = {
@@ -164,11 +183,15 @@ function RiskTable({ rows, onOpen }: { rows: DelistRow[]; onOpen: (row: DelistRo
                 <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted">
                   <span className="font-mono">{row.symbol}</span>
                   <span>{BOARD_LABEL[row.board] ?? row.board}</span>
+                  {row.delist_status === 'delisting' && <span className="text-warning">退市整理</span>}
                   {row.halted && <span className="text-warning">停牌</span>}
                 </div>
               </td>
               <td className="px-2 py-2">
-                <RiskBadge level={row.risk_level} />
+                <RiskBadge
+                  level={row.risk_level}
+                  label={row.delist_status === 'delisting' ? '退市整理' : undefined}
+                />
               </td>
               <td className="px-2 py-2 text-right tabular-nums">
                 <div className={cn('font-medium', (row.close ?? 1) < 1 ? 'text-danger' : 'text-foreground')}>
@@ -257,6 +280,8 @@ export function DelistMonitor() {
   const qc = useQueryClient()
   const [tab, setTab] = useState<Tab>('monitor')
   const [level, setLevel] = useState<LevelFilter>('flagged')
+  const [status, setStatus] = useState<StatusFilter>('normal')
+  const [near, setNear] = useState<NearFilter>('')
   const [board, setBoard] = useState<DelistBoard | ''>('')
   const [rule, setRule] = useState<RuleFilter>('')
   const [st, setSt] = useState<StFilter>('')
@@ -277,14 +302,17 @@ export function DelistMonitor() {
 
   const monitorParams = useMemo(() => ({
     level,
+    status,
+    near: near || undefined,
     board,
     rule,
     st: st === '' ? null : st === 'only',
     q: query,
     sort,
+    order: SORT_ORDER[sort],
     page,
     pageSize: PAGE_SIZE,
-  }), [level, board, rule, st, query, sort, page])
+  }), [level, status, near, board, rule, st, query, sort, page])
 
   const monitorQ = useQuery({
     queryKey: QK.delistMonitor(JSON.stringify(monitorParams)),
@@ -304,6 +332,22 @@ export function DelistMonitor() {
 
   const resetPage = () => setPage(1)
 
+  const changeStatus = (next: StatusFilter) => {
+    setStatus(next)
+    setNear('')
+    if (next === 'delisting') setLevel('all')
+    else if (level === 'all') setLevel('flagged')
+    resetPage()
+  }
+
+  const toggleNear = (next: Exclude<NearFilter, ''>) => {
+    const turningOn = near !== next
+    setNear(turningOn ? next : '')
+    setStatus('normal')
+    setLevel(turningOn ? 'all' : 'flagged')
+    resetPage()
+  }
+
   // 输入即筛选：保留 350ms 防抖，避免每敲一个字都打一次接口。
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -314,6 +358,7 @@ export function DelistMonitor() {
     return () => window.clearTimeout(timer)
   }, [qInput])
   const totalPages = Math.max(1, Math.ceil((monitorQ.data?.total ?? 0) / PAGE_SIZE))
+  const builtAt = summary?.built_at ? cnDateTimeFromUtc(summary.built_at).slice(0, 16) : ''
   const isRefreshing = summaryQ.isFetching || monitorQ.isFetching || casesQ.isFetching
 
   const refresh = () => {
@@ -388,36 +433,40 @@ export function DelistMonitor() {
                 value={summary?.counts.triggered ?? '—'}
                 hint="已满足终止上市量化条件"
                 tone="text-danger"
-                active={level === 'triggered'}
-                onClick={() => { setLevel('triggered'); resetPage() }}
+                active={level === 'triggered' && !near}
+                onClick={() => { setNear(''); setLevel('triggered'); resetPage() }}
               />
               <Card
                 label="高危"
                 value={summary?.counts.high ?? '—'}
                 hint="距触发 ≤5 日或单年财务触线"
                 tone="text-warning"
-                active={level === 'high'}
-                onClick={() => { setLevel('high'); resetPage() }}
+                active={level === 'high' && !near}
+                onClick={() => { setNear(''); setLevel('high'); resetPage() }}
               />
               <Card
                 label="1 元临界"
                 value={summary?.near_price ?? '—'}
                 hint="收盘价低于 1.2 元"
                 tone="text-amber-400"
+                active={near === 'price'}
+                onClick={() => toggleNear('price')}
               />
               <Card
                 label="市值临界"
                 value={summary?.near_mv ?? '—'}
                 hint="总市值低于红线 120%"
                 tone="text-sky-400"
+                active={near === 'mv'}
+                onClick={() => toggleNear('mv')}
               />
               <Card
                 label="风险池"
                 value={summary?.flagged ?? '—'}
-                hint={`全市场 ${summary?.universe ?? '—'} 只`}
+                hint={`全市场 ${summary?.universe ?? '—'} 只${summary?.delisting ? ` · 整理期 ${summary.delisting}` : ''}`}
                 tone="text-foreground"
-                active={level === 'flagged'}
-                onClick={() => { setLevel('flagged'); resetPage() }}
+                active={level === 'flagged' && !near && status === 'normal'}
+                onClick={() => { setNear(''); setStatus('normal'); setLevel('flagged'); resetPage() }}
               />
             </div>
 
@@ -427,7 +476,7 @@ export function DelistMonitor() {
                   <button
                     key={o.value}
                     type="button"
-                    onClick={() => { setLevel(o.value); resetPage() }}
+                    onClick={() => { setLevel(o.value); setNear(''); resetPage() }}
                     className={cn(
                       'rounded px-2 py-1 text-[10px] transition-colors',
                       level === o.value ? 'bg-elevated font-medium text-foreground' : 'text-secondary hover:text-foreground',
@@ -471,6 +520,15 @@ export function DelistMonitor() {
                 <option value="exclude">排除 ST</option>
               </select>
 
+              <select
+                value={status}
+                onChange={e => changeStatus(e.target.value as StatusFilter)}
+                className="h-7 appearance-none rounded border border-border bg-base px-2 text-[11px] text-secondary outline-none focus:border-accent/60"
+                aria-label="交易状态"
+              >
+                {STATUS_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+
               <div className="relative inline-flex items-center">
                 <Search className="pointer-events-none absolute left-2 h-3 w-3 text-muted" />
                 <input
@@ -499,15 +557,20 @@ export function DelistMonitor() {
                 onChange={e => { setSort(e.target.value as SortKey); resetPage() }}
                 className="h-7 appearance-none rounded border border-border bg-base px-2 text-[11px] text-secondary outline-none focus:border-accent/60"
                 aria-label="排序"
+                title={`排序方向：${SORT_ORDER[sort] === 'asc' ? '升序' : '降序'}`}
               >
                 {SORT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
+              <span className="text-[10px] text-muted" aria-hidden="true">
+                {SORT_ORDER[sort] === 'asc' ? '↑' : '↓'}
+              </span>
 
-              {(level !== 'flagged' || board || rule || st || query) && (
+              {(level !== 'flagged' || status !== 'normal' || near || board || rule || st || query) && (
                 <button
                   type="button"
                   onClick={() => {
-                    setLevel('flagged'); setBoard(''); setRule(''); setSt(''); setQuery(''); setQInput(''); resetPage()
+                    setLevel('flagged'); setStatus('normal'); setNear('')
+                    setBoard(''); setRule(''); setSt(''); setQuery(''); setQInput(''); resetPage()
                   }}
                   className="h-7 rounded border border-border px-2 text-[10px] text-muted hover:text-foreground"
                 >
@@ -530,7 +593,7 @@ export function DelistMonitor() {
             <div className="flex shrink-0 items-center justify-between text-[10px] text-muted">
               <span>
                 共 {monitorQ.data?.total ?? 0} 条 · 第 {monitorQ.data?.page ?? page} / {totalPages} 页
-                {summary?.built_at && <span className="ml-2 hidden sm:inline">快照构建 {summary.built_at.slice(0, 16).replace('T', ' ')}</span>}
+                {builtAt && <span className="ml-2 hidden sm:inline">快照构建 {builtAt}</span>}
               </span>
               <div className="flex items-center gap-1">
                 <button
@@ -561,6 +624,7 @@ export function DelistMonitor() {
               </span>
               <span>单年财务触线只判高危（*ST），连续两年才判已触发；净资产两年为负但最新季转正标“待核”。</span>
               <span>停牌不抵消已满 20 日；成交量 120 日累计仅展示。</span>
+              <span>退市整理期按简称末尾“退”识别，单独统计，不计入前瞻风险池。</span>
             </div>
           </>
         )}

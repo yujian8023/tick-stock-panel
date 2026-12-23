@@ -239,7 +239,12 @@ export function DelistDetailDrawer({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate text-base font-semibold text-foreground">{title}</h2>
-              {row && <RiskBadge level={row.risk_level} />}
+              {row && (
+                <RiskBadge
+                  level={row.risk_level}
+                  label={row.delist_status === 'delisting' ? '退市整理' : undefined}
+                />
+              )}
               {row?.st && (
                 <span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[10px] text-warning">
                   {row.st_type || 'ST'}

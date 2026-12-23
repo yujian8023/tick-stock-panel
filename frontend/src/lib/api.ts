@@ -6013,6 +6013,8 @@ export const api = {
 
   delistMonitor: (params: {
     level?: DelistRiskLevel | 'all' | 'flagged'
+    status?: 'normal' | 'delisting' | 'all'
+    near?: 'price' | 'mv'
     board?: DelistBoard | ''
     rule?: string
     st?: boolean | null
@@ -6024,6 +6026,8 @@ export const api = {
   } = {}) => {
     const qs = new URLSearchParams()
     if (params.level) qs.set('level', params.level)
+    if (params.status) qs.set('status', params.status)
+    if (params.near) qs.set('near', params.near)
     if (params.board) qs.set('board', params.board)
     if (params.rule) qs.set('rule', params.rule)
     if (params.st !== undefined && params.st !== null) qs.set('st', String(params.st))
@@ -6074,6 +6078,7 @@ export interface DelistSummary {
   universe: number
   counts: DelistCounts
   flagged: number
+  delisting: number
   near_price: number
   near_mv: number
   gaps: string[]
@@ -6084,6 +6089,7 @@ export interface DelistRow {
   name: string
   board: DelistBoard
   listing_date: string | null
+  delist_status: 'normal' | 'delisting'
   close: number | null
   prev_close: number | null
   pct_chg: number | null
