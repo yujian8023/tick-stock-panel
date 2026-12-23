@@ -1,0 +1,183 @@
+"""退市监控：代码域、阈值、连续天数、TTM、分级与快照集成（不打网络）。"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from pathlib import Path
+
+import polars as pl
+
+from app.services import delist_monitor as dm
+
+
+def test_board_and_a_share_domain():
+    assert dm.board_of("000028.SZ") == "main"
+    assert dm.board_of("600519.SH") == "main"
+    assert dm.board_of("300750.SZ") == "gem"
+    assert dm.board_of("688009.SH") == "star"
+    assert dm.board_of("920575.BJ") == "bj"
+    assert dm.is_a_share("000028.SZ")
+    assert dm.is_a_share("920575.BJ")
+    assert not dm.is_a_share("200028.SZ")
+    assert not dm.is_a_share("900901.SH")
+    assert not dm.is_a_share("400001.NQ")
+    assert dm.price_limit_days("main") == 20
+    assert dm.price_limit_days("bj") == 60
+    assert dm.mv_line("main") == 5e8
+    assert dm.mv_line("gem") == 3e8
+    assert dm.revenue_line("main") == 3e8
+    assert dm.revenue_line("star") == 1e8
+    assert dm.revenue_line("bj") is None
+
+
+def test_streak_counts_tail_only():
+    assert dm._streak([1.2, 0.9, 0.8, 0.7], 1.0) == 3
+    assert dm._streak([0.9, 0.8, 1.2], 1.0) == 0
+    assert dm._streak([], 1.0) == 0
+    assert dm._streak([1.2, 0.9, 0.8, 0.7], 1.0) == 3
+
+
+def test_ttm_from_annual_plus_ytd_minus_last_year():
+    rows = [
+        {"pe": "2025-12-31", "revenue": 100.0, "total_profit": 11.0, "net_income": 10.0, "net_income_attributable": 9.0},
+        {"pe": "2026-09-30", "revenue": 80.0, "total_profit": 9.0, "net_income": 8.0, "net_income_attributable": 7.0},
+        {"pe": "2025-09-30", "revenue": 70.0, "total_profit": 8.0, "net_income": 7.0, "net_income_attributable": 6.0},
+    ]
+    ttm = dm._ttm_of(rows)
+    assert ttm["ttm_period"] == "2026-09-30"
+    assert ttm["revenue_ttm"] == 110.0
+    assert ttm["np_ttm"] == 10.0
+
+
+def _m(**kw):
+    base = {
+        "board": "main", "halted": False, "price_limit": 20, "mv_limit": 5e8,
+        "revenue_line": 3e8, "price_streak": 0, "mv_streak": 0,
+        "combo_fy": False, "combo_fy_prev": False, "combo_ttm": False,
+        "equity_fy": 1e9, "equity_fy_prev": 1e9, "equity_latest": 1e9,
+        "st": False, "revenue_ttm": 1e9, "price_gap": 8.0, "mv_gap": 8.0,
+        "fin_applicable": True, "exempt": False, "name": "测试",
+    }
+    base.update(kw)
+    return base
+
+
+def test_classify_price_and_halt():
+    level, hits, tags = dm.classify(_m(price_streak=20))
+    assert level == "triggered" and "T01" in hits
+    # 停牌不改变“已经连续满 20 日”的事实
+    level, _, _ = dm.classify(_m(price_streak=20, halted=True))
+    assert level == "triggered"
+    level, _, _ = dm.classify(_m(price_streak=19, halted=True))
+    assert level == "high"
+    level, _, _ = dm.classify(_m(price_streak=2, price_gap=-0.8))
+    assert level == "high"
+
+
+def test_classify_financial_two_years_vs_single_year():
+    """单年亏损+营收不达标只够 *ST，连续两年才触发终止上市。"""
+    level, hits, _ = dm.classify(_m(combo_fy=True))
+    assert level == "high" and "F01" in hits
+    level, _, _ = dm.classify(_m(combo_fy=True, combo_fy_prev=True))
+    assert level == "triggered"
+    level, _, _ = dm.classify(_m(equity_fy=-1.0, equity_fy_prev=1.0))
+    assert level == "high"
+    level, _, _ = dm.classify(_m(equity_fy=-1.0, equity_fy_prev=-2.0, equity_latest=-3.0))
+    assert level == "triggered"
+    # 两年年报为负但最新季已转正：不直接触发，标待核
+    level, _, tags = dm.classify(_m(equity_fy=-1.0, equity_fy_prev=-2.0, equity_latest=5.0))
+    assert level == "high" and "净资产转正待核" in tags
+
+
+def _write_kline(data_dir: Path, symbols: list[str], days: int = 25) -> None:
+    start = date(2026, 1, 1)
+    for i in range(days):
+        d = start + timedelta(days=i)
+        rows = []
+        for j, sym in enumerate(symbols):
+            close = 0.5 if j == 0 else 10.0
+            rows.append({
+                "symbol": sym, "close": close, "open": close, "high": close,
+                "low": close, "volume": 1_000_000.0, "amount": 1_000_000.0,
+                "quote_ts": f"{d}T15:00:00+08:00", "date": d.isoformat(),
+            })
+        p = data_dir / "kline_daily" / f"date={d.isoformat()}"
+        p.mkdir(parents=True, exist_ok=True)
+        pl.DataFrame(rows).write_parquet(p / "part.parquet")
+
+
+def _write_financials(data_dir: Path, symbol: str, *, equity: float, combo: bool) -> None:
+    rev = 1e8 if combo else 1e10
+    np_ = -1e8 if combo else 1e9
+    income = pl.DataFrame([
+        {"symbol": symbol, "period_end": "2024-12-31", "announce_date": "2025-03-01",
+         "revenue": rev, "total_profit": np_, "net_income": np_, "net_income_attributable": np_},
+        {"symbol": symbol, "period_end": "2025-12-31", "announce_date": "2026-03-01",
+         "revenue": rev, "total_profit": np_, "net_income": np_, "net_income_attributable": np_},
+        {"symbol": symbol, "period_end": "2026-09-30", "announce_date": "2026-10-25",
+         "revenue": rev / 2, "total_profit": np_ / 2, "net_income": np_ / 2,
+         "net_income_attributable": np_ / 2},
+    ])
+    balance = pl.DataFrame([
+        {"symbol": symbol, "period_end": "2024-12-31", "announce_date": "2025-03-01",
+         "total_equity": equity, "total_assets": 1e10, "total_liabilities": 1e10 - equity},
+        {"symbol": symbol, "period_end": "2025-12-31", "announce_date": "2026-03-01",
+         "total_equity": equity, "total_assets": 1e10, "total_liabilities": 1e10 - equity},
+        {"symbol": symbol, "period_end": "2026-09-30", "announce_date": "2026-10-25",
+         "total_equity": equity / 2, "total_assets": 1e10, "total_liabilities": 1e10 - equity / 2},
+    ])
+    for name, df in (("income", income), ("balance_sheet", balance)):
+        p = data_dir / "financials" / name
+        p.mkdir(parents=True, exist_ok=True)
+        target = p / "part.parquet"
+        if target.exists():
+            old = pl.read_parquet(target)
+            df = pl.concat([old.filter(pl.col("symbol") != symbol), df], how="vertical_relaxed")
+        df.write_parquet(target)
+    shares = pl.DataFrame([{"symbol": symbol, "period_end": "2026-09-30", "total_shares": 1.2e9}])
+    p = data_dir / "financials" / "shares"
+    p.mkdir(parents=True, exist_ok=True)
+    target = p / "part.parquet"
+    if target.exists():
+        old = pl.read_parquet(target)
+        shares = pl.concat([old.filter(pl.col("symbol") != symbol), shares], how="vertical_relaxed")
+    shares.write_parquet(target)
+
+
+def test_build_snapshot_filters_delisted_and_marks_triggered(tmp_path: Path):
+    risk, healthy, gone = "600001.SH", "600002.SH", "600003.SH"
+    instruments = pl.DataFrame([
+        {"symbol": risk, "name": "*ST测试", "type": "stock", "listing_date": "2000-01-01", "total_shares": 1.2e9},
+        {"symbol": healthy, "name": "健康测试", "type": "stock", "listing_date": "2000-01-01", "total_shares": 1.2e9},
+        {"symbol": gone, "name": "退市测试", "type": "stock", "listing_date": "2000-01-01", "total_shares": 1.2e9},
+    ])
+    (tmp_path / "instruments").mkdir(parents=True)
+    instruments.write_parquet(tmp_path / "instruments" / "instruments.parquet")
+    _write_kline(tmp_path, [risk, healthy, gone], days=25)
+    _write_financials(tmp_path, risk, equity=-1e8, combo=True)
+    _write_financials(tmp_path, healthy, equity=1e10, combo=False)
+    _write_financials(tmp_path, gone, equity=-1e8, combo=True)
+    pl.DataFrame([{"symbol": gone, "code": "600003", "name": "退市测试",
+                   "exchange": "SH", "listing_date": "2000-01-01",
+                   "delist_date": "2026-01-10"}]).write_parquet(tmp_path / "universe_delisted.parquet")
+
+    out = dm.build_snapshot(tmp_path)
+    assert out["ok"] is True
+    assert out["universe"] == 2
+    assert out["counts"]["triggered"] >= 1
+
+    df = pl.read_parquet(tmp_path / "delist" / "snapshot.parquet")
+    assert gone not in set(df["symbol"].to_list())
+    row = df.filter(pl.col("symbol") == risk).row(0, named=True)
+    assert row["risk_level"] == "triggered"
+    assert row["price_days_below_1"] == 25
+    assert row["amount"] is not None
+
+    q = dm.query(tmp_path, level="triggered")
+    assert q["total"] == 1 and q["items"][0]["symbol"] == risk
+
+    d = dm.detail(tmp_path, risk)
+    assert d["ok"] is True
+    rule_map = {r["id"]: r for r in d["rules"]}
+    assert rule_map["T01"]["status"] == "已触及"
+    assert rule_map["F03"]["status"] == "已触及"
