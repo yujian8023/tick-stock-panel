@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.api.admin_users import require_admin
 from app.api.financials import _require_financial
-from app.services import delist_monitor
+from app.services import delist_backtest, delist_monitor
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +123,29 @@ def get_cases(
     if board and board not in _BOARDS:
         raise HTTPException(400, f"未知 board: {board}")
     return delist_monitor.cases(_data_dir(request), year=year, board=board)
+
+
+@router.get("/backtest")
+def get_backtest(request: Request):
+    """P3-1 回测结果（缓存 JSON；逐只样本不返回）。"""
+    _require_financial(request.app.state.capabilities)
+    out = delist_backtest.load_backtest(_data_dir(request))
+    if not out.get("ok"):
+        raise HTTPException(404, out.get("reason") or "回测结果不可用")
+    return delist_backtest.summary_only(out)
+
+
+@router.post("/backtest/rebuild")
+def rebuild_backtest(
+    request: Request,
+    since_year: int = Query(2024, ge=2001, le=2100),
+    _: dict = Depends(require_admin),
+):
+    """管理员重跑价格路径回测。只读结果请走 GET /backtest。"""
+    out = delist_backtest.build_backtest(_data_dir(request), since_year=since_year)
+    if not out.get("ok"):
+        raise HTTPException(503, out.get("reason") or "回测失败")
+    return delist_backtest.summary_only(out)
 
 
 @router.post("/rebuild")

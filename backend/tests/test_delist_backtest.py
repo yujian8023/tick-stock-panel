@@ -1,0 +1,87 @@
+"""退市回测：阈值、最后一段连续、最小端到端产物。"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from pathlib import Path
+
+import polars as pl
+
+from app.services import delist_backtest as db
+
+
+def test_horizon_snapshot_critical_and_trigger():
+    closes = [2.0] * 20 + [0.9] * 20
+    dates = [(date(2024, 1, 1) + timedelta(days=i)).isoformat() for i in range(40)]
+    # 最后 20 日都在 1 元以下；T-10 只连续 10 日 -> 临界，最后一日 -> 已触发
+    t10 = db._horizon_snapshot(closes, dates, 10, 20)
+    assert t10["available"]
+    assert t10["below_line"] is True
+    assert t10["streak"] == 10
+    assert t10["status"] == "critical"
+    assert t10["remaining"] == 10
+    last = db._horizon_snapshot(closes, dates, 0, 20)
+    assert last["streak"] == 20
+    assert last["status"] == "triggered"
+    # 北交所 60 日口径：同样 20 日仍是临界
+    bj = db._horizon_snapshot(closes, dates, 0, 60)
+    assert bj["status"] == "critical"
+    assert bj["remaining"] == 40
+
+
+def test_horizon_snapshot_unavailable_when_history_short():
+    out = db._horizon_snapshot([0.9] * 5, [f"2024-01-0{i}" for i in range(1, 6)], 60, 20)
+    assert out == {"horizon": 60, "available": False}
+
+
+def test_final_streak_metrics_ignore_earlier_recovery():
+    closes = [0.8] * 5 + [1.5] * 10 + [0.9] * 20
+    dates = [(date(2024, 1, 1) + timedelta(days=i)).isoformat() for i in range(35)]
+    stats = db._case_stats("000001.SZ", "测试", "2024-02-20", dates, closes, board="main")
+    assert stats["rows"] == 35
+    assert stats["last"]["streak"] == 20
+    assert stats["ever_triggered"] is True
+    assert stats["final_below"]["date"] == "2024-01-16"
+    assert stats["final_below"]["lead_trading_days"] == 19
+    assert stats["final_trigger"]["date"] == "2024-02-04"
+    assert stats["final_trigger"]["lead_trading_days"] == 0
+
+
+def test_build_backtest_writes_json(tmp_path: Path):
+    rows = []
+    start = date(2024, 1, 1)
+    for i in range(40):
+        d = start + timedelta(days=i)
+        rows.append({
+            "symbol": "000001.SZ",
+            "date": d.isoformat(),
+            "close": 2.0 if i < 20 else 0.9,
+        })
+    for d in sorted({r["date"] for r in rows}):
+        part = tmp_path / "kline_daily" / f"date={d}"
+        part.mkdir(parents=True)
+        pl.DataFrame([r for r in rows if r["date"] == d]).write_parquet(part / "part.parquet")
+
+    pl.DataFrame([{
+        "symbol": "000001.SZ",
+        "code": "000001",
+        "name": "测试退",
+        "exchange": "SZ",
+        "listing_date": "2000-01-01",
+        "delist_date": "2024-02-20",
+    }]).write_parquet(tmp_path / "universe_delisted.parquet")
+
+    out = db.build_backtest(tmp_path, since_year=2024, write=True)
+    assert out["ok"] is True
+    assert out["summary"]["cases_total"] == 1
+    assert out["summary"]["with_kline"] == 1
+    assert out["summary"]["horizons"]["10"]["critical"] == 1
+    assert out["summary"]["horizons"]["10"]["triggered"] == 0
+    assert (tmp_path / "delist" / "backtest.json").exists()
+
+    loaded = db.load_backtest(tmp_path)
+    assert loaded["ok"] is True
+    assert loaded["summary"]["cases_total"] == 1
+    summary = db.summary_only(loaded)
+    assert "cases" not in summary
+    assert summary["summary"]["cases_total"] == 1
