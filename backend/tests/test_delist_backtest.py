@@ -85,3 +85,71 @@ def test_build_backtest_writes_json(tmp_path: Path):
     summary = db.summary_only(loaded)
     assert "cases" not in summary
     assert summary["summary"]["cases_total"] == 1
+
+
+def test_market_cap_series_uses_shares_effective_on_date():
+    shares = [
+        {"end_date": "2023-01-01", "total_shares": 100.0},
+        {"end_date": "2024-01-01", "total_shares": 200.0},
+    ]
+    values = db._market_cap_series(
+        ["2023-12-29", "2024-01-02", "2024-01-03"],
+        [1.0, 1.0, 2.0],
+        shares,
+    )
+    assert values == [100.0, 200.0, 400.0]
+
+
+def test_latest_annual_respects_announce_date():
+    rows = [
+        {
+            "period_end": "2023-12-31",
+            "announce_date": "2024-04-30",
+            "revenue": 1e8,
+            "net_income_attributable": -1.0,
+            "bps": -0.1,
+        },
+        {
+            "period_end": "2024-12-31",
+            "announce_date": "2025-04-30",
+            "revenue": 1e8,
+            "net_income_attributable": -1.0,
+            "bps": -0.1,
+        },
+    ]
+    assert db._latest_annual(rows, "2024-04-29") is None
+    hit = db._latest_annual(rows, "2024-05-01")
+    assert hit is not None
+    assert hit["period_end"] == "2023-12-31"
+
+
+def test_financial_snapshot_f01_f03_and_year_line():
+    rows = [{
+        "period_end": "2023-12-31",
+        "announce_date": "2024-04-30",
+        "fiscal_year": 2023,
+        "revenue": 0.95e8,
+        "net_income_attributable": -1.0,
+        "deduct_net_income": -2.0,
+        "bps": -0.5,
+        "total_equity": -1.0,
+    }]
+    snap = db._financial_snapshot(rows, "2024-05-01", board="main")
+    assert snap["available"] is True
+    assert snap["revenue_line"] == 1e8  # 2023 年报仍按修订前主板 1 亿元
+    assert snap["F01"] is True
+    assert snap["F03"] is True
+
+
+def test_case_stats_t02_market_cap_trigger():
+    dates = [(date(2024, 1, 1) + timedelta(days=i)).isoformat() for i in range(40)]
+    closes = [10.0] * 40
+    shares = [{"end_date": "2020-01-01", "total_shares": 1e7}]
+    stats = db._case_stats(
+        "000001.SZ", "测试", "2024-02-20", dates, closes,
+        board="main", shares=shares,
+    )
+    # 10 元 × 1000 万股 = 1 亿元，低于主板 5 亿元；40 日足够触发 20 日
+    assert stats["T02"]["last"]["available"] is True
+    assert stats["T02"]["last"]["triggered"] is True
+    assert stats["T02"]["last"]["value"] == 1e8

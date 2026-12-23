@@ -33,16 +33,31 @@ from typing import Any
 
 import polars as pl
 
-from app.services.delist_monitor import board_of, is_a_share, price_limit_days
+from app.services.delist_monitor import (
+    board_of,
+    is_a_share,
+    mv_line,
+    price_limit_days,
+    revenue_line,
+)
+from app.services.delist_backfill import load_backfill
 from app.services.financial_sync import get_financial_df
 
 logger = logging.getLogger(__name__)
 
-BACKTEST_VERSION = "v1"
+BACKTEST_VERSION = "v2"
 BACKTEST_FILE = "backtest.json"
 DEFAULT_SINCE_YEAR = 2024
 HORIZONS = (60, 30, 20, 10, 5)
 PRICE_LINE = 1.0
+
+# 规则只对相应退市原因构成“召回分母”；重组/主动退市不参与风险规则召回。
+RULE_REASONS = {
+    "T01": {"face_value"},
+    "T02": {"market_cap"},
+    "F01": {"financial"},
+    "F03": {"financial"},
+}
 
 
 def _num(v) -> float | None:
@@ -67,29 +82,32 @@ def _rate(a: int, b: int) -> float | None:
     return None if not b else round(a / b * 100, 1)
 
 
-def _streak_at(closes: list[float], idx: int) -> int:
+def _streak_at(values: list[float | None], idx: int, threshold: float) -> int:
     n = 0
-    for x in reversed(closes[: idx + 1]):
-        if x < PRICE_LINE:
+    for x in reversed(values[: idx + 1]):
+        if x is not None and x < threshold:
             n += 1
         else:
             break
     return n
 
 
-def _horizon_snapshot(
-    closes: list[float],
+def _value_snapshot(
+    values: list[float | None],
     dates: list[str],
     horizon: int,
-    threshold: int,
+    line: float,
+    days: int,
 ) -> dict[str, Any]:
-    """锚点前第 ``horizon`` 个交易日的 T01 状态。"""
-    idx = len(closes) - 1 - horizon
+    """锚点前第 ``horizon`` 个交易日的连续低于阈值状态。"""
+    idx = len(values) - 1 - horizon
     if idx < 0:
         return {"horizon": horizon, "available": False}
-    close = closes[idx]
-    streak = _streak_at(closes, idx)
-    if streak >= threshold:
+    value = values[idx]
+    if value is None:
+        return {"horizon": horizon, "available": False, "date": dates[idx]}
+    streak = _streak_at(values, idx, line)
+    if streak >= days:
         status = "triggered"
     elif streak > 0:
         status = "critical"
@@ -99,13 +117,176 @@ def _horizon_snapshot(
         "horizon": horizon,
         "available": True,
         "date": dates[idx],
-        "close": _round(close),
-        "below_line": close < PRICE_LINE,
+        "value": _round(value),
+        "below_line": value < line,
         "streak": streak,
-        "remaining": max(0, threshold - streak),
+        "remaining": max(0, days - streak),
         "status": status,
-        "triggered": streak >= threshold,
-        "critical": 0 < streak < threshold,
+        "triggered": streak >= days,
+        "critical": 0 < streak < days,
+    }
+
+
+def _horizon_snapshot(
+    closes: list[float],
+    dates: list[str],
+    horizon: int,
+    threshold: int,
+) -> dict[str, Any]:
+    """锚点前第 ``horizon`` 个交易日的 T01 状态。"""
+    out = _value_snapshot(closes, dates, horizon, PRICE_LINE, threshold)
+    if out.get("available"):
+        out["close"] = out.pop("value")
+    return out
+
+
+def _min_num(*vals: Any) -> float | None:
+    xs = [x for x in (_num(v) for v in vals) if x is not None]
+    return min(xs) if xs else None
+
+
+def _market_cap_series(
+    dates: list[str],
+    closes: list[float],
+    shares: list[dict[str, Any]],
+) -> list[float | None]:
+    """按变动生效日还原每个交易日的总市值；没有可用股本时返回 None。"""
+    rows = sorted(
+        (
+            (str(r.get("end_date") or "")[:10], _num(r.get("total_shares")))
+            for r in shares
+        ),
+        key=lambda x: x[0],
+    )
+    rows = [(d, s) for d, s in rows if d and s and s > 0]
+    out: list[float | None] = []
+    j = 0
+    current: float | None = None
+    for d, close in zip(dates, closes):
+        while j < len(rows) and rows[j][0] <= d:
+            current = rows[j][1]
+            j += 1
+        out.append(close * current if current and close else None)
+    return out
+
+
+def _latest_annual(rows: list[dict[str, Any]], as_of: str) -> dict[str, Any] | None:
+    """只使用 as_of 之前已经公告的年报，避免未来函数。"""
+    eligible = [
+        r
+        for r in rows
+        if str(r.get("period_end") or "")[:10].endswith("12-31")
+        and str(r.get("announce_date") or "")[:10]
+        and str(r.get("announce_date"))[:10] <= as_of
+    ]
+    if not eligible:
+        return None
+    return max(
+        eligible,
+        key=lambda r: (str(r.get("period_end"))[:10], str(r.get("announce_date"))[:10]),
+    )
+
+
+def _revenue_line_for_year(board: str, fiscal_year: int | None) -> float | None:
+    if board == "bj":
+        return None  # 北交所财务类首版不启用
+    if fiscal_year is not None and fiscal_year <= 2023:
+        return 1e8  # 2024 年修订前主板营收红线为 1 亿元
+    return revenue_line(board)
+
+
+def _financial_snapshot(
+    rows: list[dict[str, Any]],
+    as_of: str,
+    *,
+    board: str,
+) -> dict[str, Any]:
+    """F01/F03 在 as_of 时点的可用状态；只用已公告年报。"""
+    annual = _latest_annual(rows, as_of)
+    if not annual:
+        return {"available": False, "date": as_of, "reason": "no_annual_before_date"}
+    fy = _num(annual.get("fiscal_year"))
+    fiscal_year = int(fy) if fy is not None else None
+    revenue = _num(annual.get("revenue"))
+    np = _min_num(
+        annual.get("total_profit"),
+        annual.get("net_income"),
+        annual.get("net_income_attributable"),
+        annual.get("deduct_net_income"),
+    )
+    bps = _num(annual.get("bps"))
+    equity = _num(annual.get("total_equity"))
+    line = _revenue_line_for_year(board, fiscal_year)
+    f01 = (
+        revenue is not None
+        and np is not None
+        and np < 0
+        and line is not None
+        and revenue < line
+    )
+    f03 = (bps is not None and bps < 0) or (bps is None and equity is not None and equity < 0)
+    return {
+        "available": True,
+        "date": as_of,
+        "period_end": str(annual.get("period_end"))[:10],
+        "announce_date": str(annual.get("announce_date"))[:10],
+        "fiscal_year": fiscal_year,
+        "revenue": _round(revenue, 2),
+        "net_profit": _round(np, 2),
+        "bps": _round(bps, 4),
+        "revenue_line": line,
+        "F01": f01,
+        "F03": f03,
+        "source": annual.get("source"),
+    }
+
+
+def _financial_rule_snapshots(
+    rows: list[dict[str, Any]],
+    dates: list[str],
+    *,
+    board: str,
+) -> dict[str, Any]:
+    horizons = {
+        str(h): _financial_snapshot(rows, dates[len(dates) - 1 - h], board=board)
+        if len(dates) - 1 - h >= 0
+        else {"horizon": h, "available": False}
+        for h in HORIZONS
+    }
+    final = _financial_snapshot(rows, dates[-1], board=board)
+    return {
+        "horizons": horizons,
+        "final": final,
+        "F01_ever_triggered": bool(final.get("F01")),
+        "F03_ever_triggered": bool(final.get("F03")),
+    }
+
+
+def _rule_series_snapshots(
+    values: list[float | None],
+    dates: list[str],
+    *,
+    line: float,
+    days: int,
+) -> dict[str, Any]:
+    horizons = {
+        str(h): _value_snapshot(values, dates, h, line, days) for h in HORIZONS
+    }
+    last = _value_snapshot(values, dates, 0, line, days)
+    last_streak = int(last.get("streak") or 0) if last.get("available") else 0
+    final_idx = len(values) - last_streak if last_streak else None
+    return {
+        "horizons": horizons,
+        "last": last,
+        "final_below": {
+            "date": dates[final_idx] if final_idx is not None and final_idx >= 0 else None,
+            "lead_trading_days": (
+                len(values) - 1 - final_idx
+                if final_idx is not None and final_idx >= 0
+                else None
+            ),
+        },
+        "ever_triggered": last_streak >= days,
     }
 
 
@@ -131,12 +312,14 @@ def _case_stats(
     closes: list[float],
     *,
     board: str,
+    reason_code: str | None = None,
+    financials: list[dict[str, Any]] | None = None,
+    shares: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     threshold = price_limit_days(board)
     last_idx = len(closes) - 1
     last_date = dates[last_idx]
-    last_streak = _streak_at(closes, last_idx)
-    # 只认最后一段连续跌破 1 元：早期跌破后收回的噪声不算“进入高危”。
+    last_streak = _streak_at(closes, last_idx, PRICE_LINE)
     final_below_idx = last_idx - last_streak + 1 if last_streak > 0 else None
     final_trigger_idx = (
         last_idx - last_streak + threshold if last_streak >= threshold else None
@@ -159,19 +342,53 @@ def _case_stats(
     below_date, below_lead, below_lead_cal = lead(final_below_idx)
     trig_date, trig_lead, trig_lead_cal = lead(final_trigger_idx)
 
+    t01_horizons = {
+        str(h): _horizon_snapshot(closes, dates, h, threshold) for h in HORIZONS
+    }
+    t01_last = _horizon_snapshot(closes, dates, 0, threshold)
+
+    mv_values = _market_cap_series(dates, closes, shares or [])
+    t02 = _rule_series_snapshots(
+        mv_values, dates, line=mv_line(board), days=threshold
+    ) if shares else {
+        "horizons": {str(h): {"horizon": h, "available": False} for h in HORIZONS},
+        "last": {"horizon": 0, "available": False},
+        "final_below": {"date": None, "lead_trading_days": None},
+        "ever_triggered": False,
+    }
+    fin = _financial_rule_snapshots(financials or [], dates, board=board)
+
     return {
         "symbol": symbol,
         "name": name,
         "board": board,
+        "reason_code": reason_code,
         "delist_date": delist_date,
         "last_trade_date": last_date,
         "delist_gap_days": delist_gap_days,
         "rows": len(closes),
         "price_limit_days": threshold,
-        "horizons": {
-            str(h): _horizon_snapshot(closes, dates, h, threshold) for h in HORIZONS
+        "T01": {
+            "horizons": t01_horizons,
+            "last": t01_last,
+            "final_below": {
+                "date": below_date,
+                "lead_trading_days": below_lead,
+                "lead_calendar_days": below_lead_cal,
+            },
+            "final_trigger": {
+                "date": trig_date,
+                "lead_trading_days": trig_lead,
+                "lead_calendar_days": trig_lead_cal,
+            },
+            "ever_triggered": last_streak >= threshold,
         },
-        "last": _horizon_snapshot(closes, dates, 0, threshold),
+        "T02": t02,
+        "F01": fin,
+        "F03": fin,
+        # 保留 P3-1A 的扁平字段，避免已有 API/测试失效
+        "horizons": t01_horizons,
+        "last": t01_last,
         "final_below": {
             "date": below_date,
             "lead_trading_days": below_lead,
@@ -268,8 +485,60 @@ def _series(hist: pl.DataFrame) -> dict[str, tuple[list[str], list[float]]]:
     return out
 
 
-def _financial_coverage(data_dir: Path, symbols: set[str]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
+def _financial_coverage(
+    data_dir: Path,
+    symbols: set[str],
+    *,
+    backfill: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """优先用 P3-1B 回补表；没有回补表时退回全市场财务表。"""
+    if backfill:
+        fin = backfill.get("financials")
+        shares = backfill.get("shares")
+        reasons = backfill.get("reasons")
+        if isinstance(fin, pl.DataFrame) and not fin.is_empty():
+            f = fin.filter(pl.col("symbol").cast(pl.Utf8).is_in(symbols))
+            annual = f.filter(
+                pl.col("period_end").cast(pl.Utf8).str.slice(0, 10).str.ends_with("12-31")
+            )
+            sh = (
+                shares.filter(pl.col("symbol").cast(pl.Utf8).is_in(symbols))
+                if isinstance(shares, pl.DataFrame) and not shares.is_empty()
+                else pl.DataFrame()
+            )
+            out: dict[str, Any] = {
+                "income": {
+                    "rows": f.height,
+                    "symbols": f["symbol"].n_unique() if f.height else 0,
+                    "annual_symbols": annual["symbol"].n_unique() if annual.height else 0,
+                    "source": "delist_backfill",
+                },
+                "balance_sheet": {
+                    "rows": f.height,
+                    "symbols": f["symbol"].n_unique() if f.height else 0,
+                    "annual_symbols": annual["symbol"].n_unique() if annual.height else 0,
+                    "source": "delist_backfill",
+                },
+                "shares": {
+                    "rows": sh.height,
+                    "symbols": sh["symbol"].n_unique() if sh.height else 0,
+                    "annual_symbols": 0,
+                    "source": "delist_backfill",
+                },
+            }
+            if isinstance(reasons, pl.DataFrame) and not reasons.is_empty():
+                r = reasons.filter(pl.col("symbol").cast(pl.Utf8).is_in(symbols))
+                out["reasons"] = {
+                    "rows": r.height,
+                    "symbols": r["symbol"].n_unique() if r.height else 0,
+                    "breakdown": {
+                        str(k): int(v)
+                        for k, v in r.group_by("reason_code").len().iter_rows()
+                    },
+                }
+            return out
+
+    out = {}
     for table in ("income", "balance_sheet", "shares"):
         df = get_financial_df(data_dir, table)
         item: dict[str, Any] = {"rows": 0, "symbols": 0, "annual_symbols": 0}
@@ -285,6 +554,68 @@ def _financial_coverage(data_dir: Path, symbols: set[str]) -> dict[str, Any]:
                 item["annual_symbols"] = annual["symbol"].n_unique() if annual.height else 0
         out[table] = item
     return out
+
+
+def _rule_recall(cases: list[dict[str, Any]], rule: str) -> dict[str, Any]:
+    reasons = RULE_REASONS[rule]
+    denom = [c for c in cases if c.get("reason_code") in reasons]
+    at: dict[str, Any] = {}
+    for h in HORIZONS:
+        avail = 0
+        below = 0
+        trig = 0
+        for c in denom:
+            snap = c[rule]["horizons"].get(str(h), {})
+            if not snap.get("available"):
+                continue
+            avail += 1
+            if rule in ("F01", "F03"):
+                if snap.get(rule):
+                    trig += 1
+            else:
+                if snap.get("below_line"):
+                    below += 1
+                if snap.get("triggered"):
+                    trig += 1
+        at[str(h)] = {
+            "available": avail,
+            "below_line": below if rule in ("T01", "T02") else None,
+            "below_rate": _rate(below, avail) if rule in ("T01", "T02") else None,
+            "early_hit": below if rule in ("T01", "T02") else None,
+            "hit": trig,
+            "hit_rate": _rate(trig, avail),
+        }
+
+    final_avail = 0
+    final_below = 0
+    final_hit = 0
+    for c in denom:
+        snap = c[rule].get("last") if rule in ("T01", "T02") else c[rule].get("final")
+        if not snap or not snap.get("available"):
+            continue
+        final_avail += 1
+        if rule in ("F01", "F03"):
+            if snap.get(rule):
+                final_hit += 1
+        else:
+            if snap.get("below_line"):
+                final_below += 1
+            if snap.get("triggered"):
+                final_hit += 1
+    return {
+        "rule": rule,
+        "reasons": sorted(reasons),
+        "denominator": len(denom),
+        "at": at,
+        "final": {
+            "available": final_avail,
+            "below_line": final_below if rule in ("T01", "T02") else None,
+            "below_rate": _rate(final_below, final_avail) if rule in ("T01", "T02") else None,
+            "early_hit": final_below if rule in ("T01", "T02") else None,
+            "hit": final_hit,
+            "hit_rate": _rate(final_hit, final_avail),
+        },
+    }
 
 
 def _summarize(
@@ -344,6 +675,11 @@ def _summarize(
 
     t10 = horizons["10"]
     t20 = horizons["20"]
+    rule_recall = {r: _rule_recall(cases, r) for r in ("T01", "T02", "F01", "F03")}
+    reason_breakdown: dict[str, int] = {}
+    for c in cases:
+        if c.get("reason_code"):
+            reason_breakdown[c["reason_code"]] = reason_breakdown.get(c["reason_code"], 0) + 1
     findings = [
         f"{since_year} 年以来有效退市样本 {n} 只；行情覆盖 {load['symbols']}/{n}，"
         f"60 个交易日历史覆盖 {horizons['60']['n']}/{n}。",
@@ -354,12 +690,36 @@ def _summarize(
         f"最后一段跌破 1 元中位提前 {final_below['median_lead_trading_days']} 个交易日；"
         f"最后一段满足连续面值条件中位提前 {final_trigger['median_lead_trading_days']} 个交易日，"
         f"其中 {final_trigger['lead_buckets'].get('0', 0)} 只在最后交易日才触发。",
-        f"财务覆盖：利润表 {fin['income']['annual_symbols']}/{n} 只有年报，"
-        f"资产负债表 {fin['balance_sheet']['annual_symbols']}/{n} 只有年报，"
-        f"历史股本 {fin['shares']['symbols']}/{n}；F01/F03/T02 不具备回放条件。",
-        "退市清单没有退市原因。上面的比例是价格路径描述，不是 T01 召回率；"
-        "把财务类、重组类退市也算进分母会系统性压低 T01 命中。",
+        f"回补覆盖：退市原因 {fin.get('reasons', {}).get('symbols', 0)}/{n}，"
+        f"年报 {fin['income']['annual_symbols']}/{n}，"
+        f"历史股本 {fin['shares']['symbols']}/{n}；F01/F03/T02 已可按公告日回放。",
+        f"退市原因分布：{reason_breakdown}。",
+        "召回率分母按退市原因分规则：T01 只算面值退市，T02 只算市值退市，"
+        "F01/F03 只算财务类；重组/主动退市不进入风险规则分母。",
     ]
+
+    def _recall_line(rule: str) -> str:
+        r = rule_recall[rule]
+        a = r["at"]
+        if rule in ("T01", "T02"):
+            return (
+                f"{rule} 分母 {r['denominator']} 只；"
+                f"跌破阈值命中：T-60 {a['60']['early_hit']}/{a['60']['available']}、"
+                f"T-20 {a['20']['early_hit']}/{a['20']['available']}、"
+                f"T-10 {a['10']['early_hit']}/{a['10']['available']}、"
+                f"最后交易日 {r['final']['early_hit']}/{r['final']['available']}；"
+                f"连续触发命中：T-10 {a['10']['hit']}/{a['10']['available']}、"
+                f"最后交易日 {r['final']['hit']}/{r['final']['available']}。"
+            )
+        return (
+            f"{rule} 分母 {r['denominator']} 只；"
+            f"T-60 命中 {a['60']['hit']}/{a['60']['available']}，"
+            f"T-20 命中 {a['20']['hit']}/{a['20']['available']}，"
+            f"T-10 命中 {a['10']['hit']}/{a['10']['available']}，"
+            f"最后交易日命中 {r['final']['hit']}/{r['final']['available']}。"
+        )
+
+    findings.extend(_recall_line(r) for r in ("T01", "T02", "F01", "F03"))
 
     rules = [
         {
@@ -367,42 +727,48 @@ def _summarize(
             "name": "面值退市（连续 20/60 日低于 1 元）",
             "status": "ok",
             "coverage": f"{horizons['60']['n']}/{n}",
-            "note": "仅回放价格路径；因缺少退市原因，不能据此计算召回率。",
+            "denominator": rule_recall["T01"]["denominator"],
+            "note": "分母为面值退市样本；同时输出跌破 1 元与连续触发两档。",
         },
         {
             "id": "T02",
             "name": "市值退市（连续 20/60 日低于市值红线）",
-            "status": "unsupported",
+            "status": "ok",
             "coverage": f"{fin['shares']['symbols']}/{n}",
-            "note": "退市样本没有历史总股本，无法还原 point-in-time 总市值。",
+            "denominator": rule_recall["T02"]["denominator"],
+            "note": "总股本按 END_DATE 生效，市值=收盘价×当日可用总股本。",
         },
         {
             "id": "F01",
             "name": "财务组合（亏损 + 营收不达标）",
-            "status": "insufficient_data",
+            "status": "ok",
             "coverage": f"{fin['income']['annual_symbols']}/{n}",
-            "note": "利润表只覆盖当前挂牌标的；退市样本年报不足，无法按公告日回放。",
+            "denominator": rule_recall["F01"]["denominator"],
+            "note": "只用锚点前已公告年报；营收红线按 2024 年修订前后区分。",
         },
         {
             "id": "F03",
             "name": "净资产为负",
-            "status": "insufficient_data",
+            "status": "ok",
             "coverage": f"{fin['balance_sheet']['annual_symbols']}/{n}",
-            "note": "资产负债表只覆盖当前挂牌标的；退市样本年报不足，无法按公告日回放。",
+            "denominator": rule_recall["F03"]["denominator"],
+            "note": "用最新已公告年报的每股净资产/净资产判断。",
         },
     ]
 
     return {
         "cases_total": n,
         "with_kline": load["symbols"],
+        "reason_breakdown": reason_breakdown,
         "horizons": horizons,
         "final_below": final_below,
         "final_trigger": final_trigger,
         "delist_gap": gaps,
+        "rule_recall": rule_recall,
         "rules": rules,
         "precision": {
             "status": "not_measured",
-            "note": "需要全市场触发样本 + 退市原因标注；本轮只做价格路径诊断。",
+            "note": "召回率已按原因分规则统计；精确率仍需全市场触发样本人工核验。",
         },
         "findings": findings,
     }
@@ -430,6 +796,22 @@ def build_backtest(
     hist, load = _load_kline(data_dir, symbols, start, end)
     series = _series(hist)
 
+    backfill = load_backfill(data_dir)
+    reason_map: dict[str, str] = {}
+    fin_map: dict[str, list[dict[str, Any]]] = {}
+    share_map: dict[str, list[dict[str, Any]]] = {}
+    if isinstance(backfill.get("reasons"), pl.DataFrame) and not backfill["reasons"].is_empty():
+        reason_map = {
+            str(r["symbol"]): str(r["reason_code"])
+            for r in backfill["reasons"].select("symbol", "reason_code").iter_rows(named=True)
+        }
+    if isinstance(backfill.get("financials"), pl.DataFrame) and not backfill["financials"].is_empty():
+        for r in backfill["financials"].iter_rows(named=True):
+            fin_map.setdefault(str(r["symbol"]), []).append(r)
+    if isinstance(backfill.get("shares"), pl.DataFrame) and not backfill["shares"].is_empty():
+        for r in backfill["shares"].iter_rows(named=True):
+            share_map.setdefault(str(r["symbol"]), []).append(r)
+
     items: list[dict[str, Any]] = []
     missing_kline: list[str] = []
     for c in cases:
@@ -442,10 +824,18 @@ def build_backtest(
             missing_kline.append(c["symbol"])
             continue
         items.append(_case_stats(
-            c["symbol"], c["name"], c["delist_date"], dates, closes, board=c["board"]
+            c["symbol"],
+            c["name"],
+            c["delist_date"],
+            dates,
+            closes,
+            board=c["board"],
+            reason_code=reason_map.get(c["symbol"]),
+            financials=fin_map.get(c["symbol"], []),
+            shares=share_map.get(c["symbol"], []),
         ))
 
-    fin = _financial_coverage(data_dir, symbols)
+    fin = _financial_coverage(data_dir, symbols, backfill=backfill)
     summary = _summarize(items, since_year=since_year, load=load, fin=fin)
     result = {
         "ok": True,
@@ -461,6 +851,8 @@ def build_backtest(
             "kline_end": end,
             "kline_files": load["files"],
             "kline_rows": load["rows"],
+            "backfill_version": (backfill.get("meta") or {}).get("version"),
+            "backfill_generated_at": (backfill.get("meta") or {}).get("generated_at"),
         },
         "coverage": {
             "cases_total": len(cases),
@@ -472,14 +864,14 @@ def build_backtest(
         "summary": summary,
         "cases": items,
         "data_gaps": [
-            "退市原因未标注，无法区分面值/财务/重组/主动退市",
-            "退市样本历史财务（利润表/资产负债表）覆盖不足",
-            "退市样本历史总股本缺失，T02 无法回放",
-            "退市整理期起始日未标注，T-N 只能以最后交易日为锚",
+            "退市整理期起始日只补到部分样本（42/104），T-N 仍以最后有行情交易日为锚",
+            "公告口径最后交易日只补到部分样本（36/104），退市日与最后交易日间隔需按行情锚点校正",
+            "F01/F03 使用年报，季报/业绩预告未纳入，提前量偏保守",
+            "精确率尚未测量，需要全市场触发样本与人工核验",
         ],
         "gaps": [
             "本结果只做量化预筛复盘，不构成退市结论或投资建议",
-            "T01 的 triggered 是交易所规则正式触发，critical 是跌破 1 元但未满连续天数",
+            "T01/T02 的 triggered 是交易所规则正式触发，critical 是跌破阈值但未满连续天数",
         ],
     }
     if write:

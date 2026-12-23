@@ -1,12 +1,12 @@
-"""P3-1 退市规则回测（价格路径诊断）。
+"""P3-1 退市规则回测（T01/T02/F01/F03）。
 
 用法：
   docker exec -w /app tsp /app/.venv/bin/python /app/scripts/delist_backtest.py
   docker exec -w /app tsp /app/.venv/bin/python /app/scripts/delist_backtest.py --since-year 2024
   docker exec -w /app tsp /app/.venv/bin/python /app/scripts/delist_backtest.py --no-write
 
-输出默认写到 ``/app/data/delist/backtest.json``。本脚本只回放 T01（面值）；
-T02/F01/F03 的数据缺口会写进 JSON 的 ``summary.rules``，不伪造结果。
+输出默认写到 ``/app/data/delist/backtest.json``。T01/T02 用日线+历史股本回放，
+F01/F03 用锚点前已公告年报回放；召回分母按退市原因拆分。
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def main() -> None:
         raise SystemExit(1)
 
     s = result["summary"]
-    print("P3-1 退市规则回测（价格路径诊断）")
+    print("P3-1 退市规则回测（T01/T02/F01/F03）")
     print(f"样本 {s['cases_total']} 只，行情 {s['with_kline']} 只，锚点 {result['meta']['anchor']}")
     for h in ("60", "30", "20", "10", "5"):
         x = s["horizons"][h]
@@ -51,7 +51,10 @@ def main() -> None:
         f"最后一日才触发 {s['final_trigger']['lead_buckets'].get('0', 0)} 只"
     )
     for r in s["rules"]:
-        print(f"{r['id']}: {r['status']} 覆盖 {r['coverage']} — {r['note']}")
+        print(
+            f"{r['id']}: {r['status']} 覆盖 {r['coverage']} "
+            f"分母 {r.get('denominator', 0)} — {r['note']}"
+        )
     print("--- findings ---")
     for line in s["findings"]:
         print(f"- {line}")
