@@ -107,7 +107,7 @@ def _needs_admin_write(method: str, path: str) -> bool:
 |---|---|
 | `pages/Settings.tsx` | `TabDef` 增 `adminOnly`；`data-sources / ai / ext-pages / timeout / menus / api-tokens / system` 标记为管理员专属；组件内按 `['account-me']` 结果过滤 `visibleTabs`，非管理员只剩「实时监控」「做T设置」；直链 `?tab=data-sources` 自动回落 |
 | `pages/settings/Monitoring.tsx` | 新增 `isAdmin`；「行情轮询」「全量分钟」「连板梯队降级修正」「推送通知」四张全局卡用 `{isAdmin && (...)}` 包裹 |
-| `components/Layout.tsx` | 侧栏实时行情不可用文案按角色分流：管理员保留「去配置数据源」按钮，普通用户显示「实时行情由管理员统一开通」；实时开关 toast 同步分流 |
+| `components/Layout.tsx` | 侧栏实时行情开关、状态行、设置齿轮与折叠态指示点仅管理员渲染；普通用户不再看到该设置块（2026-12-25 补齐）。非管理员在实时模式可用时仍保留四只核心指数行情条 |
 | `components/Layout.tsx` | 侧栏底部「设置」旁的版本号（`v0.3.3`）、发现新版本的下载图标、`railMode` 折叠态右上更新小圆点，统一加 `me?.role === 'admin'` 条件——普通用户不再显示任何版本号与下载/更新入口；`pages/settings/System.tsx` 内的版本与更新区块本身位于 adminOnly 的「系统设置」Tab，无需重复处理 |
 | `pages/AbnormalMoves.tsx` | 「竞价数据源未配置」空态：管理员保留配置入口，普通用户只提示「由管理员统一配置」 |
 | `pages/Regime.tsx` | 「重算」按钮仅管理员可见；三处空态文案按角色分流（普通用户提示联系管理员） |
@@ -258,3 +258,33 @@ docker exec tsp sh -c "kill 1"                  # 重启，约 20~26s 后 /healt
 
 - 页面渲染路径上**不得**替普通用户发管理员专属请求（矩阵、同步、偏好写）；按钮级权限用 `useIsAdmin()` 收口。
 - 普通用户对 A 股数据的定位保持「只看已落库」：读取开放，写入归管理员。
+
+
+---
+
+## 10. 侧栏实时行情开关收口（2026-12-25）
+
+### 10.1 问题
+
+`components/Layout.tsx` 的侧栏仍向普通用户渲染「实时行情」整块：状态行、齿轮和开关都在，
+只是点开关会 403，普通用户还能看到「由管理员统一开通」的文案。权限表里写的「界面隐藏」
+并没有覆盖这个入口。
+
+### 10.2 实现
+
+- `isAdmin` 沿用 `account-me` 的 `role === 'admin'`；
+- 展开态：`实时行情` 状态行、数据源名称、轮询状态、设置齿轮、开关、暂停/自选提示统一包在
+  `{isAdmin && (...)}` 内；
+- 折叠态：右侧只显示状态点的按钮也只在 `isAdmin` 时渲染；
+- 非管理员不再渲染「实时行情由管理员统一开通」文案，避免把管理员动作暴露成用户待办；
+- 指数行情条不受影响：`SidebarIndexQuotes` 仍按原条件渲染，实时模式可用时普通用户照常看到
+  上证/深成/创业板/科创综指四只指数；实时模式不可用时该条原本就不显示。
+
+### 10.3 验收
+
+- 构建：`npm run build` 通过；入口 `index-D__DYM8_.js`；
+- 部署：`docker cp frontend/dist/. tsp:/app/static/`；
+- 页面：`https://beta.lazhuzai.com/market-indicators?v=20261225-realtime1`；
+- 普通账号（`p0test@lazhuzai.com`，免费版）实测：展开态侧栏没有「实时行情」行、齿轮和开关，
+  折叠态也没有状态点；导航、设置、用户块正常；
+- 管理员分支保留 `{isAdmin && ...}` 原渲染，未用管理员账号单独截图验收。

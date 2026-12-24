@@ -693,6 +693,8 @@ export function Layout() {
       : realtimeEnabled
         ? '关闭实时行情'
         : '开启实时行情'
+  // 实时行情开关属于管理员配置；非管理员只保留指数行情，不显示开关与状态行。
+  const showSidebarIndexQuotes = !isWatchlistMode && (!realtimeUnavailable || !!realtimeProviderName)
 
   // 轮询触发记录总数 → 更新监控中心徽标 (每 15 秒; 后台标签页由 SSE 事件驱动, 不轮询)。
   // 非交易时段无新告警, 降为 2 分钟兜底
@@ -1060,22 +1062,26 @@ export function Layout() {
           />
         </nav>
 
-        {/* 全局行情开关 — 收起时只显示状态指示点 */}
+        {/* 全局行情开关属于管理员配置；收起时管理员也只显示状态指示点 */}
         {railMode ? (
-          <div className="border-t border-border px-2 py-2.5 shrink-0 flex justify-center">
-            <button
-              onClick={() => handleToggle(!realtimeEnabled)}
-              disabled={realtimeToggleDisabled}
-              aria-label={realtimeToggleTitle}
-              aria-busy={toggleQuote.isPending}
-              title={realtimeToggleTitle}
-              className="flex items-center justify-center rounded-btn p-1.5 transition-colors hover:bg-elevated/70 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <span className={`inline-block h-2 w-2 rounded-full ${realtimeIndicatorClass}`} />
-            </button>
-          </div>
-        ) : (
-        <div className="border-t border-border px-3 py-2.5 shrink-0">
+          isAdmin && (
+            <div className="border-t border-border px-2 py-2.5 shrink-0 flex justify-center">
+              <button
+                onClick={() => handleToggle(!realtimeEnabled)}
+                disabled={realtimeToggleDisabled}
+                aria-label={realtimeToggleTitle}
+                aria-busy={toggleQuote.isPending}
+                title={realtimeToggleTitle}
+                className="flex items-center justify-center rounded-btn p-1.5 transition-colors hover:bg-elevated/70 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <span className={`inline-block h-2 w-2 rounded-full ${realtimeIndicatorClass}`} />
+              </button>
+            </div>
+          )
+        ) : (isAdmin || showSidebarIndexQuotes) && (
+        <div className={cn('px-3 py-2.5 shrink-0', isAdmin && 'border-t border-border')}>
+          {isAdmin && (
+            <>
           {realtimeUnavailable && !realtimeProviderName ? (
             <div>
               <div className="flex items-center justify-between">
@@ -1085,20 +1091,14 @@ export function Layout() {
                 </span>
               </div>
               <div className="mt-1.5 text-[10px] leading-snug text-muted">
-                {me?.role === 'admin' ? (
-                  <>
-                    当前数据源无实时行情权限,
-                    <button
-                      type="button"
-                      onClick={() => navigate('/settings?tab=data-sources&highlight=data-sources')}
-                      className="mx-0.5 text-accent/80 hover:text-accent hover:underline"
-                    >
-                      去配置数据源
-                    </button>
-                  </>
-                ) : (
-                  <>实时行情由管理员统一开通, 开通后此处自动显示行情</>
-                )}
+                当前数据源无实时行情权限,
+                <button
+                  type="button"
+                  onClick={() => navigate('/settings?tab=data-sources&highlight=data-sources')}
+                  className="mx-0.5 text-accent/80 hover:text-accent hover:underline"
+                >
+                  去配置数据源
+                </button>
               </div>
             </div>
           ) : (
@@ -1173,7 +1173,9 @@ export function Layout() {
                 )}
               </div>
             )}
-          {!isWatchlistMode && (!realtimeUnavailable || !!realtimeProviderName) && (
+            </>
+          )}
+          {showSidebarIndexQuotes && (
             <SidebarIndexQuotes rows={sidebarIndexQuotes?.rows} items={sidebarIndexes} />
           )}
         </div>
