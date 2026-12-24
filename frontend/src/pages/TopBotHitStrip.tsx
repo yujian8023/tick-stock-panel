@@ -27,21 +27,21 @@ function HitHalf({
   const hit = hitKeys.length
   return (
     <div
-      className="min-w-[8rem]"
+      className="min-w-[10.5rem]"
       title={hit > 0 ? `命中：${names.join('、')}` : '当前没有指标落在极端档'}
     >
-      <div className="flex items-baseline gap-2">
-        <span className="text-[10px] text-muted">{label}</span>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[11px] text-muted">{label}</span>
         <span className="text-lg font-semibold tabular-nums leading-none" style={{ color }}>
           {hit}
           <span className="text-xs font-normal text-muted"> / {total}</span>
         </span>
       </div>
-      <div className="mt-1.5 flex gap-1">
+      <div className="mt-2 flex gap-1" aria-hidden>
         {Array.from({ length: total }).map((_, i) => (
           <span
             key={i}
-            className="h-1.5 w-5 rounded-full"
+            className="h-1.5 w-5 rounded-full transition-colors"
             style={{ background: i < hit ? color : 'hsl(var(--border))' }}
           />
         ))}
@@ -82,39 +82,19 @@ export function TopBotHitStrip({
 
   const bot = judge('bot')
   const top = judge('top')
+  const explain = `分母只算判定达标的指标（底 ${bot.total} 个 / 顶 ${top.total} 个）；当前读数落在任一达标档内算一次击中`
 
   return (
     <div className={`${cardCls} px-4 py-3`}>
-      <div className="flex flex-wrap items-center gap-x-7 gap-y-3">
-        <div className="text-[10px] uppercase tracking-wide text-muted">顶底命中</div>
-
-        <HitHalf
-          label="熊底击中"
-          color={BOT_COLOR}
-          hitKeys={bot.hit}
-          total={bot.total}
-          names={bot.names}
-        />
-
-        <div className="hidden h-9 w-px bg-border sm:block" />
-
-        <HitHalf
-          label="牛顶击中"
-          color={TOP_COLOR}
-          hitKeys={top.hit}
-          total={top.total}
-          names={top.names}
-        />
-
-        <div className="flex items-center gap-1 text-[10px] leading-relaxed text-muted">
-          <Info className="h-3 w-3 shrink-0" />
-          <span>
-            分母只算判定达标的指标（底 {bot.total} 个 / 顶 {top.total} 个）；
-            当前读数落在任一达标档内算一次击中
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-medium text-secondary">顶底命中</span>
+          <span className="inline-flex cursor-help text-muted/70" title={explain}>
+            <Info className="h-3.5 w-3.5" aria-label={explain} />
           </span>
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {updatedAt && (
             <div className="flex items-center gap-1 text-[10px] tabular-nums text-muted">
               <Clock className="h-3 w-3 shrink-0" />
@@ -134,6 +114,26 @@ export function TopBotHitStrip({
             />
           </button>
         </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-x-7 gap-y-3">
+        <HitHalf
+          label="熊底击中"
+          color={BOT_COLOR}
+          hitKeys={bot.hit}
+          total={bot.total}
+          names={bot.names}
+        />
+
+        <div className="hidden h-10 w-px bg-border sm:block" />
+
+        <HitHalf
+          label="牛顶击中"
+          color={TOP_COLOR}
+          hitKeys={top.hit}
+          total={top.total}
+          names={top.names}
+        />
       </div>
 
       {showIndex && (

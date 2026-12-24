@@ -15,8 +15,11 @@
 
 ## 2. 交互与展示
 
-- 按钮位于顶底命中条右侧，与 `updatedAt` 同组；收起时文案「上证指数」，展开时「收起」，
+- 按钮位于卡片首行右侧，与 `updatedAt` 同组；收起时文案「上证指数」，展开时「收起」，
   chevron 同步旋转；
+- 折叠态分两行：首行左侧是「顶底命中」+ 口径提示图标，右侧是更新时间与展开按钮；
+  次行是熊底 / 牛顶两个命中块，各为「标签 + 分子/分母 + 分段命中条」，中间用竖线分隔；
+- 原来常驻的长口径文案收进「顶底命中」旁的 ⓘ 悬浮提示，避免把统计块挤散；
 - 按钮带 `aria-expanded` 与 `aria-controls="topbot-index-panel"`，展开区挂在卡片内部、
   命中行下方，用 `border-t` 分隔；
 - 面板顶部：最新收盘、涨跌幅、数据截至日期；右上角仅保留「拖动底部时间轴缩放」提示，
@@ -71,7 +74,7 @@
 | `frontend/src/pages/topbotHits.ts` | 新建：共享 `inBand`、`hitKeysForSide`、`buildHitMarkers`（连续区间峰值压缩） |
 | `frontend/src/pages/TopBotIndexChart.tsx` | 新建：ECharts 日 K + 成交量 + `markPoint` 顶底标记 + tooltip |
 | `frontend/src/pages/TopBotIndexPanel.tsx` | 由 SVG 收盘折线改为日 K；接历史命中接口；统计位改为「250日收盘高/低」 |
-| `frontend/src/pages/TopBotHitStrip.tsx` | 把 `metrics` 传入展开面板；`inBand` 改为从 `topbotHits` 引入 |
+| `frontend/src/pages/TopBotHitStrip.tsx` | 折叠态重排为「标题行 + 双命中块」；口径文案收进提示；把 `metrics` 传入展开面板；`inBand` 改为从 `topbotHits` 引入 |
 | `frontend/src/lib/api.ts` | 新增 `MarketTopBotHistory` 类型与 `marketMetricsTopbotHistory` |
 | `frontend/src/lib/queryKeys.ts` | 新增 `topbotHistory(days)` |
 
@@ -80,7 +83,7 @@
 构建：
 
 - `cd frontend && npm run build` 通过；
-- 市场指标 chunk `MarketIndicators-CuRpZW3A.js`，入口 `index-B-rhS-jQ.js`；
+- 市场指标 chunk `MarketIndicators-0ICbrlYA.js`，入口 `index-BX0F2hAP.js`；
 - `docker cp backend/app/... tsp:/app/app/...` 后 `docker restart tsp`；
 - `docker cp frontend/dist/. tsp:/app/static/`。
 
@@ -100,7 +103,7 @@ last.pcts.amount_yi 60
 last.variants.amount_ratio250 0.52
 ```
 
-页面（`https://beta.lazhuzai.com/market-indicators?v=20261224-zoom3`，1111×851）：
+页面（`https://beta.lazhuzai.com/market-indicators?v=20261224-strip2`，1111×851）：
 
 ```
 上证指数        3583.72   +0.00%   截至 2026-12-24
@@ -112,7 +115,8 @@ last.variants.amount_ratio250 0.52
 ```
 
 K 线、成交量、顶/底三角标记均正常渲染；近 250 日按「同侧连续区间峰值 ≥2 个指标」压缩后
-约 7 个标记。顶底命中保持：熊底 3/8、牛顶 0/7；展开/收起、时间轴缩放、加载失败重试均正常；
+约 7 个标记。折叠态下标题行不再溢出口径长文，熊底 / 牛顶两块左右分离，竖线分隔；
+顶底命中保持：熊底 3/8、牛顶 0/7；展开/收起、时间轴缩放、加载失败重试均正常；
 面板右上角已不再出现「打开指数页」，只保留时间轴提示。
 
 时间轴拖动实测：把左端手柄从 2025-12-15 拖到 2026-04 附近后，K 线、成交量与击中标记同步
