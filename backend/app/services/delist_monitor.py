@@ -24,7 +24,7 @@ from app.services.financial_sync import get_financial_df
 
 logger = logging.getLogger(__name__)
 
-SNAPSHOT_VERSION = "v2"
+SNAPSHOT_VERSION = "v3"
 SNAPSHOT_FILE = "snapshot.parquet"
 META_FILE = "meta.json"
 
@@ -45,7 +45,7 @@ RISK_RANK = {"triggered": 4, "high": 3, "watch": 2, "observe": 1, "none": 0}
 
 GLOBAL_GAPS = [
     "扣非净利润未接入，财务组合用利润总额/净利润/归母净利润三者孰低代替",
-    "审计意见、内控审计意见未接入，暂不判定 F04/F05",
+    "内控审计意见未接入，F05 暂不判定",
     "股东人数未接入，T04 停用",
     "上市标准未接入，科创板第五套/研发型豁免只能按上市年份标“待核”",
     "A+B 公司总市值按 A 股收盘价 × 总股本近似",
@@ -341,6 +341,8 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
     combo_fy = bool(m.get("combo_fy"))
     combo_ttm = bool(m.get("combo_ttm"))
     combo_fy_prev = bool(m.get("combo_fy_prev"))
+    audit_bad = bool(m.get("audit_bad"))
+    audit_bad_prev = bool(m.get("audit_bad_prev"))
     fin_ok = bool(m.get("fin_applicable"))
     equity_fy = m.get("equity_fy")
     equity_fy_prev = m.get("equity_fy_prev")
@@ -373,6 +375,9 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
     if fin_ok and ((equity_fy is not None and equity_fy < 0) or (equity_latest is not None and equity_latest < 0)):
         hits.append("F03")
         tags.append("净资产为负")
+    if fin_ok and audit_bad:
+        hits.append("F04")
+        tags.append("审计非标")
     if m.get("exempt"):
         tags.append("科创板豁免待核")
     if (
@@ -402,6 +407,8 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
         and (equity_latest is None or equity_latest < 0)
     ):
         triggered = True
+    if fin_ok and audit_bad and audit_bad_prev:
+        triggered = True
 
     high = False
     if halted and (price_streak >= price_limit or mv_streak >= mv_limit):
@@ -413,6 +420,8 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
     if fin_ok and equity_fy is not None and equity_fy < 0:
         high = True
     if fin_ok and equity_latest is not None and equity_latest < 0:
+        high = True
+    if fin_ok and audit_bad:
         high = True
     if combo_ttm and st:
         high = True
@@ -465,6 +474,9 @@ def _meta_path(data_dir: Path) -> Path:
 
 
 def build_snapshot(data_dir: Path | str) -> dict:
+    from app.services.delist_audit import load_market_audit
+    from app.services.delist_deducted_revenue import load_deducted_revenue
+
     data_dir = Path(data_dir)
     hist, as_of = _load_kline_window(data_dir)
     if hist.is_empty() or not as_of:
@@ -482,6 +494,18 @@ def build_snapshot(data_dir: Path | str) -> dict:
     income = _rows_by_symbol(data_dir, "income")
     balance = _rows_by_symbol(data_dir, "balance_sheet")
     delisted = _delisted_map(data_dir)
+    audit = load_market_audit(data_dir)
+    audit_map: dict[tuple[str, str], dict] = {}
+    if isinstance(audit.get("data"), pl.DataFrame) and not audit["data"].is_empty():
+        for r in audit["data"].iter_rows(named=True):
+            audit_map[(str(r.get("symbol")), str(r.get("period_end") or "")[:10])] = r
+    deducted = load_deducted_revenue(data_dir)
+    deducted_map: dict[tuple[str, str], dict] = {}
+    if isinstance(deducted.get("data"), pl.DataFrame) and not deducted["data"].is_empty():
+        for r in deducted["data"].iter_rows(named=True):
+            if r.get("deducted_revenue") is None:
+                continue
+            deducted_map[(str(r.get("symbol")), str(r.get("period_end") or "")[:10])] = r
 
     inst_map = {str(r["symbol"]): r for r in instruments.iter_rows(named=True)}
     latest_syms = set(hist.filter(pl.col("date") == as_of)["symbol"].to_list())
@@ -523,14 +547,34 @@ def build_snapshot(data_dir: Path | str) -> dict:
         rev_fy = _num(fy.get("revenue")) if fy else None
         np_fy = _np_of(fy)
         np_fy_prev = _np_of(fy_prev)
-        combo_fy = bool(r_line and rev_fy is not None and np_fy is not None and rev_fy < r_line and np_fy < 0)
+        fy_period = str(fy.get("pe"))[:10] if fy and fy.get("pe") else ""
+        fy_prev_period = str(fy_prev.get("pe"))[:10] if fy_prev and fy_prev.get("pe") else ""
+        ded_fy = deducted_map.get((sym, fy_period)) if fy_period else None
+        ded_prev = deducted_map.get((sym, fy_prev_period)) if fy_prev_period else None
+        rev_fy_deducted = _num(ded_fy.get("deducted_revenue")) if ded_fy else None
+        rev_fy_prev_deducted = _num(ded_prev.get("deducted_revenue")) if ded_prev else None
+        eff_rev_fy = rev_fy_deducted if rev_fy_deducted is not None else rev_fy
+        eff_rev_fy_prev = (
+            rev_fy_prev_deducted
+            if rev_fy_prev_deducted is not None
+            else (_num(fy_prev.get("revenue")) if fy_prev else None)
+        )
+        combo_fy = bool(
+            r_line and eff_rev_fy is not None and np_fy is not None
+            and eff_rev_fy < r_line and np_fy < 0
+        )
         combo_fy_prev = bool(
-            r_line and fy_prev and _num(fy_prev.get("revenue")) is not None and np_fy_prev is not None
-            and _num(fy_prev.get("revenue")) < r_line and np_fy_prev < 0
+            r_line and eff_rev_fy_prev is not None and np_fy_prev is not None
+            and eff_rev_fy_prev < r_line and np_fy_prev < 0
         )
         rev_ttm = _num(ttm.get("revenue_ttm"))
         np_ttm = _num(ttm.get("np_ttm"))
         combo_ttm = bool(r_line and rev_ttm is not None and np_ttm is not None and rev_ttm < r_line and np_ttm < 0)
+
+        audit_fy = audit_map.get((sym, fy_period)) if fy_period else None
+        audit_prev = audit_map.get((sym, fy_prev_period)) if fy_prev_period else None
+        audit_bad = bool(audit_fy and audit_fy.get("is_bad"))
+        audit_bad_prev = bool(audit_prev and audit_prev.get("is_bad"))
 
         brows = balance.get(sym, [])
         bfy = _annual(brows)
@@ -566,6 +610,8 @@ def build_snapshot(data_dir: Path | str) -> dict:
             "combo_fy": combo_fy,
             "combo_fy_prev": combo_fy_prev,
             "combo_ttm": combo_ttm,
+            "audit_bad": audit_bad,
+            "audit_bad_prev": audit_bad_prev,
             "equity_fy": equity_fy,
             "equity_fy_prev": equity_fy_prev,
             "equity_latest": equity_latest,
@@ -588,6 +634,10 @@ def build_snapshot(data_dir: Path | str) -> dict:
             data_gaps.append("总股本缺失")
         if exempt:
             data_gaps.append("上市标准未接入，豁免待核")
+        if fin_applicable and fy_period and not audit_fy:
+            data_gaps.append("当年审计意见未覆盖")
+        if r_line and rev_fy is not None and eff_rev_fy == rev_fy and rev_fy >= r_line:
+            data_gaps.append("扣除后营收未解析，按营业收入原值判断")
 
         rows.append({
             "symbol": sym,
@@ -614,9 +664,16 @@ def build_snapshot(data_dir: Path | str) -> dict:
             "volume_120d_complete": vol_120_complete,
             "fy_period": str(fy.get("pe")) if fy else None,
             "revenue_fy": rev_fy,
+            "revenue_fy_deducted": rev_fy_deducted,
+            "deduction_fy": _num(ded_fy.get("deduction_amount")) if ded_fy else None,
             "np_fy": np_fy,
             "combo_fy": combo_fy,
             "combo_fy_prev": combo_fy_prev,
+            "audit_period": fy_period or None,
+            "audit_opinion": audit_fy.get("opinion_type") if audit_fy else None,
+            "audit_label": audit_fy.get("opinion_label") if audit_fy else None,
+            "audit_bad": audit_bad,
+            "audit_bad_prev": audit_bad_prev,
             "ttm_period": ttm.get("ttm_period"),
             "revenue_ttm": rev_ttm,
             "np_ttm": np_ttm,
@@ -657,6 +714,13 @@ def build_snapshot(data_dir: Path | str) -> dict:
         "counts": {k: int(counts.get(k, 0)) for k in ("triggered", "high", "watch", "observe", "none")},
         "flagged": int(len(normal_df) - counts.get("none", 0)),
         "delisting": delisting_count,
+        "audit": {
+            "covered": int((normal_df["audit_opinion"].is_not_null()).sum()),
+            "bad": int(normal_df["audit_bad"].sum()),
+        },
+        "deducted_revenue": {
+            "covered": int((normal_df["revenue_fy_deducted"].is_not_null()).sum()),
+        },
         "gaps": GLOBAL_GAPS,
     }
     _meta_path(data_dir).write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -884,9 +948,13 @@ def detail(data_dir: Path | str, symbol: str) -> dict:
     )
     add(
         "F01", "财务组合（年报）", "已触及" if row.get("combo_fy") else "未触及",
-        {"revenue": row.get("revenue_fy"), "net_profit": row.get("np_fy")},
+        {"revenue": row.get("revenue_fy_deducted") or row.get("revenue_fy"), "net_profit": row.get("np_fy")},
         {"revenue_max": row.get("revenue_line"), "net_profit_max": 0}, None, row.get("fy_period"),
-        f"营收 {_fmt_money(row.get('revenue_fy'))}，净利润 {_fmt_money(row.get('np_fy'))}；扣非未接入",
+        (
+            f"营业收入 {_fmt_money(row.get('revenue_fy'))}，"
+            f"扣除后 {_fmt_money(row.get('revenue_fy_deducted'))}，"
+            f"净利润 {_fmt_money(row.get('np_fy'))}"
+        ),
     )
     add(
         "F02", "财务组合（TTM）", "预警" if row.get("combo_ttm") else "未触及",
@@ -911,6 +979,23 @@ def detail(data_dir: Path | str, symbol: str) -> dict:
         {"equity_fy": eq_fy, "equity_fy_prev": eq_prev, "equity_latest": eq_latest},
         {"equity_min": 0, "years": 2}, None, row.get("equity_period"),
         "连续两年年报净资产为负才终止上市；单年只触发 *ST 预警",
+    )
+    opinion = row.get("audit_opinion")
+    audit_bad = bool(row.get("audit_bad"))
+    if opinion is None:
+        f04_status = "数据缺失"
+    elif audit_bad:
+        f04_status = "已触及" if row.get("audit_bad_prev") else "预警"
+    else:
+        f04_status = "未触及"
+    add(
+        "F04", "审计意见", f04_status,
+        {"opinion": row.get("audit_label"), "opinion_type": opinion},
+        {"bad": "保留/无法表示/否定"}, None, row.get("audit_period"),
+        (
+            "年报被出具保留、无法表示或否定意见；连续两年非标按已触及，"
+            "单年非标只触发 *ST 预警；强调事项段单列但不计非标"
+        ),
     )
     return {
         "ok": True,

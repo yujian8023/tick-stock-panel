@@ -1,0 +1,200 @@
+# 退市监控 P3-C：全市场审计意见与扣除后营业收入
+
+日期：2026-12-24
+范围：实时快照 v3、回测 v4
+代码：`backend/app/services/delist_audit.py`、`delist_deducted_revenue.py`、`delist_monitor.py`、`delist_backtest.py`
+
+## 1. 目标
+
+P3-B 只对 104 只退市样本回补了审计意见，实时 F04 对全市场是空的；财务类退市又有一处漏判：`603133.SH 退市碳元` 2023 年营业收入原值 1.445 亿元高于 1 亿元红线，但扣除与主营无关收入后只有 0.919 亿元，实际已触及财务类退市。
+
+P3-C 做两件事：
+
+1. 把全市场最新年报审计意见接进实时快照 F04。
+2. 对财务候选解析年报「营业收入扣除情况表」，用扣除后营业收入替代原值判断 F01。
+
+## 2. 数据源
+
+### 2.1 全市场审计意见
+
+东方财富 F10「原始财报」结构化接口，不需要逐份下载 PDF：
+
+```
+GET https://datacenter.eastmoney.com/securities/api/data/v1/get
+reportName=RPT_PCF10_ORIG_REPORT
+filter=(REPORT_TYPE="年报")(REPORT_DATE='2025-12-31')
+pageSize=500
+```
+
+字段：`SECUCODE/SECURITY_CODE/YEAR/REPORT_TYPE/REPORT_DATE/PUBLISH_SITUATIONS/OPINION_TYPE`。
+
+产物：
+
+- `data/delist/audit_market.parquet`
+- `data/delist/audit_market.json`
+
+结果：
+
+| 年度 | 行数 | 非标（qualified + disclaimer + adverse） |
+| --- | ---: | ---: |
+| 2023 | 5,262 | 70 |
+| 2024 | 5,361 | 72 |
+| 2025 | 5,479 | 92 |
+| 合计 | 16,102 | 234 行非标（含强调事项段 278 行） |
+
+2025 年分布：标准 5,282、强调事项 105、保留 81、无法表示 11。强调事项段单列，不计 F04 非标。
+
+该接口不返回公告日，`announce_date` 为空。实时快照按会计年度使用；回测优先用旧 `audit_opinions.parquet` 的精确公告日，市场审计只作 fallback。
+
+### 2.2 扣除后营业收入
+
+年报里的标准表格有两种写法：
+
+**有扣除项：**
+
+```
+(2).营业收入扣除情况表
+单位：万元 币种：人民币
+营业收入金额                    10,713.440856
+营业收入扣除项目合计金额         1,272.347540
+```
+
+**无扣除项（多数公司）：**
+
+```
+营业收入（元）                 310,141,261.81
+营业收入扣除金额（元）
+营业收入扣除后金额（元）        310,141,261.81
+```
+
+解析规则：
+
+- 以「营业收入扣除」为锚点，向前取 2,000 字符找营业收入，避免漏掉表头前一行。
+- 优先直接取「营业收入扣除后金额」；没有时用「营业收入金额 - 扣除项目合计金额」。
+- 单位支持元、万元、亿元，兼容「单位：人民币万元」。
+- 有利润表原值时用原值反推单位，差异超过 2% 判 `revenue_mismatch`。
+- 扣除金额为负或超过营收 1.2 倍判 `deduction_out_of_range`。
+
+公告列表改用巨潮 `hisAnnouncement/query`：东方财富公告列表在批量请求下持续返回 `567 Server Error`，即使 `workers=1` 也会被限流；巨潮按 `orgId` 查询，单只一次请求，PDF 走 `static.cninfo.com.cn`，稳定性明显更好。
+
+产物：
+
+- `data/delist/deducted_revenue.parquet`
+- `data/delist/deducted_revenue.json`
+
+2025 年财务候选 280 只，成功 272 只（97.1%），8 只失败：
+
+| 错误 | 数量 | 说明 |
+| --- | ---: | --- |
+| `annual_report_not_found` | 3 | 2025 年报尚未发布/已退市 |
+| `table_not_found` | 2 | 年报无扣除表或为扫描件 |
+| `revenue_mismatch` | 2 | 表格金额与利润表差异超过 2% |
+| `amount_not_found` | 1 | 有表头但金额未匹配 |
+
+历史回补：`603133.SH` 2022、2023 两年已补齐。
+
+| 年度 | 营业收入 | 扣除金额 | 扣除后营业收入 |
+| --- | ---: | ---: | ---: |
+| 2022 | 107,134,408.56 | 12,723,475.40 | 94,410,933.16 |
+| 2023 | 144,499,960.99 | 52,605,214.77 | 91,894,746.22 |
+
+## 3. 实时快照 v3
+
+`SNAPSHOT_VERSION` 从 v2 升到 v3，`build_snapshot` 内懒加载市场审计与扣除营收，避免循环导入。
+
+新增字段：
+
+- `revenue_fy_deducted`、`deduction_fy`
+- `audit_period`、`audit_opinion`、`audit_label`、`audit_bad`、`audit_bad_prev`
+
+F04 分级：
+
+- 当年非标：`high`，标签「审计非标」。
+- 连续两年非标：`triggered`。
+- 强调事项段：展示，不计非标。
+
+F01 用 `effective_revenue = revenue_fy_deducted or revenue_fy`。
+
+重建结果（as_of 2026-12-24）：
+
+| 指标 | 数值 |
+| --- | ---: |
+| 监控标的 | 5,588 |
+| triggered | 27 |
+| high | 138 |
+| watch | 44 |
+| observe | 19 |
+| none | 5,359 |
+| 有风险等级 | 228 |
+| 审计意见覆盖 | 5,473 |
+| 审计非标 | 92 |
+| 扣除营收覆盖 | 272 |
+| F04 命中 | 85 |
+| F01 命中 | 37 |
+
+F04 命中 85 少于审计非标 92，差额来自 7 只金融/豁免标的 `fin_applicable=false`，以及少数当年年报缺失、无法按会计年度对齐的标的。
+
+## 4. 回测 v4
+
+`BACKTEST_VERSION` 从 v3 升到 v4，审计数据合并旧 `audit_opinions` 与 `audit_market`，旧数据优先；财务回补行叠加扣除营收。
+
+结果（104 只退市样本，28 只财务类）：
+
+| 规则 | T-60 | T-20 | T-10 | 最后交易日 |
+| --- | ---: | ---: | ---: | ---: |
+| F01 | 16/28 | 16/28 | 9/28 | 9/28 |
+| F04 | 11/28 | 11/28 | 21/27 | 21/27 |
+| F_ALL | 28/28 | 28/28 | 28/28 | 28/28 |
+
+关键变化：
+
+- `F_ALL` 从 P3-B 的 27/28 提升到 **28/28**，四个时点全部命中。
+- `603133.SH 退市碳元` 的 F01 在 T-60/T-30/T-20/T-10/T-5/最后交易日全部为 `true`，最后一次财务类漏判被修复。
+- F04 在 T-10 命中 21/27（77.8%），与 P3-B 持平；全市场结构化审计没有降低退市样本的召回。
+
+回测数据缺口：
+
+- F01/F03/F04 仍只用年报，季报/业绩预告未纳入，提前量偏保守。
+- 扣除营收只对财务候选与退市样本解析，未覆盖全市场。
+- 审计接口无公告日，回测的精确公告日仍依赖旧 PDF 审计数据。
+
+## 5. 复现命令
+
+```bash
+# 全市场审计意见
+docker cp scripts/delist_market_audit.py tsp:/tmp/
+docker exec -w /app tsp /app/.venv/bin/python /tmp/delist_market_audit.py --years 2023 2024 2025
+
+# 2025 财务候选扣除营收（巨潮源，默认与已有产物合并）
+docker cp scripts/delist_deducted_revenue.py tsp:/tmp/
+docker exec -w /app tsp /app/.venv/bin/python /tmp/delist_deducted_revenue.py --years 2025 --workers 2
+
+# 退市样本历史回补
+docker exec -w /app tsp /app/.venv/bin/python /tmp/delist_deducted_revenue.py \
+  --years 2022 2023 --symbols 603133.SH --workers 1
+
+# 重建快照与回测
+curl -s -X POST http://127.0.0.1:3018/api/delist/rebuild -H 'Cookie: ...'
+curl -s -X POST http://127.0.0.1:3018/api/delist/backtest/rebuild -H 'Cookie: ...'
+
+# 单测
+cd backend && uv run pytest -q \
+  tests/test_delist_monitor.py tests/test_delist_deducted_revenue.py \
+  tests/test_delist_audit.py tests/test_delist_backtest.py
+```
+
+## 6. 工程坑
+
+1. **循环导入**：`delist_monitor` 顶部导入 `delist_audit` 会触发 `delist_audit -> delist_backfill -> delist_monitor` 循环，改为 `build_snapshot` 内懒加载。
+2. **东方财富 567 限流**：公告列表批量请求会被持续拒绝，重试 3 次仍失败；改用巨潮后 280 只成功率 97%。
+3. **巨潮需要 orgId**：`stock` 参数必须是 `代码,orgId`，只传代码返回空列表。
+4. **表格单位**：部分年报写「单位：人民币万元」，正则必须允许「人民币」；单位要从锚点之后取，不能从锚点前 2,000 字符取，否则会命中上一节的「单位：元」。
+5. **产物覆盖**：builder 默认按 `(symbol, period_end)` 与旧产物合并，重跑失败年份不会覆盖已成功的历史行。
+6. **容器没有 pytest**：单测在宿主机 `backend` 目录用 `uv run pytest`；容器只跑 CLI。
+
+## 7. 后续
+
+- 补齐 8 只失败样本，优先人工核对 `600052.SH`、`600725.SH` 是否真的没有扣除表。
+- 把扣除营收扩到全部亏损公司，而不只是营收低于红线 2 倍的候选。
+- 接入内控审计意见，启用 F05。
+- 用 2025 年报全市场触发池做一次精确率抽样，确认 F04 新增的 85 只高危没有明显误报。

@@ -235,3 +235,14 @@ def test_build_snapshot_filters_delisted_and_marks_triggered(tmp_path: Path):
     rule_map = {r["id"]: r for r in d["rules"]}
     assert rule_map["T01"]["status"] == "已触及"
     assert rule_map["F03"]["status"] == "已触及"
+
+
+def test_classify_audit_nonstandard_single_and_two_years():
+    """单年非标只够 *ST，连续两年非标才触发终止上市。"""
+    level, hits, tags = dm.classify(_m(audit_bad=True))
+    assert level == "high" and "F04" in hits and "审计非标" in tags
+    level, _, _ = dm.classify(_m(audit_bad=True, audit_bad_prev=True))
+    assert level == "triggered"
+    # 强调事项段不算非标，不会进入 F04
+    level, hits, _ = dm.classify(_m(audit_bad=False, audit_bad_prev=False))
+    assert level == "none" and "F04" not in hits

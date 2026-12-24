@@ -41,12 +41,13 @@ from app.services.delist_monitor import (
     revenue_line,
 )
 from app.services.delist_backfill import load_backfill
-from app.services.delist_audit import load_audit_opinions
+from app.services.delist_audit import load_audit_opinions, load_market_audit
+from app.services.delist_deducted_revenue import load_deducted_revenue
 from app.services.financial_sync import get_financial_df
 
 logger = logging.getLogger(__name__)
 
-BACKTEST_VERSION = "v3"
+BACKTEST_VERSION = "v4"
 BACKTEST_FILE = "backtest.json"
 DEFAULT_SINCE_YEAR = 2024
 HORIZONS = (60, 30, 20, 10, 5)
@@ -210,6 +211,8 @@ def _financial_snapshot(
     fy = _num(annual.get("fiscal_year"))
     fiscal_year = int(fy) if fy is not None else None
     revenue = _num(annual.get("revenue"))
+    revenue_deducted = _num(annual.get("deducted_revenue"))
+    effective_revenue = revenue_deducted if revenue_deducted is not None else revenue
     np = _min_num(
         annual.get("total_profit"),
         annual.get("net_income"),
@@ -220,11 +223,11 @@ def _financial_snapshot(
     equity = _num(annual.get("total_equity"))
     line = _revenue_line_for_year(board, fiscal_year)
     f01 = (
-        revenue is not None
+        effective_revenue is not None
         and np is not None
         and np < 0
         and line is not None
-        and revenue < line
+        and effective_revenue < line
     )
     f03 = (bps is not None and bps < 0) or (bps is None and equity is not None and equity < 0)
     audit_type = annual.get("audit_opinion")
@@ -237,6 +240,7 @@ def _financial_snapshot(
         "announce_date": str(annual.get("announce_date"))[:10],
         "fiscal_year": fiscal_year,
         "revenue": _round(revenue, 2),
+        "revenue_deducted": _round(revenue_deducted, 2),
         "net_profit": _round(np, 2),
         "bps": _round(bps, 4),
         "revenue_line": line,
@@ -508,7 +512,7 @@ def _financial_coverage(
         "rows": 0,
         "symbols": 0,
         "bad_symbols": 0,
-        "source": "delist_audit",
+        "source": "delist_audit+market_audit",
     }
     if isinstance(audits, pl.DataFrame) and not audits.is_empty():
         a = audits.filter(pl.col("symbol").cast(pl.Utf8).is_in(symbols))
@@ -847,7 +851,7 @@ def _summarize(
             "status": "ok",
             "coverage": f"{fin.get('audits', {}).get('symbols', 0)}/{n}",
             "denominator": rule_recall["F04"]["denominator"],
-            "note": "从年报公告 PDF 的“出具了……的审计报告”句提取；强调事项段单列但不计非标。",
+            "note": "全市场用东方财富原始财报结构化意见，退市样本缺年份回退年报 PDF；强调事项段单列但不计非标。",
         },
         {
             "id": "F_ALL",
@@ -901,12 +905,31 @@ def build_backtest(
 
     backfill = load_backfill(data_dir)
     audit = load_audit_opinions(data_dir)
-    audit_map: dict[tuple[str, str], dict[str, Any]] = {}
-    if isinstance(audit.get("data"), pl.DataFrame) and not audit["data"].is_empty():
-        for r in audit["data"].iter_rows(named=True):
-            audit_map[
+    market_audit = load_market_audit(data_dir)
+    deducted = load_deducted_revenue(data_dir)
+    deducted_map: dict[tuple[str, str], dict[str, Any]] = {}
+    if isinstance(deducted.get("data"), pl.DataFrame) and not deducted["data"].is_empty():
+        for r in deducted["data"].iter_rows(named=True):
+            if r.get("deducted_revenue") is None:
+                continue
+            deducted_map[
                 (str(r.get("symbol")), str(r.get("period_end") or "")[:10])
             ] = r
+    audit_map: dict[tuple[str, str], dict[str, Any]] = {}
+    audit_frames = [
+        df
+        for df in (
+            audit.get("data"),
+            market_audit.get("data"),
+        )
+        if isinstance(df, pl.DataFrame) and not df.is_empty()
+    ]
+    for frame in audit_frames:
+        for r in frame.iter_rows(named=True):
+            audit_map.setdefault(
+                (str(r.get("symbol")), str(r.get("period_end") or "")[:10]),
+                r,
+            )
     reason_map: dict[str, str] = {}
     fin_map: dict[str, list[dict[str, Any]]] = {}
     share_map: dict[str, list[dict[str, Any]]] = {}
@@ -917,12 +940,18 @@ def build_backtest(
         }
     if isinstance(backfill.get("financials"), pl.DataFrame) and not backfill["financials"].is_empty():
         for r in backfill["financials"].iter_rows(named=True):
-            a = audit_map.get((str(r["symbol"]), str(r.get("period_end") or "")[:10]))
-            if a:
+            period = str(r.get("period_end") or "")[:10]
+            a = audit_map.get((str(r["symbol"]), period))
+            d = deducted_map.get((str(r["symbol"]), period))
+            if a or d:
                 r = dict(r)
-                r["audit_opinion"] = a.get("opinion_type")
-                r["audit_label"] = a.get("opinion_label")
-                r["audit_bad"] = bool(a.get("is_bad"))
+                if a:
+                    r["audit_opinion"] = a.get("opinion_type")
+                    r["audit_label"] = a.get("opinion_label")
+                    r["audit_bad"] = bool(a.get("is_bad"))
+                if d:
+                    r["deducted_revenue"] = d.get("deducted_revenue")
+                    r["deduction_amount"] = d.get("deduction_amount")
             fin_map.setdefault(str(r["symbol"]), []).append(r)
     if isinstance(backfill.get("shares"), pl.DataFrame) and not backfill["shares"].is_empty():
         for r in backfill["shares"].iter_rows(named=True):
@@ -955,7 +984,7 @@ def build_backtest(
         data_dir,
         symbols,
         backfill=backfill,
-        audits=audit.get("data") if audit.get("ok") else None,
+        audits=pl.concat(audit_frames, how="diagonal_relaxed") if audit_frames else None,
     )
     summary = _summarize(items, since_year=since_year, load=load, fin=fin)
     result = {
@@ -990,7 +1019,8 @@ def build_backtest(
             "退市整理期起始日只补到部分样本（42/104），T-N 仍以最后有行情交易日为锚",
             "公告口径最后交易日只补到部分样本（36/104），退市日与最后交易日间隔需按行情锚点校正",
             "F01/F03/F04 使用年报，季报/业绩预告未纳入，提前量偏保守",
-            "F04 只覆盖退市样本最近两期年报，审计意见未覆盖全市场",
+            "F04 全市场已用结构化年报审计意见，缺年份才回退 PDF；强调事项段不计非标",
+            "扣除后营业收入只对财务候选与退市样本解析，未覆盖全市场",
             "精确率已做红/橙样本 30 只规则复算（30/30），真实退市标签仍需 out-of-sample 验证",
         ],
         "gaps": [

@@ -29,6 +29,22 @@ AUDIT_VERSION = "v1"
 AUDIT_FILE = "audit_opinions.parquet"
 AUDIT_META_FILE = "audit.json"
 
+MARKET_AUDIT_VERSION = "v1"
+MARKET_AUDIT_FILE = "audit_market.parquet"
+MARKET_AUDIT_META_FILE = "audit_market.json"
+SECURITIES_DATACENTER_URL = "https://datacenter.eastmoney.com/securities/api/data/v1/get"
+
+_OPINION_CODE_BY_TEXT = {
+    "标准无保留意见": "standard",
+    "带强调事项段的无保留意见": "emphasis",
+    "带强调事项段/持续经营重大不确定性段落的无保留意见": "emphasis",
+    "带解释性说明的无保留意见": "emphasis",
+    "保留意见": "qualified",
+    "无法表示意见": "disclaimer",
+    "否定意见": "adverse",
+    "未经审计": "unaudited",
+}
+
 _OPINION_LABELS = {
     "standard": "标准无保留意见",
     "emphasis": "带强调事项段/持续经营重大不确定性段落的无保留意见",
@@ -408,6 +424,171 @@ def load_audit_opinions(data_dir: Path | str) -> dict[str, Any]:
         }
     df = pl.read_parquet(path)
     meta_path = path.with_name(AUDIT_META_FILE)
+    meta: dict[str, Any] = {}
+    if meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            meta = {}
+    return {"ok": True, "data": df, "meta": meta, "path": str(path)}
+
+
+# ---------------------------------------------------------------------------
+# 全市场年报审计意见：东方财富 F10「原始财报」结构化接口
+# ---------------------------------------------------------------------------
+
+def normalize_market_opinion(text: str | None) -> str:
+    """把 F10 的中文审核意见归一成与 PDF 回补一致的枚举。"""
+    if not text:
+        return "unknown"
+    s = _compact(str(text))
+    if s in _OPINION_CODE_BY_TEXT:
+        return _OPINION_CODE_BY_TEXT[s]
+    return _classify_phrase(s)
+
+
+def fetch_market_audit_page(
+    year: int,
+    page: int,
+    *,
+    page_size: int = 500,
+) -> dict[str, Any]:
+    """取某一会计年度全市场年报的审计意见页。"""
+    return bf._request_json(  # noqa: SLF001 - 同包内部复用
+        SECURITIES_DATACENTER_URL,
+        {
+            "reportName": "RPT_PCF10_ORIG_REPORT",
+            "columns": (
+                "SECUCODE,SECURITY_CODE,YEAR,REPORT_TYPE,REPORT_DATE,"
+                "PUBLISH_SITUATIONS,OPINION_TYPE"
+            ),
+            "filter": (
+                f'(REPORT_TYPE="年报")(REPORT_DATE=\'{year}-12-31\')'
+            ),
+            "pageNumber": page,
+            "pageSize": page_size,
+            "sortColumns": "SECURITY_CODE",
+            "sortTypes": 1,
+        },
+    )
+
+
+def _is_a_share_code(secucode: str) -> bool:
+    return bool(re.fullmatch(r"\d{6}\.(?:SH|SZ|BJ)", secucode or ""))
+
+
+def build_market_audit(
+    data_dir: Path | str,
+    *,
+    years: Iterable[int] = (2023, 2024, 2025),
+    page_size: int = 500,
+    write: bool = True,
+) -> dict[str, Any]:
+    """拉全市场年报审计意见。
+
+    东方财富 F10「原始财报」接口一次返回 5,000+ 条年报的 ``OPINION_TYPE``，
+    不需要逐份下载 PDF。这里按会计年度分页，只保留 A 股/北交所代码。
+    """
+    data_dir = Path(data_dir)
+    rows: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    for year in years:
+        page = 1
+        pages = 1
+        while page <= pages:
+            try:
+                d = fetch_market_audit_page(year, page, page_size=page_size)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("全市场审计意见 %s 第 %s 页失败: %s", year, page, exc)
+                errors.append({"year": year, "page": page, "error": str(exc)[:300]})
+                break
+            result = d.get("result") or {}
+            pages = int(result.get("pages") or 0)
+            for item in result.get("data") or []:
+                secucode = str(item.get("SECUCODE") or "")
+                if not _is_a_share_code(secucode):
+                    continue
+                code = str(item.get("SECURITY_CODE") or secucode.split(".")[0])
+                opinion = normalize_market_opinion(item.get("OPINION_TYPE"))
+                rows.append(
+                    {
+                        "symbol": secucode,
+                        "code": code,
+                        "fiscal_year": int(item.get("YEAR") or year),
+                        "period_end": f"{year:04d}-12-31",
+                        "announce_date": None,
+                        "opinion_type": opinion,
+                        "opinion_label": _OPINION_LABELS[opinion],
+                        "is_standard": opinion == "standard",
+                        "is_bad": opinion in _BAD,
+                        "is_nonstandard": opinion in _NONSTANDARD,
+                        "art_code": item.get("PUBLISH_SITUATIONS"),
+                        "source": "eastmoney_rpt_pcf10_orig_report",
+                        "error": None,
+                    }
+                )
+            logger.info("全市场审计意见 %s 第 %s/%s 页", year, page, pages)
+            page += 1
+
+    schema = {
+        "symbol": pl.Utf8,
+        "code": pl.Utf8,
+        "fiscal_year": pl.Int64,
+        "period_end": pl.Utf8,
+        "announce_date": pl.Utf8,
+        "opinion_type": pl.Utf8,
+        "opinion_label": pl.Utf8,
+        "is_standard": pl.Boolean,
+        "is_bad": pl.Boolean,
+        "is_nonstandard": pl.Boolean,
+        "art_code": pl.Utf8,
+        "source": pl.Utf8,
+        "error": pl.Utf8,
+    }
+    df = pl.DataFrame(rows, schema=schema) if rows else pl.DataFrame(schema=schema)
+    df = df.unique(subset=["symbol", "period_end"], keep="last").sort(
+        ["fiscal_year", "symbol"]
+    )
+    counts = (
+        df.group_by("opinion_type").len().sort("len", descending=True).to_dicts()
+        if not df.is_empty()
+        else []
+    )
+    meta = {
+        "version": MARKET_AUDIT_VERSION,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "years": sorted(df["fiscal_year"].unique().to_list()) if not df.is_empty() else [],
+        "rows": df.height,
+        "symbols": df["symbol"].n_unique() if not df.is_empty() else 0,
+        "opinion_counts": {str(x["opinion_type"]): int(x["len"]) for x in counts},
+        "bad_rows": int(df.filter(pl.col("is_bad")).height) if not df.is_empty() else 0,
+        "bad_symbols": (
+            sorted(df.filter(pl.col("is_bad"))["symbol"].unique().to_list())
+            if not df.is_empty()
+            else []
+        ),
+        "error_count": len(errors),
+        "errors": errors[:50],
+        "source": "eastmoney_rpt_pcf10_orig_report",
+    }
+    if write:
+        out_dir = data_dir / "delist"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        atomic_write_parquet(df, out_dir / MARKET_AUDIT_FILE)
+        atomic_write_text(
+            out_dir / MARKET_AUDIT_META_FILE,
+            json.dumps(meta, ensure_ascii=False, indent=2),
+        )
+        meta["path"] = str(out_dir / MARKET_AUDIT_FILE)
+    return {"ok": True, "data": df, "meta": meta}
+
+
+def load_market_audit(data_dir: Path | str) -> dict[str, Any]:
+    path = Path(data_dir) / "delist" / MARKET_AUDIT_FILE
+    if not path.exists():
+        return {"ok": False, "data": pl.DataFrame(), "meta": {}, "path": str(path)}
+    df = pl.read_parquet(path)
+    meta_path = path.with_name(MARKET_AUDIT_META_FILE)
     meta: dict[str, Any] = {}
     if meta_path.exists():
         try:
