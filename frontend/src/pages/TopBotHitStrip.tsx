@@ -1,6 +1,8 @@
-import { Clock, Info } from 'lucide-react'
+import { useState } from 'react'
+import { ChevronDown, Clock, Info } from 'lucide-react'
 import type { MarketMetricItem } from '@/lib/api'
 import { SIGNAL_TRIGGERS, type SignalTrigger } from './marketSignalTriggers'
+import { TopBotIndexPanel } from './TopBotIndexPanel'
 
 const cardCls =
   'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm'
@@ -60,6 +62,7 @@ export function TopBotHitStrip({
   metrics: MarketMetricItem[]
   updatedAt?: string | null
 }) {
+  const [showIndex, setShowIndex] = useState(false)
   const byKey = new Map(metrics.map((m) => [m.key, m]))
   // 只统计仍在页面上的指标：已下架指标保留在静态配置里，但不应再占分母
   const sidesOf = (side: 'top' | 'bot') =>
@@ -115,13 +118,33 @@ export function TopBotHitStrip({
           </span>
         </div>
 
-        {updatedAt && (
-          <div className="ml-auto flex items-center gap-1 text-[10px] tabular-nums text-muted">
-            <Clock className="h-3 w-3 shrink-0" />
-            <span>更新 {updatedAt}</span>
-          </div>
-        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {updatedAt && (
+            <div className="flex items-center gap-1 text-[10px] tabular-nums text-muted">
+              <Clock className="h-3 w-3 shrink-0" />
+              <span>更新 {updatedAt}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowIndex((v) => !v)}
+            aria-expanded={showIndex}
+            aria-controls="topbot-index-panel"
+            className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[10px] text-secondary transition-colors hover:bg-base hover:text-foreground"
+          >
+            <span>{showIndex ? '收起' : '上证指数'}</span>
+            <ChevronDown
+              className={`h-3 w-3 transition-transform ${showIndex ? 'rotate-180' : ''}`}
+            />
+          </button>
+        </div>
       </div>
+
+      {showIndex && (
+        <div id="topbot-index-panel" className="mt-3 border-t border-border/70 pt-3">
+          <TopBotIndexPanel />
+        </div>
+      )}
     </div>
   )
 }

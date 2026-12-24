@@ -104,6 +104,8 @@ export const QK = {
                              ['kline-minute-range', symbol, days] as const,
   indexDaily:           (symbol: string, start: string, end: string) =>
                              ['index-daily', symbol, start, end] as const,
+  indexDailyLast:       (symbol: string, days: number) =>
+                             ['index-daily', symbol, `last-${days}`] as const,
   indexMinute:          (symbol: string, date: string) =>
                              ['index-minute', symbol, date] as const,
   indexMarketProfile:   (symbol: string, days: number) =>
