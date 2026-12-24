@@ -330,3 +330,68 @@ cd backend && uv run pytest -q tests/test_delist_monitor.py \
 ```
 
 本轮新增单测覆盖：涨停幅度分档、涨停价逐日模拟（0.26→0.27、0.45→0.89、0.50→0.96）、`price_locked` 升为 triggered 并带标签、未锁定不误升。
+
+## 11. 已退市案例展示退市原因（2026-12-24）
+
+### 11.1 问题
+
+「已退市案例」原先只展示代码、板块、上市日期、退市日期，页面上明确写着“退市原因未自动分类，需结合公告核对”。用户复盘时需要逐个点公告，无法直接看出面值、财务、规范、重大违法、重组或主动退市。
+
+### 11.2 后端读模型
+
+`backend/app/services/delist_monitor.py`：
+
+- 新增 `_REASON_DESC`：把 `face_value / market_cap / financial / major_violation / compliance / merger / active / other` 映射为一句可读说明。
+- 新增 `_reason_rows(data_dir)`：读取 `data_dir/delist/reasons.parquet`，取 `symbol / reason_code / reason_label / reason_type / reason_tags / reason_source / announcement_title / announcement_url / notice_date`，返回 `symbol -> row`。
+- `cases()` 在原过滤、排序、剔除仍有最新行情标的后，逐行 left join 原因，新增字段：
+  `reason_code / reason_label / reason_desc / reason_type / reason_tags / reason_source / announcement_title / announcement_url / notice_date`。
+- 无原因时 `reason_label="未收录"`，`reason_desc="未匹配到终止上市公告"`，不伪造原因。
+
+### 11.3 前端案例表
+
+`frontend/src/lib/api.ts` 的 `DelistCase` 同步新增原因字段。
+
+`frontend/src/pages/DelistMonitor.tsx` 的 `CaseTable`：
+
+- 列顺序改为：标的、板块、**退市原因**、上市日期、退市日期；最小宽度 640 → 900。
+- 原因列第一行是分类徽标：风险类（面值/市值/财务/重大违法/规范）红色，重组/主动退市中性色，未收录灰色。
+- 第二行是 `reason_desc` 说明。
+- 有公告链接时显示 `notice_date · 公告依据`，新窗口打开，hover 显示公告标题。
+- 底部说明改为：原因来自交易所/公司终止上市公告，2020 年起自动分类；少数公告未复述原因的样本归为“其他/未识别”，分类只作检索标签，最终以交易所公告为准。
+
+### 11.4 公告解析增强与历史回补
+
+`backend/app/services/delist_backfill.py`：
+
+- 面值退市正则兼容旧口径“连续二十个交易日每日股票收盘价低于股票面值/每股面值”，不再只认“低于 1 元”。
+- 财务类正则兼容旧口径“连续三个会计年度净利润为负”“连续三年亏损”。
+- 规范类正则兼容“未披露 20XX 年年度报告”。
+- 新增 `rank_delist_announcements()`：按公告标题和日期返回多个候选；`build_reason_row()` 先取《终止上市暨摘牌公告》，若正文没有可识别原因，再回退到《收到股票终止上市决定的公告》等候选，避免只读到不含原因的摘牌通知。
+
+回补命令：
+
+```bash
+cd backend && DATA_DIR=/Users/yujian/aicoding/aistock/tsp-data \
+  ./.venv/bin/python -c "from app.services.delist_backfill import build_backfill; build_backfill('/Users/yujian/aicoding/aistock/tsp-data', since_year=2020, only_reasons=True, sleep=0.03)"
+```
+
+回补结果：`reasons.parquet` 228 行，覆盖 2020–2026 年 A 股退市样本，`reason_unavailable=0`。分类分布：财务类 92、面值 80、重大违法 17、重组 10、规范 9、市值 8、主动 7、其他 5。其余 223 只均有明确分类；5 只（天翔退、退市绿庭、德奥退、退市游久、退市中房）公告正文未复述最终原因，保留为“其他/未识别”并附公告链接，供人工核对。
+
+分年案例数与原因覆盖：
+
+| 年份 | 案例数 | 原因覆盖 | 备注 |
+| --- | ---: | ---: | --- |
+| 2020 | 16 | 16 | 面值 9、财务 6、规范 1 |
+| 2021 | 20 | 20 | 其他 1 |
+| 2022 | 43 | 43 | 其他 4 |
+| 2023 | 45 | 45 | 面值 20、财务 19 |
+| 2024 | 52 | 52 | 面值 38 |
+| 2025 | 29 | 29 | 重大违法 4、市值 4 |
+| 2026 | 23 | 23 | 财务 12、重大违法 4 |
+
+### 11.5 验证
+
+- 退市四套件：`47 passed`。
+- 回补单测：新增旧口径面值/连续三年亏损分类、摘牌公告无原因时回退到终止上市决定公告，`tests/test_delist_backfill.py` 11 passed。
+- 前端 `npm run build` 通过。
+- 部署后接口实测：2022 年 43 只、2026 年 23 只，所有条目都有 `reason_desc`，公告链接可打开；2020 年页面可见面值/财务/规范分类。

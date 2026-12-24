@@ -244,34 +244,77 @@ function RiskTable({ rows, onOpen }: { rows: DelistRow[]; onOpen: (row: DelistRo
 function CaseTable({
   rows,
 }: {
-  rows: Array<{ symbol: string; name: string; board: string; listing_date: string | null; delist_date: string | null }>
+  rows: Array<{
+    symbol: string
+    name: string
+    board: string
+    listing_date: string | null
+    delist_date: string | null
+    reason_code: string | null
+    reason_label: string
+    reason_desc: string
+    reason_type: 'risk' | 'non_risk' | null
+    announcement_title: string | null
+    announcement_url: string | null
+    notice_date: string | null
+  }>
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-md border border-border">
-      <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+      <table className="w-full min-w-[900px] border-collapse text-left text-xs">
         <thead className="sticky top-0 z-10 bg-elevated text-[10px] text-muted">
           <tr>
             <th className="px-3 py-2 font-normal">标的</th>
             <th className="px-2 py-2 font-normal">板块</th>
+            <th className="px-2 py-2 font-normal">退市原因</th>
             <th className="px-2 py-2 font-normal">上市日期</th>
             <th className="px-2 py-2 font-normal">退市日期</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map(row => (
-            <tr key={row.symbol} className="border-t border-border/60 hover:bg-elevated/35">
-              <td className="px-3 py-2">
-                <div className="font-medium text-foreground">{row.name || row.symbol}</div>
-                <div className="font-mono text-[10px] text-muted">{row.symbol}</div>
-              </td>
-              <td className="px-2 py-2 text-secondary">{BOARD_LABEL[row.board] ?? row.board}</td>
-              <td className="px-2 py-2 text-secondary">{fmtDate(row.listing_date)}</td>
-              <td className="px-2 py-2 text-secondary">{fmtDate(row.delist_date)}</td>
-            </tr>
-          ))}
+          {rows.map(row => {
+            const risk = row.reason_type === 'risk' && row.reason_code !== 'other'
+            return (
+              <tr key={row.symbol} className="border-t border-border/60 align-top hover:bg-elevated/35">
+                <td className="px-3 py-2">
+                  <div className="font-medium text-foreground">{row.name || row.symbol}</div>
+                  <div className="font-mono text-[10px] text-muted">{row.symbol}</div>
+                </td>
+                <td className="px-2 py-2 text-secondary">{BOARD_LABEL[row.board] ?? row.board}</td>
+                <td className="px-2 py-2">
+                  <span
+                    className={cn(
+                      'inline-flex rounded border px-1.5 py-0.5 text-[10px] font-medium',
+                      risk
+                        ? 'border-danger/30 bg-danger/10 text-danger'
+                        : row.reason_code
+                          ? 'border-border bg-elevated text-secondary'
+                          : 'border-border text-muted',
+                    )}
+                  >
+                    {row.reason_label}
+                  </span>
+                  <div className="mt-1 text-[10px] text-muted">{row.reason_desc}</div>
+                  {row.announcement_url && (
+                    <a
+                      href={row.announcement_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-0.5 inline-block max-w-[300px] truncate text-[10px] text-accent hover:underline"
+                      title={row.announcement_title ?? '终止上市公告'}
+                    >
+                      {row.notice_date ? `${row.notice_date} · ` : ''}公告依据
+                    </a>
+                  )}
+                </td>
+                <td className="px-2 py-2 text-secondary">{fmtDate(row.listing_date)}</td>
+                <td className="px-2 py-2 text-secondary">{fmtDate(row.delist_date)}</td>
+              </tr>
+            )
+          })}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={4} className="px-4 py-12 text-center text-muted">该年份/板块暂无退市案例</td>
+              <td colSpan={5} className="px-4 py-12 text-center text-muted">该年份/板块暂无退市案例</td>
             </tr>
           )}
         </tbody>
@@ -662,7 +705,7 @@ export function DelistMonitor() {
               <CaseTable rows={casesQ.data?.items ?? []} />
             )}
             <div className="shrink-0 rounded-md border border-border bg-base px-3 py-2 text-[10px] leading-relaxed text-muted">
-              案例库来自 `universe_delisted.parquet`，仅保留当前无最新行情的 A 股退市样本；退市原因未自动分类，需结合公告核对。
+              退市原因来自交易所/公司终止上市公告，2020 年起自动分类；公告未复述原因的少数样本归为“其他/未识别”。分类只作检索标签，最终以交易所公告为准。
             </div>
           </>
         )}

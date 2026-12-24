@@ -274,3 +274,41 @@ def test_classify_audit_nonstandard_single_and_two_years():
     # 强调事项段不算非标，不会进入 F04
     level, hits, _ = dm.classify(_m(audit_bad=False, audit_bad_prev=False))
     assert level == "none" and "F04" not in hits
+
+
+def test_cases_join_reason_and_fallback(tmp_path):
+    pl.DataFrame(
+        {
+            "symbol": ["600001.SH", "600002.SH", "600003.SH"],
+            "code": ["600001", "600002", "600003"],
+            "name": ["案例一", "案例二", "案例三"],
+            "exchange": ["SH", "SH", "SH"],
+            "listing_date": [date(2000, 1, 1)] * 3,
+            "delist_date": [date(2026, 1, 5), date(2023, 1, 5), date(2026, 2, 5)],
+        }
+    ).write_parquet(tmp_path / "universe_delisted.parquet")
+    (tmp_path / "delist").mkdir()
+    pl.DataFrame(
+        {
+            "symbol": ["600001.SH"],
+            "reason_code": ["face_value"],
+            "reason_label": ["面值退市"],
+            "reason_type": ["risk"],
+            "reason_tags": [["face_value"]],
+            "reason_source": ["eastmoney_announcement_pdf"],
+            "announcement_title": ["案例一终止上市公告"],
+            "announcement_url": ["https://example.com/1"],
+            "notice_date": ["2026-01-02"],
+        }
+    ).write_parquet(tmp_path / "delist" / "reasons.parquet")
+
+    out = dm.cases(tmp_path, year=2026)
+    assert out["total"] == 2
+    rows = {r["symbol"]: r for r in out["items"]}
+    assert rows["600001.SH"]["reason_label"] == "面值退市"
+    assert rows["600001.SH"]["reason_desc"].startswith("连续 20 个交易日")
+    assert rows["600001.SH"]["announcement_url"] == "https://example.com/1"
+    assert rows["600003.SH"]["reason_label"] == "未收录"
+
+    old = dm.cases(tmp_path, year=2023)
+    assert old["items"][0]["reason_desc"] == "未匹配到终止上市公告"

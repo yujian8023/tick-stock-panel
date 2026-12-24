@@ -6195,6 +6195,15 @@ export interface DelistCase {
   board: DelistBoard
   listing_date: string | null
   delist_date: string | null
+  reason_code: string | null
+  reason_label: string
+  reason_desc: string
+  reason_type: 'risk' | 'non_risk' | null
+  reason_tags: string[]
+  reason_source: string | null
+  announcement_title: string | null
+  announcement_url: string | null
+  notice_date: string | null
 }
 
 // ===== 产业研究类型 =====

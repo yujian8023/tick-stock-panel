@@ -68,6 +68,50 @@ def test_extract_dates_from_compact_text():
     assert dates["last_trade_date_notice"] == "2024-07-26"
 
 
+def test_classify_old_par_value_and_three_year_loss_wording():
+    par = (
+        "2019年9月26日至2019年10月30日，公司A股、B股连续二十个交易日每日股票收盘价"
+        "同时均低于股票面值（1元），触及终止上市情形。"
+    )
+    assert db.classify_reason(par)["reason_code"] == "face_value"
+
+    loss = (
+        "公司因2016年、2017年、2018年连续三个会计年度经审计的归属于"
+        "上市公司股东的净利润为负值，股票被暂停上市。"
+    )
+    assert db.classify_reason(loss)["reason_code"] == "financial"
+
+
+def test_build_reason_row_falls_back_when_removal_notice_has_no_reason(monkeypatch):
+    monkeypatch.setattr(db, "fetch_announcements", lambda code: [
+        {"title": "股票终止上市暨摘牌的公告", "notice_date": "2024-06-20", "art_code": "A1"},
+        {"title": "关于收到股票终止上市决定的公告", "notice_date": "2024-05-20", "art_code": "A2"},
+    ])
+    calls: list[str] = []
+
+    def fake_text(art_code: str):
+        calls.append(art_code)
+        if art_code == "A1":
+            return ("公司股票于2024年6月28日摘牌。", "eastmoney_announcement")
+        return (
+            "2023年度经审计的净利润为负值且营业收入低于1亿元，触及终止上市情形。",
+            "eastmoney_announcement_pdf",
+        )
+
+    monkeypatch.setattr(db, "fetch_announcement_text_with_source", fake_text)
+    row = db.build_reason_row({
+        "symbol": "000002.SZ",
+        "code": "000002",
+        "name": "测试退二",
+        "exchange": "SZ",
+        "delist_date": "2024-06-28",
+    })
+    assert calls == ["A1", "A2"]
+    assert row["reason_code"] == "financial"
+    assert row["announcement_title"] == "关于收到股票终止上市决定的公告"
+    assert row["announcement_url"].endswith("/000002/A2.html")
+
+
 def test_pick_delist_announcement_prefers_removal_notice():
     anns = [
         {

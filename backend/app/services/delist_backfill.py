@@ -135,6 +135,9 @@ def classify_reason(text: str) -> dict[str, Any]:
     if re.search(
         r"连续(?:二十|20)\d?个?交易日.{0,60}?收盘价.{0,6}?低于(?:人民币)?1元",
         t,
+    ) or re.search(
+        r"连续(?:二十|20)\d?个?交易日.{0,80}?(?:每日)?(?:股票)?收盘价.{0,20}?低于.{0,10}?(?:股票|每股)?面值",
+        t,
     ):
         tags.append("face_value")
     if re.search(
@@ -154,10 +157,15 @@ def classify_reason(text: str) -> dict[str, Any]:
         )
         or re.search(r"净利润为负(?:值)?且.{0,40}?营业收入低于(?:1|3)亿元", t)
         or re.search(r"(?:期末)?净资产为负", t)
+        or re.search(
+            r"连续(?:三|3)个?会计年度.{0,100}?(?:净利润|归属于.{0,12}?净利润).{0,30}?为负",
+            t,
+        )
+        or "连续三年亏损" in t
     ):
         tags.append("financial")
     if re.search(
-        r"未在法定期限内披露|信息披露.{0,20}?重大缺陷|规范类"
+        r"未在法定期限内披露|未(?:能)?披露.{0,30}?(?:年度报告|年报)|信息披露.{0,20}?重大缺陷|规范类"
         r"|责令改正.{0,80}?未在.{0,30}?完成整改|仍未披露经改正的财务会计报告",
         t,
     ):
@@ -308,12 +316,13 @@ def _announcement_score(ann: dict[str, Any]) -> int:
     return score
 
 
-def pick_delist_announcement(
+def rank_delist_announcements(
     anns: Iterable[dict[str, Any]],
     *,
     delist_date: str,
-) -> dict[str, Any] | None:
-    """选最可能包含终止上市原因的公告。
+    limit: int = 1,
+) -> list[dict[str, Any]]:
+    """按“含终止上市原因”的可能性排序，返回前 limit 个候选。
 
     优先公司《终止上市暨摘牌公告》，其次交易所《股票终止上市的公告》；
     风险提示、董事会决定、受理申请、法律意见等一律降权。
@@ -334,9 +343,18 @@ def pick_delist_announcement(
                 continue
         rows.append((_announcement_score(a), nd or "", a))
     if not rows:
-        return None
+        return []
     rows.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    return rows[0][2]
+    return [a for _, _, a in rows[: max(1, limit)]]
+
+
+def pick_delist_announcement(
+    anns: Iterable[dict[str, Any]],
+    *,
+    delist_date: str,
+) -> dict[str, Any] | None:
+    rows = rank_delist_announcements(anns, delist_date=delist_date, limit=1)
+    return rows[0] if rows else None
 
 
 def build_reason_row(case: dict[str, Any]) -> dict[str, Any]:
@@ -365,32 +383,48 @@ def build_reason_row(case: dict[str, Any]) -> dict[str, Any]:
 
     try:
         anns = fetch_announcements(code)
-        ann = pick_delist_announcement(anns, delist_date=case["delist_date"])
-        if not ann:
+        candidates = rank_delist_announcements(
+            anns, delist_date=case["delist_date"], limit=4
+        )
+        if not candidates:
             base["reason_error"] = "no_delist_announcement"
         else:
-            art_code = str(ann.get("art_code") or "")
-            text, text_source = fetch_announcement_text_with_source(art_code)
-            if text:
+            fallback: dict[str, Any] | None = None
+            chosen: dict[str, Any] | None = None
+            for ann in candidates:
+                art_code = str(ann.get("art_code") or "")
+                try:
+                    text, text_source = fetch_announcement_text_with_source(art_code)
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("公告正文获取失败 %s %s: %s", sym, art_code, exc)
+                    continue
+                if not text:
+                    continue
                 info = classify_reason(text)
-                dates = extract_dates(text)
-                base.update(info)
-                base.update(dates)
-                base.update(
-                    {
-                        "reason_text": text[:20000],
-                        "reason_source": text_source,
-                        "art_code": art_code or None,
-                        "announcement_title": ann.get("title"),
-                        "announcement_url": f"https://data.eastmoney.com/notices/detail/{code}/{art_code}.html",
-                        "notice_date": _iso_date(ann.get("notice_date")),
-                    }
-                )
+                payload = {
+                    **info,
+                    **extract_dates(text),
+                    "reason_text": text[:20000],
+                    "reason_source": text_source,
+                    "art_code": art_code or None,
+                    "announcement_title": ann.get("title"),
+                    "announcement_url": f"https://data.eastmoney.com/notices/detail/{code}/{art_code}.html",
+                    "notice_date": _iso_date(ann.get("notice_date")),
+                    "reason_error": None,
+                }
+                if info["reason_code"] != "other":
+                    chosen = payload
+                    break
+                if fallback is None:
+                    fallback = payload
+            chosen = chosen or fallback
+            if chosen:
+                base.update(chosen)
                 return base
             base["reason_error"] = "empty_announcement_text"
-            base["art_code"] = art_code or None
-            base["announcement_title"] = ann.get("title")
-            base["notice_date"] = _iso_date(ann.get("notice_date"))
+            base["art_code"] = str(candidates[0].get("art_code") or "") or None
+            base["announcement_title"] = candidates[0].get("title")
+            base["notice_date"] = _iso_date(candidates[0].get("notice_date"))
     except Exception as exc:  # noqa: BLE001
         logger.warning("退市原因回补失败 %s: %s", sym, exc)
         base["reason_error"] = str(exc)[:300]

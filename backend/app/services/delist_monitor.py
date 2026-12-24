@@ -26,6 +26,17 @@ from app.services.financial_sync import get_financial_df
 logger = logging.getLogger(__name__)
 
 SNAPSHOT_VERSION = "v3"
+
+_REASON_DESC = {
+    "face_value": "连续 20 个交易日收盘价低于 1 元",
+    "market_cap": "连续 20 个交易日总市值低于交易所红线",
+    "financial": "净利润/营收/净资产或审计意见触及财务类退市",
+    "major_violation": "欺诈发行或重大信息披露违法强制退市",
+    "compliance": "未按期披露年报或规范类整改未完成",
+    "merger": "吸收合并、重组或换股导致终止上市",
+    "active": "股东大会决议等主动终止上市",
+    "other": "公告未给出可识别原因",
+}
 SNAPSHOT_FILE = "snapshot.parquet"
 META_FILE = "meta.json"
 
@@ -1075,6 +1086,20 @@ def detail(data_dir: Path | str, symbol: str) -> dict:
     }
 
 
+def _reason_rows(data_dir: Path) -> dict[str, dict]:
+    """已退市原因回补表；缺失时返回空字典，页面按“未收录”展示。"""
+    path = data_dir / "delist" / "reasons.parquet"
+    if not path.exists():
+        return {}
+    cols = [
+        "symbol", "reason_code", "reason_label", "reason_type", "reason_tags",
+        "reason_source", "announcement_title", "announcement_url", "notice_date",
+    ]
+    df = pl.read_parquet(path)
+    cols = [c for c in cols if c in df.columns]
+    return {str(r["symbol"]): r for r in df.select(cols).iter_rows(named=True)}
+
+
 def cases(data_dir: Path | str, *, year: int | None = None, board: str = "") -> dict:
     data_dir = Path(data_dir)
     path = data_dir / "universe_delisted.parquet"
@@ -1089,17 +1114,30 @@ def cases(data_dir: Path | str, *, year: int | None = None, board: str = "") -> 
         df = df.filter(pl.col("symbol").map_elements(lambda s: board_of(str(s)) == board, return_dtype=pl.Boolean))
     df = df.sort("delist_date", descending=True)
     active = _latest_symbols(data_dir) if not df.is_empty() else set()
+    reasons = _reason_rows(data_dir)
     items = []
     for r in df.iter_rows(named=True):
         sym = str(r.get("symbol"))
         # 退市清单有误记（如 601059 信达证券仍正常交易），以最新行情为准。
         if sym in active:
             continue
+        ddate = _s(r.get("delist_date"))
+        why = reasons.get(sym) or {}
+        code = why.get("reason_code")
         items.append({
             "symbol": sym,
             "name": r.get("name"),
             "board": board_of(sym),
             "listing_date": _s(r.get("listing_date")),
-            "delist_date": _s(r.get("delist_date")),
+            "delist_date": ddate,
+            "reason_code": code,
+            "reason_label": why.get("reason_label") or "未收录",
+            "reason_desc": _REASON_DESC.get(code or "", "未匹配到终止上市公告"),
+            "reason_type": why.get("reason_type"),
+            "reason_tags": why.get("reason_tags") or [],
+            "reason_source": why.get("reason_source"),
+            "announcement_title": why.get("announcement_title"),
+            "announcement_url": why.get("announcement_url"),
+            "notice_date": why.get("notice_date"),
         })
     return {"ok": True, "total": len(items), "items": items}
