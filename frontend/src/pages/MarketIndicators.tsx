@@ -208,23 +208,34 @@ function ReadoutStrip({ heat, cold, signal, level, count, updatedAt }: {
   updatedAt?: string | null
 }) {
   const color = LEVEL_COLOR[level]
+  const explain = '各指标近 5 年分位按冷热方向归一后的均值'
   return (
-    <div className={`${cardCls} p-4`}>
+    <div className={`${cardCls} px-4 py-3`}>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div className="min-w-[9rem]">
-          <div className="text-[10px] uppercase tracking-wide text-muted">
+        <div className="flex items-center gap-1.5">
+          <span className="whitespace-nowrap text-[11px] font-medium text-secondary">
             逃顶抄底共振读数
-          </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-semibold" style={{ color }}>
-              {signal}
-            </span>
-            <span className="text-[10px] text-muted">{count} 项合成</span>
-          </div>
+          </span>
+          <span className="inline-flex cursor-help text-muted/70" title={explain}>
+            <Info className="h-3 w-3" aria-label={explain} />
+          </span>
         </div>
 
-        <div className="min-w-[16rem] flex-1">
-          <div className="relative h-2.5 overflow-hidden rounded-full bg-base ring-1 ring-border/60">
+        <div className="flex items-baseline gap-2">
+          <span className="text-2xl font-semibold leading-none" style={{ color }}>
+            {signal}
+          </span>
+          <span className="whitespace-nowrap text-[10px] text-muted">{count} 项合成</span>
+          <span className="whitespace-nowrap text-[10px] tabular-nums text-muted">
+            热 <span className="font-medium text-foreground/80">{fmt(heat, 0)}</span>
+            <span className="mx-1 text-border">/</span>
+            冷 <span className="font-medium text-foreground/80">{fmt(cold, 0)}</span>
+          </span>
+        </div>
+
+        <div className="flex min-w-[15rem] flex-1 items-center gap-2">
+          <span className="shrink-0 text-[10px] tabular-nums text-muted">冰点 0</span>
+          <div className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-base ring-1 ring-border/60">
             <div className="absolute inset-y-0 left-0 w-[20%] bg-blue-600/25" />
             <div className="absolute inset-y-0 right-0 w-[20%] bg-rose-500/25" />
             <div
@@ -232,19 +243,7 @@ function ReadoutStrip({ heat, cold, signal, level, count, updatedAt }: {
               style={{ left: `calc(${heat}% - 1.5px)`, backgroundColor: color }}
             />
           </div>
-          <div className="mt-1.5 flex justify-between text-[10px] tabular-nums text-muted">
-            <span>冰点 0</span>
-            <span className="text-foreground/80">
-              热 <span className="font-semibold">{fmt(heat, 0)}</span> / 冷{' '}
-              <span className="font-semibold">{fmt(cold, 0)}</span>
-            </span>
-            <span>过热 100</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1 text-[10px] leading-relaxed text-muted">
-          <Info className="h-3 w-3 shrink-0" />
-          <span>各指标近 5 年分位按冷热方向归一后的均值</span>
+          <span className="shrink-0 text-[10px] tabular-nums text-muted">过热 100</span>
         </div>
 
         {updatedAt && (
