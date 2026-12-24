@@ -139,6 +139,16 @@ def get_stats(request: Request):
     return out
 
 
+@router.get("/symbols")
+def get_symbols(request: Request):
+    """图谱可读标的清单：空态热门卡只展示这些股票，避免点进去 404。"""
+    _require_financial(request.app.state.capabilities)
+    out = equity_graph.list_symbols(_data_dir(request))
+    if not out.get("ok"):
+        raise HTTPException(503, out.get("reason") or "股权图谱不可用")
+    return out
+
+
 @router.post("/rebuild")
 def rebuild(request: Request, period: str | None = None, _: dict = Depends(require_admin)):
     """管理员重建图谱（实控人快照缺失时先跑 CLI --sync-controllers）。"""

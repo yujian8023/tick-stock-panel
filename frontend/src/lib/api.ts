@@ -5273,6 +5273,7 @@ export const api = {
   },
 
   equityStats: () => request<EquityStats>('/api/equity/stats'),
+  equitySymbols: () => request<{ ok: boolean; total: number; symbols: string[] }>('/api/equity/symbols'),
 
   equityHolder: (params: { key?: string; name?: string; limit?: number }) => {
     const q = new URLSearchParams()

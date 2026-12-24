@@ -2150,6 +2150,31 @@ def query_holder_path(
     }
 
 
+def list_symbols(data_dir: Path) -> dict:
+    """图谱中有读口的股票：有实控人或有任意关联边的 symbol 去重列表。
+
+    空态热门卡只展示这份清单里的标的，避免点进去直接 404「无股权关联数据」。
+    只读 graph.sqlite，不重算关系。
+    """
+    con = _db(data_dir)
+    if con is None:
+        return {"ok": False, "reason": "graph.sqlite 不存在"}
+    try:
+        rows = con.execute(
+            "SELECT symbol FROM ("
+            "  SELECT symbol_a AS symbol FROM stock_peer"
+            "  UNION SELECT symbol_b FROM stock_peer"
+            "  UNION SELECT symbol FROM stock_controller"
+            ") ORDER BY symbol"
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {"ok": False, "reason": "图谱表缺失，请重建"}
+    finally:
+        con.close()
+    symbols = [str(r[0]) for r in rows if r and r[0]]
+    return {"ok": True, "total": len(symbols), "symbols": symbols}
+
+
 def graph_stats(data_dir: Path) -> dict:
     """覆盖统计：meta.json + sqlite 实时计数。"""
     meta = {}

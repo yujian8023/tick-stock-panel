@@ -30,6 +30,7 @@ from app.services.equity_graph import (
     explain,
     group_anchors,
     graph_stats,
+    list_symbols,
     query_groups,
     query_holder,
     query_holder_path,
@@ -367,6 +368,12 @@ def test_query_layer(tmp_path):
     assert st["pairs"] == 3
     assert st["by_layer"] == {"holder": 3}
     assert st["nodes"] == 2
+
+    # 空态热门卡：只返回有图谱读口的标的（union peer 两端 + 实控人）
+    syms = list_symbols(root)
+    assert syms["ok"] is True
+    assert syms["total"] == 3
+    assert set(syms["symbols"]) == {"600519.SH", "600036.SH", "601318.SH"}
 
     missing = query_symbol(tmp_path / "nope", "600519.SH")
     assert missing["ok"] is False

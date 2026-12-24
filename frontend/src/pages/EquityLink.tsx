@@ -15,6 +15,7 @@ import {
   Building2,
   ChevronRight,
   Filter,
+  Flame,
   Info,
   Loader2,
   Lock,
@@ -33,8 +34,9 @@ import { useCapabilities, useCapabilityMatrix, useIsAdmin } from '@/lib/useShare
 import { useLastStock } from '@/lib/useLastStock'
 import { routeCapUsable } from '@/lib/capability-labels'
 import { useFinancialStatus } from '@/lib/useFinancials'
-import { api, type EquityHolder, type EquityLayer, type EquityPeer } from '@/lib/api'
-import { fmtBigNum } from '@/lib/format'
+import { api, type EquityHolder, type EquityLayer, type EquityPeer, type LimitLadderStock } from '@/lib/api'
+import { fmtBigNum, fmtPct as fmtQuotePct, priceColorClass } from '@/lib/format'
+import { QK } from '@/lib/queryKeys'
 import { setPageContext } from '@/custom/assistant/store'
 
 const cardCls =
@@ -79,6 +81,48 @@ function fmtPct(v: number | null | undefined) {
 
 function fmtDay(v: string | null | undefined) {
   return v ? v.slice(0, 10) : '—'
+}
+
+/** 空态下方的热门入口：今日首板，按封单额/成交额排序，点击直接带入股权关联查询。 */
+function FirstBoardCard({ stock, onPick }: { stock: LimitLadderStock; onPick: () => void }) {
+  const name = stock.name ?? stock.symbol
+  const seal = stock.seal_money_yi
+  const amount = stock.amount_yi
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className="group flex min-w-0 flex-col rounded-lg border border-border/70 bg-elevated/25 p-2.5 text-left transition-colors hover:border-warning/45 hover:bg-warning/[0.06]"
+      title={`${name} ${stock.symbol}${stock.limit_reason ? ` · ${stock.limit_reason}` : ''}`}
+    >
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="truncate text-[12px] font-semibold text-foreground group-hover:text-warning">
+            {name}
+          </div>
+          <div className="mt-0.5 font-mono text-[10px] text-muted">{stock.symbol}</div>
+        </div>
+        <span className="shrink-0 rounded border border-warning/30 bg-warning/10 px-1 py-0.5 text-[9px] leading-none text-warning">
+          首板
+        </span>
+      </div>
+      <div className="mt-2 flex items-baseline justify-between gap-2">
+        <span className={`font-mono text-[13px] font-semibold tabular-nums ${priceColorClass(stock.change_pct)}`}>
+          {fmtQuotePct(stock.change_pct)}
+        </span>
+        <span className="truncate text-[10px] text-muted">
+          {seal != null
+            ? `封单 ${seal.toFixed(2)}亿`
+            : amount != null
+              ? `成交 ${amount.toFixed(2)}亿`
+              : '封单 —'}
+        </span>
+      </div>
+      {stock.limit_reason && (
+        <div className="mt-1 truncate text-[10px] leading-relaxed text-muted">{stock.limit_reason}</div>
+      )}
+    </button>
+  )
 }
 
 const chipCls = (on: boolean) =>
@@ -800,6 +844,45 @@ export function EquityLink() {
     enabled: hasFinancial && tab === 'groups',
   })
 
+  // 空态引导：复用涨停梯队接口的「首板」层，再用图谱可读标的清单过滤。
+  // 仅在没有选中标的时请求；选中后详情区已占满，用户不需要这份列表。
+  const hotBoard = useQuery({
+    queryKey: QK.limitLadder(),
+    queryFn: () => api.limitLadder(),
+    staleTime: 2 * 60_000,
+    enabled: hasFinancial && tab === 'stock' && !selected,
+  })
+
+  // 热门卡是「点进去能看关系」的入口，必须与图谱可读标的口径对齐；
+  // 否则首板里的小市值票可能一点就 404「无股权关联数据」。
+  const equityUniverse = useQuery({
+    queryKey: ['equity', 'symbols'],
+    queryFn: () => api.equitySymbols(),
+    staleTime: 30 * 60_000,
+    enabled: hasFinancial && tab === 'stock' && !selected,
+  })
+
+  const firstBoardStocks = useMemo(() => {
+    const tier = hotBoard.data?.tiers.find(t => t.boards === 1)
+    const symbols = new Set(equityUniverse.data?.symbols ?? [])
+    return (tier?.stocks ?? [])
+      .filter(s => (s.status === 'limit_up' || !s.status) && symbols.has(s.symbol))
+      .sort((a, b) =>
+        (b.seal_money_yi ?? -1) - (a.seal_money_yi ?? -1)
+        || (b.amount_yi ?? -1) - (a.amount_yi ?? -1)
+        || a.symbol.localeCompare(b.symbol),
+      )
+  }, [hotBoard.data, equityUniverse.data])
+  const firstBoardAll = useMemo(() => {
+    const tier = hotBoard.data?.tiers.find(t => t.boards === 1)
+    return (tier?.stocks ?? []).filter(s => s.status === 'limit_up' || !s.status)
+  }, [hotBoard.data])
+  const hotStocks = firstBoardStocks.slice(0, 12)
+  const limitUpTotal = hotBoard.data?.counts?.up ?? 0
+  const maxBoards = hotBoard.data?.tiers[0]?.boards ?? 0
+  const hotLoading = finLoading || hotBoard.isLoading || equityUniverse.isLoading
+  const hotError = hotBoard.isError || equityUniverse.isError
+
   const lk = linkage.data
   const strongCount = lk?.strong_total ?? 0
   const totalAll = lk?.peer_total_all ?? lk?.peer_total ?? 0
@@ -954,13 +1037,87 @@ export function EquityLink() {
             )}
           </div>
         ) : !selected ? (
-          <div className={cardCls}>
-            <EmptyState
-              icon={Network}
-              title="先选一只股票"
-              hint="输入代码或名称，查看它的实控人、实控人集团内其它标的、共同产业股东，以及最新一期十大股东。"
-            />
-          </div>
+          <>
+            <div className={cardCls}>
+              <EmptyState
+                icon={Network}
+                title="先选一只股票"
+                hint="输入代码或名称，查看它的实控人、实控人集团内其它标的、共同产业股东，以及最新一期十大股东。"
+              />
+            </div>
+
+            <div className={`${cardCls} mt-3 p-3`}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex min-w-0 items-start gap-2">
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warning/10">
+                    <Flame className="h-4 w-4 text-warning" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[13px] font-semibold text-foreground">热门个股</span>
+                      <span className="rounded border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[9px] leading-none text-warning">
+                        今日首板
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[10px] leading-relaxed text-muted">
+                      {hotLoading
+                        ? '正在读取今日涨停梯队…'
+                        : hotError
+                          ? '首板数据加载失败'
+                          : `报告日 ${fmtDay(hotBoard.data?.as_of)} · 首板 ${firstBoardAll.length} 只 · 图谱可查 ${firstBoardStocks.length} 只 · 涨停 ${limitUpTotal} 只${maxBoards > 0 ? ` · 最高 ${maxBoards} 板` : ''}`}
+                      {!hotLoading && !hotError && firstBoardStocks.length > hotStocks.length
+                        ? ` · 展示封单额前 ${hotStocks.length} 只`
+                        : ''}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/limit-ladder')}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-elevated/30 px-2 text-[10px] text-secondary transition-colors hover:border-accent/40 hover:text-accent"
+                >
+                  全部涨停梯队
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+
+              {hotLoading ? (
+                <div className="mt-3 flex items-center justify-center gap-2 rounded-lg border border-dashed border-border py-8 text-[11px] text-muted">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> 正在读取首板…
+                </div>
+              ) : hotError ? (
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-dashed border-border py-8 text-[11px] text-muted">
+                  首板数据加载失败
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hotBoard.refetch()
+                      equityUniverse.refetch()
+                    }}
+                    className="inline-flex items-center gap-1 text-accent hover:underline"
+                  >
+                    <RefreshCw className="h-3 w-3" /> 重试
+                  </button>
+                </div>
+              ) : hotStocks.length === 0 ? (
+                <div className="mt-3 rounded-lg border border-dashed border-border py-8 text-center text-[11px] text-muted">
+                  {firstBoardAll.length > 0
+                    ? '今日首板暂无可读股权关联的标的；可去「连板梯队」看完整结构，或直接搜索其它股票。'
+                    : '今日暂无首板数据，可能尚未更新；可稍后刷新，或去「连板梯队」看完整涨停结构。'}
+                </div>
+              ) : (
+                <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+                  {hotStocks.map(s => (
+                    <FirstBoardCard
+                      key={s.symbol}
+                      stock={s}
+                      onPick={() => pick(s.symbol, s.name ?? s.symbol)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
         ) : linkage.isLoading ? (
           <div className={`${cardCls} flex items-center justify-center gap-2 py-16 text-[11px] text-muted`}>
             <Loader2 className="h-4 w-4 animate-spin" /> 正在读取关联…
@@ -1131,7 +1288,9 @@ export function EquityLink() {
                         : strongOnly
                           ? '该股没有强关联；可打开「含资管线索」或关闭强关联'
                           : '当前筛选下没有关联股票，切回「全部」即可'
-                      : undefined
+                      : lk.controller.length > 0
+                        ? '该股暂无其它关联股票；已展示实控人与最新十大股东'
+                        : undefined
                   }
                 />
                 <div className="mt-2 flex items-start gap-1.5 border-t border-border/60 pt-2 text-[10px] leading-relaxed text-muted">
