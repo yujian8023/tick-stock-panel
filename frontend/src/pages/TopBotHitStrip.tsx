@@ -27,21 +27,19 @@ function HitHalf({
   const hit = hitKeys.length
   return (
     <div
-      className="min-w-[10.5rem]"
+      className="flex items-center gap-2.5"
       title={hit > 0 ? `命中：${names.join('、')}` : '当前没有指标落在极端档'}
     >
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[11px] text-muted">{label}</span>
-        <span className="text-lg font-semibold tabular-nums leading-none" style={{ color }}>
-          {hit}
-          <span className="text-xs font-normal text-muted"> / {total}</span>
-        </span>
-      </div>
-      <div className="mt-2 flex gap-1" aria-hidden>
+      <span className="whitespace-nowrap text-[11px] text-muted">{label}</span>
+      <span className="whitespace-nowrap text-lg font-semibold tabular-nums leading-none" style={{ color }}>
+        {hit}
+        <span className="text-xs font-normal text-muted"> / {total}</span>
+      </span>
+      <div className="flex gap-1" aria-hidden>
         {Array.from({ length: total }).map((_, i) => (
           <span
             key={i}
-            className="h-1.5 w-5 rounded-full transition-colors"
+            className="h-1.5 w-4 rounded-full transition-colors"
             style={{ background: i < hit ? color : 'hsl(var(--border))' }}
           />
         ))}
@@ -86,15 +84,33 @@ export function TopBotHitStrip({
 
   return (
     <div className={`${cardCls} px-4 py-3`}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <div className="flex items-center gap-1.5">
-          <span className="text-xs font-medium text-secondary">顶底命中</span>
+          <span className="whitespace-nowrap text-[11px] font-medium text-secondary">顶底命中</span>
           <span className="inline-flex cursor-help text-muted/70" title={explain}>
-            <Info className="h-3.5 w-3.5" aria-label={explain} />
+            <Info className="h-3 w-3" aria-label={explain} />
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <HitHalf
+          label="熊底击中"
+          color={BOT_COLOR}
+          hitKeys={bot.hit}
+          total={bot.total}
+          names={bot.names}
+        />
+
+        <div className="h-6 w-px bg-border" />
+
+        <HitHalf
+          label="牛顶击中"
+          color={TOP_COLOR}
+          hitKeys={top.hit}
+          total={top.total}
+          names={top.names}
+        />
+
+        <div className="ml-auto flex items-center gap-2">
           {updatedAt && (
             <div className="flex items-center gap-1 text-[10px] tabular-nums text-muted">
               <Clock className="h-3 w-3 shrink-0" />
@@ -114,26 +130,6 @@ export function TopBotHitStrip({
             />
           </button>
         </div>
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-7 gap-y-3">
-        <HitHalf
-          label="熊底击中"
-          color={BOT_COLOR}
-          hitKeys={bot.hit}
-          total={bot.total}
-          names={bot.names}
-        />
-
-        <div className="hidden h-10 w-px bg-border sm:block" />
-
-        <HitHalf
-          label="牛顶击中"
-          color={TOP_COLOR}
-          hitKeys={top.hit}
-          total={top.total}
-          names={top.names}
-        />
       </div>
 
       {showIndex && (
