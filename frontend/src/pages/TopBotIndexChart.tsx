@@ -9,6 +9,8 @@ const TOP_COLOR = '#e11d48'
 const BOT_COLOR = '#0284c7'
 const CANDLE_UP = '#C74040'
 const CANDLE_DOWN = '#2D9B65'
+/** 默认只展示最近约一年的交易日，时间轴仍覆盖传入的全部近5年数据。 */
+const DEFAULT_VISIBLE_BARS = 250
 
 function pctText(v: number | null | undefined) {
   if (v == null || !Number.isFinite(v)) return '—'
@@ -30,6 +32,10 @@ export function TopBotIndexChart({
 
   const option = useMemo(() => {
     const dates = rows.map(r => r.date)
+    const visibleBars = Math.min(DEFAULT_VISIBLE_BARS, dates.length)
+    const defaultStart = dates.length > visibleBars
+      ? Math.round(((dates.length - visibleBars) / dates.length) * 1000000) / 10000
+      : 0
     const candles = rows.map(r => [
       Number(r.open), Number(r.close), Number(r.low), Number(r.high),
     ])
@@ -74,7 +80,7 @@ export function TopBotIndexChart({
         {
           type: 'inside',
           xAxisIndex: [0, 1],
-          start: 0,
+          start: defaultStart,
           end: 100,
           minValueSpan: 20,
           zoomOnMouseWheel: true,
@@ -86,7 +92,7 @@ export function TopBotIndexChart({
           xAxisIndex: [0, 1],
           bottom: 6,
           height: 20,
-          start: 0,
+          start: defaultStart,
           end: 100,
           minValueSpan: 20,
           brushSelect: false,
@@ -226,7 +232,7 @@ export function TopBotIndexChart({
       ref={ref}
       className="h-[292px] w-full"
       role="img"
-      aria-label="上证指数近250个交易日日K线与顶底击中标记，可拖动底部时间轴缩放"
+      aria-label="上证指数近5年日K线与顶底击中标记，默认显示最近1年，可拖动底部时间轴缩放"
     />
   )
 }

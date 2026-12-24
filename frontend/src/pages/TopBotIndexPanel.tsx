@@ -7,8 +7,9 @@ import { TopBotIndexChart } from './TopBotIndexChart'
 import { buildHitMarkers } from './topbotHits'
 
 const SYMBOL = '000001.SH'
-const DAYS = 500
-const WINDOW = 250
+const HISTORY_DAYS = 1900
+const CHART_WINDOW = 1250
+const STATS_WINDOW = 250
 /** 同侧至少 2 个指标同时击中才画标记；单指标连续命中太密，会把 K 线糊满。 */
 const MIN_MARKER_HITS = 2
 
@@ -47,31 +48,36 @@ function Stat({
 /** 顶底命中条右侧展开区：上证日 K + 历史顶底击中峰值标记 */
 export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
   const indexQuery = useQuery({
-    queryKey: QK.indexDailyLast(SYMBOL, DAYS),
-    queryFn: () => api.indexDaily(SYMBOL, DAYS),
+    queryKey: QK.indexDailyLast(SYMBOL, HISTORY_DAYS),
+    queryFn: () => api.indexDaily(SYMBOL, HISTORY_DAYS),
     staleTime: 5 * 60 * 1000,
     retry: 1,
   })
 
   const historyQuery = useQuery({
-    queryKey: QK.topbotHistory(WINDOW),
-    queryFn: () => api.marketMetricsTopbotHistory(WINDOW),
+    queryKey: QK.topbotHistory(CHART_WINDOW),
+    queryFn: () => api.marketMetricsTopbotHistory(CHART_WINDOW),
     staleTime: 5 * 60 * 1000,
     retry: 1,
   })
 
-  const rows = useMemo(() => {
+  const chartRows = useMemo(() => {
     const raw = indexQuery.data?.rows ?? []
     return [...raw]
       .filter(r => r?.date != null && Number.isFinite(Number(r.close)))
       .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-      .slice(-WINDOW)
+      .slice(-CHART_WINDOW)
   }, [indexQuery.data])
 
+  const statsRows = useMemo(
+    () => chartRows.slice(-STATS_WINDOW),
+    [chartRows],
+  )
+
   const stats = useMemo(() => {
-    if (rows.length < 2) return null
-    const last = rows[rows.length - 1]
-    const prev = rows[rows.length - 2]
+    if (statsRows.length < 2) return null
+    const last = statsRows[statsRows.length - 1]
+    const prev = statsRows[statsRows.length - 2]
     const close = Number(last.close)
     const prevClose = Number(prev.close)
     const changePct =
@@ -81,7 +87,7 @@ export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
           ? (close / prevClose - 1) * 100
           : null
 
-    const closes = rows.map(r => Number(r.close)).filter(v => Number.isFinite(v))
+    const closes = statsRows.map(r => Number(r.close)).filter(v => Number.isFinite(v))
     const high250 = closes.length ? Math.max(...closes) : null
     const low250 = closes.length ? Math.min(...closes) : null
     const ma250 = closes.length
@@ -98,11 +104,11 @@ export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
       fromLow: low250 ? (close / low250 - 1) * 100 : null,
       maDev: ma250 ? (close / ma250 - 1) * 100 : null,
       asOf: String(last.date).slice(0, 10),
-      firstDate: String(rows[0].date).slice(0, 10),
+      firstDate: String(statsRows[0].date).slice(0, 10),
       lastDate: String(last.date).slice(0, 10),
-      count: rows.length,
+      count: statsRows.length,
     }
-  }, [rows])
+  }, [statsRows])
 
   const activeKeys = useMemo(() => new Set(metrics.map(m => m.key)), [metrics])
   const metricNames = useMemo(
@@ -170,25 +176,25 @@ export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
         </div>
 
         <span className="inline-flex items-center rounded-full border border-border px-2.5 py-1 text-[10px] text-muted">
-          拖动底部时间轴缩放
+          默认最近1年 · 拖动时间轴看近5年
         </span>
       </div>
 
       <div className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-4">
-        <Stat label="250日收盘高" value={fmt(stats.high250)} sub={`距高 ${fmtPct(stats.fromHigh)}`} subTone="down" />
-        <Stat label="250日收盘低" value={fmt(stats.low250)} sub={`距低 ${fmtPct(stats.fromLow)}`} />
+        <Stat label="近1年收盘高" value={fmt(stats.high250)} sub={`距高 ${fmtPct(stats.fromHigh)}`} subTone="down" />
+        <Stat label="近1年收盘低" value={fmt(stats.low250)} sub={`距低 ${fmtPct(stats.fromLow)}`} />
         <Stat label="年线 MA250" value={fmt(stats.ma250)} sub={`偏离 ${fmtPct(stats.maDev)}`} subTone={stats.maDev != null && stats.maDev < 0 ? 'down' : 'up'} />
         <div className="min-w-0">
-          <div className="text-[10px] text-muted">区间</div>
+          <div className="text-[10px] text-muted">近1年区间</div>
           <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
             {stats.firstDate.slice(2)} ~ {stats.lastDate.slice(2)}
           </div>
-          <div className="mt-0.5 text-[10px] tabular-nums text-muted">近 {stats.count} 个交易日</div>
+          <div className="mt-0.5 text-[10px] tabular-nums text-muted">{stats.count} 个交易日</div>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-muted">
-        <span>日K · 近 {stats.count} 个交易日</span>
+        <span>日K · 近5年 {chartRows.length} 个交易日 · 默认显示最近1年</span>
         <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500" />
@@ -202,7 +208,7 @@ export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
         </span>
       </div>
 
-      <TopBotIndexChart rows={rows} markers={markers} metricNames={metricNames} />
+      <TopBotIndexChart rows={chartRows} markers={markers} metricNames={metricNames} />
 
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-muted">
         <span>红涨绿跌；三角为连续击中区间的峰值日，不是买卖信号。</span>
