@@ -2,13 +2,16 @@ import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink, Loader2, RefreshCw } from 'lucide-react'
-import { api, type KlineRow } from '@/lib/api'
+import { api, type MarketMetricItem } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
+import { TopBotIndexChart } from './TopBotIndexChart'
+import { buildHitMarkers } from './topbotHits'
 
 const SYMBOL = '000001.SH'
 const DAYS = 500
 const WINDOW = 250
-const LINE_COLOR = '#f59e0b'
+/** 同侧至少 2 个指标同时击中才画标记；单指标连续命中太密，会把 K 线糊满。 */
+const MIN_MARKER_HITS = 2
 
 function fmt(v: number | null | undefined, digits = 2) {
   if (v == null || !Number.isFinite(v)) return '—'
@@ -42,84 +45,29 @@ function Stat({
   )
 }
 
-/** 近一年收盘走势，纯 SVG，避免在指标卡墙里再挂一个 ECharts 实例 */
-function IndexLine({ rows }: { rows: KlineRow[] }) {
-  const closes = rows
-    .map(r => Number(r.close))
-    .filter(v => Number.isFinite(v))
-    .slice(-WINDOW)
-
-  if (closes.length < 2) return null
-
-  const w = 1000
-  const h = 150
-  const min = Math.min(...closes)
-  const max = Math.max(...closes)
-  const span = max - min || 1
-  const points = closes.map((v, i) => {
-    const x = (i / (closes.length - 1)) * w
-    const y = h - ((v - min) / span) * h
-    return `${x.toFixed(2)},${y.toFixed(2)}`
-  })
-  const line = `M${points.join(' L')}`
-  const area = `${line} L${w},${h} L0,${h} Z`
-
-  return (
-    <svg
-      viewBox={`0 0 ${w} ${h}`}
-      preserveAspectRatio="none"
-      className="h-[120px] w-full sm:h-[150px]"
-      role="img"
-      aria-label="上证指数近250个交易日收盘走势"
-    >
-      <defs>
-        <linearGradient id="topbot-sh-index-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={LINE_COLOR} stopOpacity="0.22" />
-          <stop offset="100%" stopColor={LINE_COLOR} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {[0.25, 0.5, 0.75].map(p => (
-        <line
-          key={p}
-          x1="0"
-          x2={w}
-          y1={h * p}
-          y2={h * p}
-          stroke="currentColor"
-          strokeDasharray="2 5"
-          className="text-border"
-          vectorEffect="non-scaling-stroke"
-        />
-      ))}
-      <path d={area} fill="url(#topbot-sh-index-fill)" />
-      <path
-        d={line}
-        fill="none"
-        stroke={LINE_COLOR}
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  )
-}
-
-/** 顶底命中条右侧展开区：上证指数当前位置与近一年走势 */
-export function TopBotIndexPanel() {
-  const { data, isLoading, isError, refetch } = useQuery({
+/** 顶底命中条右侧展开区：上证日 K + 历史顶底击中峰值标记 */
+export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
+  const indexQuery = useQuery({
     queryKey: QK.indexDailyLast(SYMBOL, DAYS),
     queryFn: () => api.indexDaily(SYMBOL, DAYS),
     staleTime: 5 * 60 * 1000,
     retry: 1,
   })
 
+  const historyQuery = useQuery({
+    queryKey: QK.topbotHistory(WINDOW),
+    queryFn: () => api.marketMetricsTopbotHistory(WINDOW),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  })
+
   const rows = useMemo(() => {
-    const raw = data?.rows ?? []
+    const raw = indexQuery.data?.rows ?? []
     return [...raw]
       .filter(r => r?.date != null && Number.isFinite(Number(r.close)))
       .sort((a, b) => String(a.date).localeCompare(String(b.date)))
       .slice(-WINDOW)
-  }, [data])
+  }, [indexQuery.data])
 
   const stats = useMemo(() => {
     if (rows.length < 2) return null
@@ -134,8 +82,7 @@ export function TopBotIndexPanel() {
           ? (close / prevClose - 1) * 100
           : null
 
-    const win = rows.slice(-WINDOW)
-    const closes = win.map(r => Number(r.close)).filter(v => Number.isFinite(v))
+    const closes = rows.map(r => Number(r.close)).filter(v => Number.isFinite(v))
     const high250 = closes.length ? Math.max(...closes) : null
     const low250 = closes.length ? Math.min(...closes) : null
     const ma250 = closes.length
@@ -158,7 +105,17 @@ export function TopBotIndexPanel() {
     }
   }, [rows])
 
-  if (isLoading) {
+  const activeKeys = useMemo(() => new Set(metrics.map(m => m.key)), [metrics])
+  const metricNames = useMemo(
+    () => Object.fromEntries(metrics.map(m => [m.key, m.name])) as Record<string, string>,
+    [metrics],
+  )
+  const markers = useMemo(
+    () => buildHitMarkers(historyQuery.data?.rows ?? [], activeKeys, MIN_MARKER_HITS),
+    [historyQuery.data, activeKeys],
+  )
+
+  if (indexQuery.isLoading) {
     return (
       <div className="flex items-center gap-2 py-4 text-xs text-muted">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -167,13 +124,13 @@ export function TopBotIndexPanel() {
     )
   }
 
-  if (isError || !stats) {
+  if (indexQuery.isError || !stats) {
     return (
       <div className="flex flex-wrap items-center gap-2 py-4 text-xs text-muted">
         <span>上证指数暂不可用。</span>
         <button
           type="button"
-          onClick={() => void refetch()}
+          onClick={() => void indexQuery.refetch()}
           className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-1 text-[10px] text-secondary hover:bg-base"
         >
           <RefreshCw className="h-3 w-3" />
@@ -223,8 +180,8 @@ export function TopBotIndexPanel() {
       </div>
 
       <div className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-4">
-        <Stat label="250日高" value={fmt(stats.high250)} sub={`距高 ${fmtPct(stats.fromHigh)}`} subTone="down" />
-        <Stat label="250日低" value={fmt(stats.low250)} sub={`距低 ${fmtPct(stats.fromLow)}`} />
+        <Stat label="250日收盘高" value={fmt(stats.high250)} sub={`距高 ${fmtPct(stats.fromHigh)}`} subTone="down" />
+        <Stat label="250日收盘低" value={fmt(stats.low250)} sub={`距低 ${fmtPct(stats.fromLow)}`} />
         <Stat label="年线 MA250" value={fmt(stats.ma250)} sub={`偏离 ${fmtPct(stats.maDev)}`} subTone={stats.maDev != null && stats.maDev < 0 ? 'down' : 'up'} />
         <div className="min-w-0">
           <div className="text-[10px] text-muted">区间</div>
@@ -235,11 +192,34 @@ export function TopBotIndexPanel() {
         </div>
       </div>
 
-      <IndexLine rows={rows} />
-      <div className="flex items-center justify-between text-[10px] tabular-nums text-muted">
-        <span>{stats.firstDate}</span>
-        <span>收盘走势</span>
-        <span>{stats.lastDate}</span>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-muted">
+        <span>日K · 近 {stats.count} 个交易日</span>
+        <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500" />
+            顶击中
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-sky-600" />
+            底击中
+          </span>
+          <span>同侧 ≥{MIN_MARKER_HITS} 个指标</span>
+        </span>
+      </div>
+
+      <TopBotIndexChart rows={rows} markers={markers} metricNames={metricNames} />
+
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-muted">
+        <span>红涨绿跌；三角为连续击中区间的峰值日，不是买卖信号。</span>
+        {historyQuery.isError && (
+          <button
+            type="button"
+            onClick={() => void historyQuery.refetch()}
+            className="text-[10px] text-accent hover:underline"
+          >
+            击中标记暂不可用，重试
+          </button>
+        )}
       </div>
     </div>
   )

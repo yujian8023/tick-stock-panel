@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 from datetime import datetime
 from pathlib import Path
 
@@ -392,6 +393,60 @@ def build_overview(data_dir: str | Path) -> dict:
         "readout": readout,
         "coverage": {"rows": df.height, "start": str(rows[0]["date"]), "end": as_of},
     }
+
+
+def build_topbot_history(data_dir: str | Path, days: int = 250) -> dict:
+    """逐日「顶底命中」原料：各指标当日 5 年滚动分位 + 归一化分项原始值。
+
+    只回传最近 N 个交易日，前端用 `marketSignalTriggers.ts` 的同一套档位判定，
+    避免后端再维护一份阈值配置。返回的 pcts 与概览里的 `pct_roll` 同口径：
+    窗口为截至当日的最近 1,250 个有效值，最少 120 个样本。
+    """
+    df = load_metrics(data_dir)
+    if df.is_empty():
+        return {"as_of": None, "days": 0, "rows": []}
+
+    all_dates = [str(v) for v in df["date"].to_list()]
+    n = max(1, min(int(days), len(all_dates)))
+    targets = all_dates[-n:]
+    by_date = {d: {"date": d, "pcts": {}, "variants": {}} for d in targets}
+
+    for meta in METRICS:
+        key = meta["key"]
+        if key not in df.columns:
+            continue
+        pairs = [
+            (str(r["date"]), float(r[key]))
+            for r in df.select(["date", key]).to_dicts()
+            if r[key] is not None
+        ]
+        if not pairs:
+            continue
+        dates = [p[0] for p in pairs]
+        vals = [p[1] for p in pairs]
+        for d in targets:
+            i = bisect_right(dates, d) - 1
+            if i < 0 or dates[i] != d or i + 1 < MIN_SAMPLES:
+                by_date[d]["pcts"][key] = None
+                continue
+            win = vals[max(0, i - ROLL_WINDOW + 1):i + 1]
+            by_date[d]["pcts"][key] = int(round(100.0 * sum(1 for v in win if v <= vals[i]) / len(win)))
+
+        for spec in meta.get("variants", []):
+            vk = spec["key"]
+            if vk not in df.columns:
+                continue
+            vmap = {
+                str(r["date"]): r[vk]
+                for r in df.select(["date", vk]).to_dicts()
+                if r[vk] is not None
+            }
+            digits = int(spec.get("digits", 2))
+            for d in targets:
+                v = vmap.get(d)
+                by_date[d]["variants"][vk] = round(float(v), digits) if v is not None else None
+
+    return {"as_of": targets[-1], "days": len(targets), "rows": [by_date[d] for d in targets]}
 
 
 def build_series(data_dir: str | Path, key: str, start: str | None = None,

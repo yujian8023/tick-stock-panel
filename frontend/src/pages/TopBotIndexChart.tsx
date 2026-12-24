@@ -1,0 +1,193 @@
+import { useEffect, useMemo, useRef } from 'react'
+import * as echarts from 'echarts'
+import type { ECharts } from 'echarts'
+import type { KlineRow } from '@/lib/api'
+import { useChartTheme } from '@/lib/theme'
+import type { HitMarker } from './topbotHits'
+
+const TOP_COLOR = '#e11d48'
+const BOT_COLOR = '#0284c7'
+const CANDLE_UP = '#C74040'
+const CANDLE_DOWN = '#2D9B65'
+
+function pctText(v: number | null | undefined) {
+  if (v == null || !Number.isFinite(v)) return '—'
+  return `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`
+}
+
+/** 上证指数日 K + 顶底击中峰值标记。 */
+export function TopBotIndexChart({
+  rows,
+  markers,
+  metricNames,
+}: {
+  rows: KlineRow[]
+  markers: HitMarker[]
+  metricNames: Record<string, string>
+}) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const ct = useChartTheme()
+
+  const option = useMemo(() => {
+    const dates = rows.map(r => r.date)
+    const candles = rows.map(r => [
+      Number(r.open), Number(r.close), Number(r.low), Number(r.high),
+    ])
+    const volumes = rows.map(r => ({
+      value: Number(r.volume ?? 0),
+      itemStyle: { color: Number(r.close) >= Number(r.open) ? 'rgba(199,64,64,0.55)' : 'rgba(45,155,101,0.55)' },
+    }))
+    const rowByDate = new Map(rows.map(r => [r.date, r]))
+
+    const markPointData = markers.flatMap(m => {
+      const row = rowByDate.get(m.date)
+      if (!row) return []
+      const isTop = m.side === 'top'
+      return [{
+        coord: [m.date, isTop ? Number(row.high) : Number(row.low)],
+        value: m.count,
+        symbol: 'triangle',
+        symbolSize: 8,
+        symbolRotate: isTop ? 0 : 180,
+        itemStyle: { color: isTop ? TOP_COLOR : BOT_COLOR },
+        label: {
+          show: true,
+          position: isTop ? 'top' : 'bottom',
+          distance: 3,
+          formatter: `${isTop ? '顶' : '底'}${m.count}`,
+          color: isTop ? TOP_COLOR : BOT_COLOR,
+          fontSize: 9,
+          fontWeight: 600,
+        },
+      }]
+    })
+
+    return {
+      animation: false,
+      backgroundColor: 'transparent',
+      grid: [
+        { left: 46, right: 12, top: 16, height: 150 },
+        { left: 46, right: 12, top: 190, height: 34 },
+      ],
+      axisPointer: { link: [{ xAxisIndex: 'all' }] },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'cross' },
+        backgroundColor: ct.tooltipBg,
+        borderColor: ct.tooltipBorder,
+        textStyle: { color: ct.tooltipText, fontSize: 11 },
+        extraCssText: 'max-width:360px;white-space:normal;',
+        formatter: (params: any) => {
+          const list = Array.isArray(params) ? params : [params]
+          const p = list.find((x: any) => x.seriesType === 'candlestick')
+          if (!p) return ''
+          const row = rowByDate.get(String(p.axisValue))
+          if (!row) return ''
+          const lines = [
+            `<div style="font-weight:600;margin-bottom:3px">${row.date}</div>`,
+            `开 ${Number(row.open).toFixed(2)}　高 ${Number(row.high).toFixed(2)}`,
+            `低 ${Number(row.low).toFixed(2)}　收 ${Number(row.close).toFixed(2)}`,
+            `涨跌 ${pctText(row.change_pct)}`,
+          ]
+          const hits = markers.filter(m => m.date === row.date)
+          if (hits.length) {
+            lines.push(
+              `<div style="margin-top:3px;color:${TOP_COLOR}">击中：` +
+              hits.map(m => `${m.side === 'top' ? '顶' : '底'}${m.count}（${m.keys.map(k => metricNames[k] ?? k).join('、')}）`).join('；') +
+              '</div>',
+            )
+          }
+          return lines.join('<br/>')
+        },
+      },
+      xAxis: [
+        {
+          type: 'category',
+          data: dates,
+          boundaryGap: true,
+          axisLine: { lineStyle: { color: ct.border } },
+          axisTick: { show: false },
+          axisLabel: { show: false },
+          splitLine: { show: false },
+        },
+        {
+          type: 'category',
+          gridIndex: 1,
+          data: dates,
+          boundaryGap: true,
+          axisLine: { lineStyle: { color: ct.border } },
+          axisTick: { show: false },
+          axisLabel: {
+            color: ct.text,
+            fontSize: 9,
+            formatter: (v: string) => v.slice(5),
+            hideOverlap: true,
+          },
+          splitLine: { show: false },
+        },
+      ],
+      yAxis: [
+        {
+          scale: true,
+          splitNumber: 3,
+          axisLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: { color: ct.text, fontSize: 9, formatter: (v: number) => Number(v).toFixed(0) },
+          splitLine: { lineStyle: { color: ct.grid } },
+        },
+        {
+          gridIndex: 1,
+          scale: true,
+          axisLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: { show: false },
+          splitLine: { show: false },
+        },
+      ],
+      series: [
+        {
+          name: '日K',
+          type: 'candlestick',
+          data: candles,
+          itemStyle: {
+            color: CANDLE_UP,
+            color0: CANDLE_DOWN,
+            borderColor: CANDLE_UP,
+            borderColor0: CANDLE_DOWN,
+          },
+          markPoint: markPointData.length ? { data: markPointData, animation: false } : undefined,
+        },
+        {
+          name: '成交量',
+          type: 'bar',
+          xAxisIndex: 1,
+          yAxisIndex: 1,
+          data: volumes,
+          barWidth: '55%',
+        },
+      ],
+    }
+  }, [rows, markers, metricNames, ct])
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const chart: ECharts = echarts.init(el)
+    chart.setOption(option, true)
+    const ro = new ResizeObserver(() => chart.resize())
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      chart.dispose()
+    }
+  }, [option])
+
+  return (
+    <div
+      ref={ref}
+      className="h-[240px] w-full"
+      role="img"
+      aria-label="上证指数近250个交易日日K线与顶底击中标记"
+    />
+  )
+}

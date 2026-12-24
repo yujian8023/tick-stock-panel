@@ -29,6 +29,15 @@ def overview(request: Request):
     return market_metrics.build_overview(_data_dir(request))
 
 
+@router.get("/topbot-history")
+def topbot_history(
+    request: Request,
+    days: Annotated[int, Query(ge=30, le=1250, description="最近交易日数量")] = 250,
+):
+    """顶底命中的逐日原料：各指标滚动分位 + 分项原始值，供前端画历史击中标记。"""
+    return market_metrics.build_topbot_history(_data_dir(request), days)
+
+
 @router.get("/series")
 def series(
     request: Request,

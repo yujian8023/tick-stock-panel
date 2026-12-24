@@ -1,19 +1,15 @@
 import { useState } from 'react'
 import { ChevronDown, Clock, Info } from 'lucide-react'
 import type { MarketMetricItem } from '@/lib/api'
-import { SIGNAL_TRIGGERS, type SignalTrigger } from './marketSignalTriggers'
+import { SIGNAL_TRIGGERS } from './marketSignalTriggers'
 import { TopBotIndexPanel } from './TopBotIndexPanel'
+import { inBand } from './topbotHits'
 
 const cardCls =
   'rounded-card border border-border bg-surface/80 shadow-[0_1px_2px_hsl(var(--border)/0.4)] backdrop-blur-sm'
 
 const BOT_COLOR = '#0284c7'
 const TOP_COLOR = '#e11d48'
-
-/** 分档为闭开区间 [lo, hi)，最高档包含 100；落在任一带内都算该指标已发出信号 */
-function inBand(v: number, t: SignalTrigger) {
-  return t.bands.some(([lo, hi]) => v >= lo && (hi >= 100 ? v <= 100 : v < hi))
-}
 
 function HitHalf({
   label,
@@ -142,7 +138,7 @@ export function TopBotHitStrip({
 
       {showIndex && (
         <div id="topbot-index-panel" className="mt-3 border-t border-border/70 pt-3">
-          <TopBotIndexPanel />
+          <TopBotIndexPanel metrics={metrics} />
         </div>
       )}
     </div>

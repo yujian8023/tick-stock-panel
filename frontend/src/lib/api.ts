@@ -932,6 +932,17 @@ export interface MarketMetricsOverview {
   coverage: { rows: number; start: string; end: string } | null
 }
 
+/** 逐日顶底命中原料：pcts 为各指标当日 5 年滚动分位，variants 为分项原始值。 */
+export interface MarketTopBotHistory {
+  as_of: string | null
+  days: number
+  rows: {
+    date: string
+    pcts: Record<string, number | null>
+    variants?: Record<string, number | null>
+  }[]
+}
+
 export interface MarketMetricSeriesStats {
   value: number
   pct_roll: number | null
@@ -4633,6 +4644,8 @@ export const api = {
     if (end) params.set('end', end)
     return request<MarketMetricSeries>(`/api/market-metrics/series?${params.toString()}`)
   },
+  marketMetricsTopbotHistory: (days = 250) =>
+    request<MarketTopBotHistory>(`/api/market-metrics/topbot-history?days=${days}`),
   regimeRecompute: (start?: string, end?: string) => {
     const params = new URLSearchParams()
     if (start) params.set('start', start)
