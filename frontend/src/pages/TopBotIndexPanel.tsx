@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ExternalLink, Loader2, RefreshCw } from 'lucide-react'
+import { Loader2, RefreshCw } from 'lucide-react'
 import { api, type MarketMetricItem } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
 import { TopBotIndexChart } from './TopBotIndexChart'
@@ -170,13 +169,9 @@ export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
           </div>
         </div>
 
-        <Link
-          to={`/indices?symbol=${SYMBOL}`}
-          className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[10px] text-secondary transition-colors hover:bg-base hover:text-foreground"
-        >
-          打开指数页
-          <ExternalLink className="h-3 w-3" />
-        </Link>
+        <span className="inline-flex items-center rounded-full border border-border px-2.5 py-1 text-[10px] text-muted">
+          拖动底部时间轴缩放
+        </span>
       </div>
 
       <div className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-4">

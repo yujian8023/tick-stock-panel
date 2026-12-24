@@ -66,10 +66,49 @@ export function TopBotIndexChart({
       animation: false,
       backgroundColor: 'transparent',
       grid: [
-        { left: 46, right: 12, top: 16, height: 150 },
-        { left: 46, right: 12, top: 190, height: 34 },
+        { left: 46, right: 12, top: 12, height: 170 },
+        { left: 46, right: 12, top: 198, height: 36 },
       ],
       axisPointer: { link: [{ xAxisIndex: 'all' }] },
+      dataZoom: [
+        {
+          type: 'inside',
+          xAxisIndex: [0, 1],
+          start: 0,
+          end: 100,
+          minValueSpan: 20,
+          zoomOnMouseWheel: true,
+          moveOnMouseMove: true,
+          moveOnMouseWheel: false,
+        },
+        {
+          type: 'slider',
+          xAxisIndex: [0, 1],
+          bottom: 6,
+          height: 20,
+          start: 0,
+          end: 100,
+          minValueSpan: 20,
+          brushSelect: false,
+          showDetail: false,
+          handleSize: '150%',
+          moveHandleSize: 10,
+          borderColor: ct.border,
+          backgroundColor: 'transparent',
+          fillerColor: 'rgba(148,163,184,0.16)',
+          handleStyle: { color: ct.text, borderColor: ct.border },
+          moveHandleStyle: { color: ct.text },
+          textStyle: { color: ct.text, fontSize: 9 },
+          dataBackground: {
+            lineStyle: { color: ct.border },
+            areaStyle: { color: 'rgba(148,163,184,0.10)' },
+          },
+          selectedDataBackground: {
+            lineStyle: { color: '#f59e0b' },
+            areaStyle: { color: 'rgba(245,158,11,0.18)' },
+          },
+        },
+      ],
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'cross' },
@@ -185,9 +224,9 @@ export function TopBotIndexChart({
   return (
     <div
       ref={ref}
-      className="h-[240px] w-full"
+      className="h-[292px] w-full"
       role="img"
-      aria-label="上证指数近250个交易日日K线与顶底击中标记"
+      aria-label="上证指数近250个交易日日K线与顶底击中标记，可拖动底部时间轴缩放"
     />
   )
 }
