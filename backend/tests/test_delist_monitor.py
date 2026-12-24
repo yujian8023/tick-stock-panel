@@ -235,6 +235,10 @@ def test_build_snapshot_filters_delisted_and_marks_triggered(tmp_path: Path):
     rule_map = {r["id"]: r for r in d["rules"]}
     assert rule_map["T01"]["status"] == "已触及"
     assert rule_map["F03"]["status"] == "已触及"
+    # 快照要带营收红线，详情阈值才不是“—”
+    assert rule_map["F01"]["threshold"]["revenue_max"] == 3e8
+    # 未解析扣除后营收时不展示“扣除后 —”
+    assert "扣除后 —" not in rule_map["F01"]["note"]
 
 
 def test_classify_audit_nonstandard_single_and_two_years():

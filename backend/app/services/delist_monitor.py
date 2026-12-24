@@ -68,6 +68,19 @@ def _fmt_money(v) -> str:
     return f"{n:.0f}"
 
 
+def _f01_note(row: dict) -> str:
+    """F01 说明：只有解析到扣除后营收时才展示，避免出现“扣除后 —”。"""
+    parts = [f"营业收入 {_fmt_money(row.get('revenue_fy'))}"]
+    deducted = row.get("revenue_fy_deducted")
+    if deducted is not None:
+        parts.append(f"扣除后 {_fmt_money(deducted)}")
+        deduction = row.get("deduction_fy")
+        if deduction is not None:
+            parts.append(f"扣除项 {_fmt_money(deduction)}")
+    parts.append(f"净利润 {_fmt_money(row.get('np_fy'))}")
+    return "，".join(parts)
+
+
 def _s(v) -> str:
     return "" if v is None else str(v)[:10]
 
@@ -653,6 +666,7 @@ def build_snapshot(data_dir: Path | str) -> dict:
             "total_shares": shares,
             "total_mv": mv,
             "mv_line": m_line,
+            "revenue_line": r_line,
             "price_line": 1.0,
             "price_days_below_1": price_streak,
             "mv_days_below_line": mv_streak,
@@ -950,11 +964,7 @@ def detail(data_dir: Path | str, symbol: str) -> dict:
         "F01", "财务组合（年报）", "已触及" if row.get("combo_fy") else "未触及",
         {"revenue": row.get("revenue_fy_deducted") or row.get("revenue_fy"), "net_profit": row.get("np_fy")},
         {"revenue_max": row.get("revenue_line"), "net_profit_max": 0}, None, row.get("fy_period"),
-        (
-            f"营业收入 {_fmt_money(row.get('revenue_fy'))}，"
-            f"扣除后 {_fmt_money(row.get('revenue_fy_deducted'))}，"
-            f"净利润 {_fmt_money(row.get('np_fy'))}"
-        ),
+        _f01_note(row),
     )
     add(
         "F02", "财务组合（TTM）", "预警" if row.get("combo_ttm") else "未触及",
