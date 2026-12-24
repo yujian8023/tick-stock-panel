@@ -206,7 +206,11 @@ function RiskTable({ rows, onOpen }: { rows: DelistRow[]; onOpen: (row: DelistRo
                   {row.price_days_below_1} 日
                 </div>
                 <div className="text-[10px] text-muted">
-                  {row.price_days_below_1 >= 20 ? '已满 20 日' : `剩 ${row.price_days_remaining} 日`}
+                  {row.price_days_below_1 >= 20
+                    ? '已满 20 日'
+                    : row.price_locked
+                      ? `已锁定 · 上限 ${fmtPrice(row.price_lock_max)}`
+                      : `剩 ${row.price_days_remaining} 日`}
                 </div>
               </td>
               <td className="px-2 py-2 text-right tabular-nums">
@@ -419,7 +423,7 @@ export function DelistMonitor() {
         </div>
         <span className="min-w-0 truncate text-[10px] text-muted">
           {tab === 'monitor'
-            ? '首版覆盖面值、市值、成交量展示、年报财务组合、净资产；规范类/重大违法类待接公告'
+            ? '首版覆盖面值、市值、成交量展示、年报财务组合、净资产；剩余交易日涨停也回不到 1 元即判面值锁定'
             : '历史退市样本库，用于复盘规则提前量与误报'}
         </span>
       </div>
@@ -431,7 +435,7 @@ export function DelistMonitor() {
               <Card
                 label="已触发"
                 value={summary?.counts.triggered ?? '—'}
-                hint="已满足终止上市量化条件"
+                hint={summary?.price_locked ? `已满足条件；含面值锁定 ${summary.price_locked} 只` : '已满足终止上市量化条件'}
                 tone="text-danger"
                 active={level === 'triggered' && !near}
                 onClick={() => { setNear(''); setLevel('triggered'); resetPage() }}

@@ -30,6 +30,30 @@ def test_board_and_a_share_domain():
     assert dm.revenue_line("bj") is None
 
 
+def test_price_limit_pct_and_lock_math():
+    assert dm.price_limit_pct("main", False) == 0.10
+    assert dm.price_limit_pct("main", True) == 0.05
+    assert dm.price_limit_pct("gem", True) == 0.20
+    assert dm.price_limit_pct("star", True) == 0.20
+    assert dm.price_limit_pct("bj", False) == 0.30
+    # 0.26 连续 1 个 5% 涨停，分位四舍五入到 0.27，仍低于 1 元
+    assert dm.max_close_after_limit_ups(0.26, 1, 0.05) == 0.27
+    assert dm.max_close_after_limit_ups(0.45, 7, 0.10) == 0.89
+    assert dm.max_close_after_limit_ups(0.58, 5, 0.10) == 0.94
+    assert dm.max_close_after_limit_ups(0.50, 13, 0.05) == 0.96
+    assert dm.max_close_after_limit_ups(0.95, 1, 0.10) == 1.05
+
+
+def test_price_locked_promotes_to_triggered():
+    level, hits, tags = dm.classify(_m(price_streak=19, price_locked=True, price_lock_max=0.27))
+    assert level == "triggered"
+    assert "T01" in hits and "面值锁定" in tags
+    level, _, tags = dm.classify(_m(price_streak=13, price_locked=True, price_lock_max=0.89))
+    assert level == "triggered"
+    level, _, tags = dm.classify(_m(price_streak=16, price_gap=-0.35, price_locked=False))
+    assert level == "high" and "面值锁定" not in tags
+
+
 def test_streak_counts_tail_only():
     assert dm._streak([1.2, 0.9, 0.8, 0.7], 1.0) == 3
     assert dm._streak([0.9, 0.8, 1.2], 1.0) == 0

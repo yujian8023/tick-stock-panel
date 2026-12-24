@@ -307,6 +307,11 @@ export function DelistDetailDrawer({
                       剩余 {row.price_days_remaining} 日
                     </span>
                   </div>
+                  {row.price_locked && (
+                    <div className="mt-0.5 text-[10px] text-danger">
+                      按 {Math.round((row.price_limit_pct ?? 0) * 100)}% 涨停测算，最高 {fmtPrice(row.price_lock_max)} 元，已锁定
+                    </div>
+                  )}
                 </div>
                 <div className="rounded-md border border-border/70 bg-base/40 px-3 py-2">
                   <div className="text-[10px] text-muted">连续低于市值线</div>

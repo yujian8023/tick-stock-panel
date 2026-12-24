@@ -16,6 +16,7 @@ import json
 import logging
 from collections import Counter
 from datetime import date, datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 import polars as pl
@@ -107,6 +108,24 @@ def is_a_share(symbol: str) -> bool:
 
 def price_limit_days(board: str) -> int:
     return 60 if board == "bj" else 20
+
+
+def price_limit_pct(board: str, st: bool) -> float:
+    """当日涨停幅度：主板 ST 5%，主板 10%，创业板/科创板 20%，北交所 30%。"""
+    if board == "bj":
+        return 0.30
+    if board in ("gem", "star"):
+        return 0.20
+    return 0.05 if st else 0.10
+
+
+def max_close_after_limit_ups(close: float, days: int, pct: float) -> float:
+    """按每日涨停价（分位四舍五入）测算 days 个交易日后的最高收盘价。"""
+    price = Decimal(str(close))
+    step = Decimal(1) + Decimal(str(pct))
+    for _ in range(max(0, days)):
+        price = (price * step).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return float(price)
 
 
 def mv_line(board: str) -> float:
@@ -347,6 +366,7 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
     price_limit = m["price_limit"]
     mv_limit = m["mv_limit"]
     price_streak = m.get("price_streak") or 0
+    price_locked = bool(m.get("price_locked"))
     mv_streak = m.get("mv_streak") or 0
     halted = bool(m.get("halted"))
     st = bool(m.get("st"))
@@ -376,6 +396,8 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
     if price_streak:
         hits.append("T01")
         tags.append("面值")
+    if price_locked:
+        tags.append("面值锁定")
     if mv_streak:
         hits.append("T02")
         tags.append("市值")
@@ -411,6 +433,8 @@ def classify(m: dict) -> tuple[str, list[str], list[str]]:
 
     triggered = False
     if price_streak >= price_limit or mv_streak >= mv_limit:
+        triggered = True
+    if price_locked:
         triggered = True
     if fin_ok and combo_fy and combo_fy_prev:
         triggered = True
@@ -548,6 +572,14 @@ def build_snapshot(data_dir: Path | str) -> dict:
         price_streak = _streak(closes, 1.0)
         mv_streak = _streak(mv_series, m_line) if mv_series else 0
         halted = sym not in latest_syms
+        lock_pct = price_limit_pct(board, "ST" in str(inst.get("name") or "").upper())
+        lock_days = max(0, p_limit - price_streak)
+        price_lock_max = (
+            max_close_after_limit_ups(close, lock_days, lock_pct)
+            if close is not None and 0 < price_streak < p_limit
+            else None
+        )
+        price_locked = price_lock_max is not None and price_lock_max < 1.0
 
         vols = [v for v in s["volume"] if v is not None]
         vol_120 = sum(vols[-120:]) if vols else None
@@ -619,6 +651,8 @@ def build_snapshot(data_dir: Path | str) -> dict:
             "mv_limit": m_line,
             "revenue_line": r_line,
             "price_streak": price_streak,
+            "price_locked": price_locked,
+            "price_lock_max": price_lock_max,
             "mv_streak": mv_streak,
             "combo_fy": combo_fy,
             "combo_fy_prev": combo_fy_prev,
@@ -669,6 +703,9 @@ def build_snapshot(data_dir: Path | str) -> dict:
             "revenue_line": r_line,
             "price_line": 1.0,
             "price_days_below_1": price_streak,
+            "price_locked": price_locked,
+            "price_lock_max": price_lock_max,
+            "price_limit_pct": lock_pct,
             "mv_days_below_line": mv_streak,
             "price_days_remaining": max(0, p_limit - price_streak),
             "mv_days_remaining": max(0, p_limit - mv_streak),
@@ -727,6 +764,7 @@ def build_snapshot(data_dir: Path | str) -> dict:
         "universe": len(rows),
         "counts": {k: int(counts.get(k, 0)) for k in ("triggered", "high", "watch", "observe", "none")},
         "flagged": int(len(normal_df) - counts.get("none", 0)),
+        "price_locked": int(normal_df["price_locked"].sum()),
         "delisting": delisting_count,
         "audit": {
             "covered": int((normal_df["audit_opinion"].is_not_null()).sum()),
@@ -754,6 +792,13 @@ def load_snapshot(data_dir: Path | str) -> tuple[pl.DataFrame, dict]:
     # v1 快照没有整理期字段；旧文件按正常交易读取，重建后升级为 v2。
     if not df.is_empty() and "delist_status" not in df.columns:
         df = df.with_columns(pl.lit("normal").alias("delist_status"))
+    # v3 之前没有面值锁定字段；旧快照按未锁定读取，避免页面报错。
+    if not df.is_empty() and "price_locked" not in df.columns:
+        df = df.with_columns(
+            pl.lit(False).alias("price_locked"),
+            pl.lit(None, dtype=pl.Float64).alias("price_lock_max"),
+            pl.lit(None, dtype=pl.Float64).alias("price_limit_pct"),
+        )
     meta: dict = {}
     mp = _meta_path(data_dir)
     if mp.exists():
@@ -784,6 +829,7 @@ def summary(data_dir: Path | str) -> dict:
         "universe": len(df),
         "counts": counts,
         "flagged": int(len(normal) - counts["none"]),
+        "price_locked": int(normal["price_locked"].sum()) if not normal.is_empty() else 0,
         "delisting": int(len(df) - len(normal)),
         "near_price": int(near_price),
         "near_mv": int(near_mv),
@@ -945,11 +991,22 @@ def detail(data_dir: Path | str, symbol: str) -> dict:
         })
 
     price_streak = row.get("price_days_below_1") or 0
+    price_locked = bool(row.get("price_locked"))
     mv_streak = row.get("mv_days_below_line") or 0
+    price_days = 60 if row.get("board") == "bj" else 20
+    t01_status = "已触及" if (price_streak >= price_days or price_locked) else ("临界" if price_streak else "未触及")
+    t01_note = f"连续 {price_streak} 个交易日低于 1 元"
+    if price_locked:
+        pct = row.get("price_limit_pct")
+        pct_text = f"{pct * 100:.0f}%" if pct is not None else "涨停"
+        t01_note += (
+            f"；剩余 {row.get('price_days_remaining') or 0} 日按每日 {pct_text} 涨停测算，"
+            f"最高 {row.get('price_lock_max'):.2f} 元，仍低于 1 元，面值退市已锁定"
+        )
     add(
-        "T01", "面值退市", "已触及" if price_streak >= (20 if row.get("board") != "bj" else 60) else ("临界" if price_streak else "未触及"),
+        "T01", "面值退市", t01_status,
         row.get("close"), row.get("price_line"), row.get("price_gap_pct"),
-        row.get("as_of"), f"连续 {price_streak} 个交易日低于 1 元",
+        row.get("as_of"), t01_note,
     )
     add(
         "T02", "市值退市", "已触及" if mv_streak >= (20 if row.get("board") != "bj" else 60) else ("临界" if mv_streak else "未触及"),

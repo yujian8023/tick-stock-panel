@@ -6078,6 +6078,7 @@ export interface DelistSummary {
   universe: number
   counts: DelistCounts
   flagged: number
+  price_locked: number
   delisting: number
   near_price: number
   near_mv: number
@@ -6100,6 +6101,9 @@ export interface DelistRow {
   mv_line: number | null
   price_line: number | null
   price_days_below_1: number
+  price_locked: boolean
+  price_lock_max: number | null
+  price_limit_pct: number | null
   mv_days_below_line: number
   price_days_remaining: number
   mv_days_remaining: number

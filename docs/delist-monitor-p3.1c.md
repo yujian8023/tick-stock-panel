@@ -287,3 +287,46 @@ cd backend && uv run pytest -q tests/test_delist_audit.py \
   tests/test_delist_monitor.py tests/test_delist_deducted_revenue.py \
   tests/test_delist_backtest.py
 ```
+
+## 10. 面值退市提前锁定（2026-12-24）
+
+### 10.1 问题
+
+原逻辑只在“连续收盘价低于 1 元”天数达到 20 日（北交所 60 日）时判 T01 已触发。实际存在一类标的：连续天数还没满，但股价已经低到“剩余交易日每天按涨停价成交，也回不到 1 元”。这类标的退市结果已经锁定，继续标成“临界/高危”会低估风险。
+
+### 10.2 判定口径
+
+- 涨停幅度：主板 ST 5%，主板非 ST 10%，创业板/科创板 20%，北交所 30%。
+- 从最新收盘价起，对剩余交易日逐日按涨停价模拟，每日价格按分位四舍五入（`Decimal` + `ROUND_HALF_UP`），不用简单复利。
+- 仅当 `0 < 连续天数 < 20/60` 时测算；若剩余全部交易日涨停后的最高收盘价仍 `< 1.00`，置 `price_locked=true`。
+- `price_locked` 直接判为 `triggered`，并追加“面值锁定”标签；原有连续天数触发、停牌、退市整理期、财务类规则不变。
+- 列表“面值连续”列显示“已锁定 · 上限 X 元”，详情 T01 写明剩余天数、涨停幅度和测算上限。
+
+### 10.3 实测结果
+
+快照 `as_of=2026-12-24` 共锁定 6 只：
+
+| 代码 | 名称 | 现价 | 已连续 | 剩余 | 涨停幅度 | 涨停上限 | 原等级 → 新等级 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 000826.SZ | *ST启环 | 0.26 | 19 | 1 | 5% | 0.27 | triggered（F04）→ triggered |
+| 000838.SZ | *ST发展 | 0.35 | 11 | 9 | 5% | 0.54 | high → triggered |
+| 002146.SZ | 荣盛发展 | 0.45 | 13 | 7 | 10% | 0.89 | high → triggered |
+| 600537.SH | *ST亿晶 | 0.35 | 12 | 8 | 5% | 0.51 | high → triggered |
+| 600567.SH | 山鹰国际 | 0.58 | 15 | 5 | 10% | 0.94 | high → triggered |
+| 603359.SH | *ST东珠 | 0.50 | 7 | 13 | 5% | 0.96 | high → triggered |
+
+重建后汇总：`triggered 32 / high 133 / watch 44 / observe 19 / none 5359`，`price_locked=6`，`flagged=228`。
+
+### 10.4 复现与验证
+
+```bash
+# 重建快照（宿主机）
+cd backend && DATA_DIR=/Users/yujian/aicoding/aistock/tsp-data \
+  ./.venv/bin/python -c "from app.services.delist_monitor import build_snapshot; print(build_snapshot('/Users/yujian/aicoding/aistock/tsp-data'))"
+
+# 单测
+cd backend && uv run pytest -q tests/test_delist_monitor.py \
+  tests/test_delist_audit.py tests/test_delist_deducted_revenue.py tests/test_delist_backtest.py
+```
+
+本轮新增单测覆盖：涨停幅度分档、涨停价逐日模拟（0.26→0.27、0.45→0.89、0.50→0.96）、`price_locked` 升为 triggered 并带标签、未锁定不误升。
