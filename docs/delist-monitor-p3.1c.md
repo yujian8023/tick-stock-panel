@@ -205,3 +205,85 @@ cd backend && uv run pytest -q \
 - F01 说明改为按可用字段拼装：只有解析到扣除后营收时才显示「扣除后 / 扣除项」，不再出现「扣除后 —」。实测 `000826.SZ` 显示「营业收入 46.53亿，净利润 -30.89亿」；`000518.SZ` 显示「营业收入 3.44亿，扣除后 3.39亿，扣除项 497万，净利润 -4092万」。
 - 重建后快照：`as_of=2026-12-24`、`universe=5588`、`flagged=228`、`triggered=27`、`high=138`、`watch=44`、`observe=19`。
 - 页面验收：顶部卡片 27 / 138 / 46 / 11 / 228，列表 228 条 5 页，F04 标签与详情 F04「已触及/预警/未触及」均正常；单测 41 passed。
+
+## 9. P3-D：F04 精确率复核（2026-12-24）
+
+### 9.1 抽样口径
+
+从快照 v3 的 `rule_hits` 中筛出含 `F04` 的 85 只：`triggered=24`、`high=61`。全部 24 只 triggered 全查；61 只 high 用固定种子 `20261224` 抽 30 只；合计 54 只。
+
+独立证据链：
+
+- 结构化意见：`audit_market.parquet` 的 `opinion_type`（东方财富 F10）。
+- PDF 复核：取同一 `art_code` 的 2025 年报，重新跑 `classify_audit_opinion`。
+- 连续两年：仅对 `audit_bad_prev=true` 且 `triggered` 的样本，再解析上一年年报。
+
+脚本：`scripts/delist_f04_precision.py`，输出 `data/delist/f04_precision.json` 与 `f04_precision_sample.csv`。
+
+### 9.2 第一轮结果：92.6%，4 只不一致
+
+| 代码 | 名称 | 风险 | 结构化 | PDF | 原因 |
+| --- | --- | --- | --- | --- | --- |
+| 002193.SZ | ST如意 | triggered | 保留 | 标准 | PDF 解析误判 |
+| 002630.SZ | *ST华西 | triggered | 保留 | 保留 / 上年标准 | 上年 PDF 解析误判 |
+| 600180.SH | *ST瑞茂 | triggered | 无法表示 | 无法表示 / 上年标准 | 复核口径误用 |
+| 300338.SZ | *ST开元 | high | 保留 | 强调 | PDF 解析误判 |
+
+逐份核对原文后确认：结构化数据 4 只全部正确，问题都在 PDF 解析器和复核脚本。
+
+### 9.3 根因与修复
+
+1. **「非标准无保留意见」被当成标准意见**：`_classify_phrase` 先匹配 `"标准无保留"`，命中「非标准无保留意见」的前半段。002193 的董事会说明写「出具了非标准无保留意见审计报告」，财务报告表实际是「审计意见类型：保留意见」。
+2. **强调事项段抢在财务报告表之前**：300338 正文后部明确「审计意见类型：保留意见」，旧逻辑却取了前文的强调事项描述。002630 的 2024 年报同理。
+3. **复核脚本把 T01 触发的样本当成 F04 连续两年**：600180 `audit_bad_prev=false`，风险等级 triggered 来自面值退市 T01；旧脚本无条件要求 triggered 样本上一年也非标。
+
+修复：
+
+- `delist_audit.py` 新增 `_AUDIT_TYPE_RE` 与 `_audit_type_from_table`，优先读取年报「财务报告」节的「审计意见类型 + 类型词」，跳过前文「内部控制/内控」段落，取最后一个有效匹配。
+- `_classify_phrase` 增加「非标准无保留 → 强调事项」，并放在「标准无保留」之前。
+- `classify_audit_opinion` 命中审计意见类型表即返回，不再被董事会说明带偏。
+- 复核脚本只在 `risk_level=triggered` 且 `audit_bad_prev=true` 时解析上一年 PDF。
+- 新增 3 个单测：董事会说明与财务报告表冲突、非标准无保留、内控审计表不覆盖财务报告表。
+
+### 9.4 第二轮结果：100%
+
+修正后重跑 54 只样本：一致 54、不一致 0、不确定 0，**精确率 100.0%**。四只争议样本全部转为一致，`pdf_phrase` 均取自「审计意见类型」表（如 002193「审计意见类型：保留意见」、300338「审计意见类型：保留意见」）。
+
+结论：F04 实时池 85 只未发现误报；此前 7.4% 的差异全部来自 PDF 解析器和复核口径，不是结构化审计数据错误。
+
+### 9.5 历史样本重建
+
+用修正后的解析器重跑退市样本审计（104 只、204 行）：
+
+| 意见 | 修复前 | 修复后 |
+| --- | ---: | ---: |
+| 标准 | 73 | 68 |
+| 保留 | 55 | 53 |
+| 无法表示 | 44 | 48 |
+| 强调事项 | 31 | 34 |
+| 未识别 | 1 | 1 |
+
+回测 v4 重跑后 F04 指标不变：分母 28 只，T-60 11/28、T-20 11/28、T-10 21/27、最后交易日 21/27；F_ALL 仍为 28/28。说明解析修复纠正了历史样本标签，但没有改变退市样本的 F04 召回结论。
+
+实时快照 F04 使用结构化 `opinion_type`，本次修复不影响页面风险池 228 只；修复主要作用于 PDF 回补、退市样本审计和后续回测复现。
+
+### 9.6 复现
+
+```bash
+# 精确率复核（宿主机）
+cd backend && uv run python ../scripts/delist_f04_precision.py \
+  --data-dir /Users/yujian/aicoding/aistock/tsp-data --high-sample 30 --workers 3
+
+# 退市样本审计重建
+cd backend && DATA_DIR=/Users/yujian/aicoding/aistock/tsp-data \
+  uv run python ../scripts/delist_audit.py
+
+# 回测重建
+cd backend && DATA_DIR=/Users/yujian/aicoding/aistock/tsp-data \
+  uv run python ../scripts/delist_backtest.py
+
+# 单测
+cd backend && uv run pytest -q tests/test_delist_audit.py \
+  tests/test_delist_monitor.py tests/test_delist_deducted_revenue.py \
+  tests/test_delist_backtest.py
+```

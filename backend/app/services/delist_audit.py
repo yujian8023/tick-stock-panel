@@ -110,6 +110,9 @@ def _classify_phrase(phrase: str) -> str:
         return "adverse"
     if "无法表示意见" in phrase or "拒绝表示意见" in phrase:
         return "disclaimer"
+    # “非标准无保留意见”是强调事项段/持续经营段的常用抬头，不是保留意见。
+    if "非标准无保留" in phrase:
+        return "emphasis"
     if "保留意见" in phrase and "无保留意见" not in phrase:
         return "qualified"
     if "强调事项" in phrase or "持续经营重大不确定性" in phrase:
@@ -121,6 +124,40 @@ def _classify_phrase(phrase: str) -> str:
     if "未经审计" in phrase:
         return "unaudited"
     return "unknown"
+
+
+_AUDIT_TYPE_RE = re.compile(
+    r"审计意见类型[：:]?"
+    r"(标准无保留意见|带强调事项段的无保留意见|带持续经营重大不确定性段落的无保留意见"
+    r"|非标准无保留意见|保留意见|无法表示意见|否定意见)"
+)
+
+
+def _audit_type_from_table(compact: str) -> tuple[str, str] | None:
+    """从年报“第八节财务报告—审计报告”的审计意见类型表直接取类型。
+
+    这比全文找“出具了……审计报告”可靠：董事会说明、内控审计、上一年度
+    回顾都会重复出现意见字样，容易把“非标准无保留意见”误判成标准意见。
+    """
+    hits: list[tuple[str, str]] = []
+    for m in _AUDIT_TYPE_RE.finditer(compact):
+        context = compact[max(0, m.start() - 60) : m.start()].rsplit("。", 1)[-1]
+        if "内部控制" in context or "内控" in context:
+            continue
+        hits.append((m.group(1), m.group(0)))
+    if not hits:
+        return None
+    phrase = hits[-1][0]
+    code = {
+        "标准无保留意见": "standard",
+        "带强调事项段的无保留意见": "emphasis",
+        "带持续经营重大不确定性段落的无保留意见": "emphasis",
+        "非标准无保留意见": "emphasis",
+        "保留意见": "qualified",
+        "无法表示意见": "disclaimer",
+        "否定意见": "adverse",
+    }[phrase]
+    return code, phrase
 
 
 def _audit_section(text: str) -> str:
@@ -149,6 +186,17 @@ def classify_audit_opinion(text: str) -> dict[str, Any]:
     “否定意见”误当成财报意见。
     """
     c = _compact(text)
+    table = _audit_type_from_table(c)
+    if table:
+        code, phrase = table
+        return {
+            "opinion_type": code,
+            "opinion_label": _OPINION_LABELS[code],
+            "opinion_phrase": f"审计意见类型：{phrase}"[:200],
+            "is_standard": code == "standard",
+            "is_bad": code in _BAD,
+            "is_nonstandard": code in _NONSTANDARD,
+        }
     phrase = ""
     def _candidate(m: re.Match[str]) -> str | None:
         context = c[max(0, m.start() - 80) : m.start()].rsplit("。", 1)[-1]

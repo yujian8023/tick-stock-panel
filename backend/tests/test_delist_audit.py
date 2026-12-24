@@ -113,6 +113,35 @@ def test_classify_unknown_when_audit_body_missing():
     assert info["opinion_type"] == "unknown"
 
 
+def test_classify_prefers_audit_type_table_over_board_discussion():
+    """董事会说明先写“非标准无保留”，财务报告表里才是真正的保留意见。"""
+    text = (
+        "董事会对非标准审计报告相关情况的说明：公司2025年年度报告被出具了"
+        "非标准无保留意见审计报告。"
+        "第八节财务报告一、审计报告审计意见类型保留意见审计报告签署日期2026年04月27日"
+        "审计报告正文一、保留意见我们审计了公司财务报表。"
+    )
+    info = da.classify_audit_opinion(text)
+    assert info["opinion_type"] == "qualified"
+    assert info["is_bad"] is True
+
+
+def test_classify_nonstandard_unqualified_from_table_is_emphasis():
+    text = "第八节财务报告审计意见类型非标准无保留意见审计报告正文"
+    info = da.classify_audit_opinion(text)
+    assert info["opinion_type"] == "emphasis"
+    assert info["is_bad"] is False
+
+
+def test_classify_ignores_internal_control_audit_type_table():
+    text = (
+        "内部控制审计报告意见类型标准无保留意见。"
+        "第八节财务报告审计意见类型无法表示意见审计报告正文。"
+    )
+    info = da.classify_audit_opinion(text)
+    assert info["opinion_type"] == "disclaimer"
+
+
 def test_list_annual_reports_skips_summary_and_prefers_revision(monkeypatch):
     pages = {
         1: [
