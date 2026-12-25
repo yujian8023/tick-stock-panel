@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
@@ -174,6 +175,16 @@ def polars_price_limit_pct(
 def polars_is_risk_warning_name(name: pl.Expr) -> pl.Expr:
     """Return whether an instrument name contains the ST risk-warning marker."""
     return name.fill_null("").str.to_uppercase().str.contains("ST", literal=True)
+
+
+def limit_price(previous: float, limit_pct: float, *, up: bool) -> float:
+    """单值版交易所涨跌停价 (整数分 half-up), 与 :func:`polars_limit_price` 同口径。"""
+    if not math.isfinite(previous) or previous <= 0:
+        return float("nan")
+    sign = 1 if up else -1
+    numerator = int(round((1.0 + sign * limit_pct) * 100.0))
+    cents = int(math.floor(previous * 100.0 + 0.5))
+    return ((cents * numerator + 50) // 100) / 100.0
 
 
 def polars_limit_price(previous: pl.Expr, limit_pct: pl.Expr, *, up: bool) -> pl.Expr:

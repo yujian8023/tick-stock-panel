@@ -10,6 +10,7 @@ from app.api import kline
 from app.backtest.matrix import load_market_data_matrix_from_parquet
 from app.indicators import pipeline
 from app.price_limits import (
+    limit_price,
     numpy_limit_price,
     numpy_price_limit_matrix,
     polars_is_risk_warning_name,
@@ -113,6 +114,11 @@ def test_polars_and_numpy_limit_prices_use_identical_half_up_rounding():
         )["price"].to_numpy()
         numpy_values = numpy_limit_price(previous, limits, up=up)
         np.testing.assert_allclose(polars_values, numpy_values)
+        scalar_values = [
+            limit_price(prev, limit, up=up)
+            for prev, limit in zip(previous, limits, strict=True)
+        ]
+        np.testing.assert_allclose(scalar_values, numpy_values)
     assert numpy_limit_price(previous, limits, up=False)[0] == pytest.approx(17.96)
 
 
@@ -242,18 +248,15 @@ def _daily_limit_rows(current_close: float) -> pl.DataFrame:
 
 
 @pytest.mark.parametrize(
-    ("instrument_as_of", "expected"),
-    [
-        (date(2026, 7, 17), False),
-        (date(2026, 7, 20), True),
-        (None, True),
-    ],
+    "instrument_as_of",
+    [date(2026, 7, 17), date(2026, 7, 20), None],
 )
-def test_daily_limit_prices_require_matching_instrument_date(instrument_as_of, expected):
+def test_daily_limit_prices_reject_non_exact_authoritative_price(instrument_as_of):
+    """维表价与昨收推导价差一分钱也不能当权威价, 否则会漏判涨跌停。"""
     instrument_data = {
         "symbol": ["600001.SH"],
         "name": ["普通股"],
-        "limit_up": [10.90],
+        "limit_up": [11.01],
         "limit_down": [9.10],
     }
     if instrument_as_of is not None:
@@ -265,7 +268,8 @@ def test_daily_limit_prices_require_matching_instrument_date(instrument_as_of, e
         needed={"signal_limit_down"},
     )
 
-    assert result["signal_limit_down"][-1] is expected
+    # 收盘 9.10, 理论跌停价 9.00 → 不是跌停。
+    assert result["signal_limit_down"][-1] is False
     assert "_instrument_as_of" not in result.columns
 
 
@@ -331,7 +335,84 @@ def test_daily_limit_prices_ignore_zero_placeholder_and_match_realtime():
     assert mild["signal_limit_up"][-1] is realtime["signal_limit_up"][0]
 
 
-def test_realtime_limit_prices_ignore_stale_instrument_date():
+@pytest.mark.parametrize(
+    ("symbol", "name", "prev_close", "close", "stale_limit", "boards"),
+    [
+        ("600392.SH", "盛和资源", 14.23, 15.65, 15.96, 1),
+        ("002012.SZ", "凯恩股份", 5.18, 5.70, 5.71, 1),
+        ("002882.SZ", "金龙羽", 19.11, 21.02, 21.10, 1),
+        ("300340.SZ", "科恒股份", 6.84, 8.21, 8.29, 1),
+    ],
+)
+def test_daily_limit_prices_reject_stale_same_day_instrument_price(
+    symbol, name, prev_close, close, stale_limit, boards,
+):
+    """维表 as_of 是当天、值却是上一交易日涨停价时, 必须回退理论价。
+
+    2026-12-25 的真实事故: 盛和资源 15.96 = 12-23 收盘 14.51 x 1.1,
+    而当天理论涨停价是 14.23 x 1.1 = 15.65; 2% 相对容差把旧值放行,
+    导致收盘 15.65 的真涨停被判 false。
+    """
+    rows = pl.DataFrame({
+        "symbol": [symbol, symbol],
+        "date": [date(2026, 12, 24), date(2026, 12, 25)],
+        "open": [prev_close, close],
+        "high": [prev_close, close],
+        "low": [prev_close, close],
+        "close": [prev_close, close],
+        "raw_close": [prev_close, close],
+        "raw_high": [prev_close, close],
+        "raw_low": [prev_close, close],
+        "volume": [1000.0, 1000.0],
+    })
+    instruments = pl.DataFrame({
+        "symbol": [symbol],
+        "name": [name],
+        "limit_up": [stale_limit],
+        "limit_down": [prev_close * 0.9],
+        "as_of": [date(2026, 12, 25)],
+    })
+
+    result = pipeline.compute_limit_signals(
+        rows,
+        instruments,
+        needed={"signal_limit_up", "consecutive_limit_ups"},
+    )
+
+    assert result["signal_limit_up"][-1] is True
+    assert result["consecutive_limit_ups"][-1] == boards
+
+
+def test_realtime_limit_prices_reject_stale_same_day_instrument_price():
+    """实时路径与历史路径同守卫: 同日维表旧涨停价不能覆盖理论价。"""
+    rows = pl.DataFrame({
+        "symbol": ["600392.SH"],
+        "date": [date(2026, 12, 25)],
+        "open": [14.77],
+        "high": [15.65],
+        "low": [14.77],
+        "close": [15.65],
+        "raw_close": [15.65],
+        "raw_high": [15.65],
+        "raw_low": [14.77],
+        "_prev_close_raw": [14.23],
+        "volume": [955123.0],
+    })
+    instruments = pl.DataFrame({
+        "symbol": ["600392.SH"],
+        "name": ["盛和资源"],
+        "limit_up": [15.96],
+        "limit_down": [13.06],
+        "as_of": [date(2026, 12, 25)],
+    })
+
+    result = pipeline._compute_limit_signals_today(rows, instruments)
+
+    assert result["signal_limit_up"][0] is True
+    assert result["consecutive_limit_ups"][0] == 1
+
+
+def test_realtime_limit_prices_reject_non_exact_authoritative_price():
     today = date(2026, 7, 20)
     rows = pl.DataFrame({
         "symbol": ["600001.SH"],
@@ -349,9 +430,10 @@ def test_realtime_limit_prices_ignore_stale_instrument_date():
     instruments = pl.DataFrame({
         "symbol": ["600001.SH"],
         "name": ["普通股"],
-        "limit_up": [10.90],
+        "limit_up": [11.00],
+        # 与昨收推导的 9.00 差 0.10, 即使 as_of 是当天也不能采信。
         "limit_down": [9.10],
-        "as_of": [date(2026, 7, 17)],
+        "as_of": [today],
     })
 
     result = pipeline._compute_limit_signals_today(rows, instruments)

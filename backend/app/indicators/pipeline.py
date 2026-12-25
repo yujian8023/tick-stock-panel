@@ -44,6 +44,13 @@ from app.share_capital import apply_historical_float_shares, load_share_history
 
 logger = logging.getLogger(__name__)
 
+# 维表有限涨跌停价只在「与理论价分毫不差(允许 0.1 分浮点误差)」时采用。
+# 上游 9:10 的 ext.limit_up/limit_down 可能仍是上一交易日的价格, 而 as_of 已写成
+# 当天; 若用 2% 相对容差, 上一日涨跌幅 <2% 的标的会把旧涨停价当今日权威价, 导致
+# 当日真涨停被判 false (盛和资源 600392 2026-12-25: 15.96 vs 15.65, 差 1.98%)。
+# 理论价由昨收 + 板块涨跌幅整数分算术得到, 与交易所价应完全一致; 不一致即不可信。
+_AUTHORITATIVE_PRICE_MAX_DEVIATION = 0.001
+
 
 # ── 自定义信号缓存 ─────────────────────────────────────
 # 从 data/user_data/custom_signals/*.json 加载并编译为 Polars 表达式。
@@ -879,11 +886,9 @@ def compute_limit_signals(
     # 生效涨跌停价: 维表日期与行情日期一致时使用权威值, 否则使用理论价。
     # 旧版维表没有 as_of, 保持仅在最新行情日使用权威值的兼容行为。
     _SENTINEL = 10000.0
-    # 权威价合理性容差: 权威涨停/跌停价应≈理论价(板块 pct 整数算术)。数据源脏值
-    # (如昨收/参考价被误填进 limit_up、复权错位) 会偏离 >2%, 此时回退理论价——
-    # 否则 effective 权威价=昨收会让 raw_close >= 昨收-0.005 恒成立, 红盘股全被判涨停
-    # (连板梯队虚增)。与 0/哨兵占位守卫同精神: 只有可信的权威价才采用。
-    _AUTHORITATIVE_TOLERANCE = 0.02
+    # 权威价只在分毫不差时采用。数据源脏值/上一交易日残留值即使只差 1 分钱,
+    # 也会让「收盘=理论涨停价」的标的漏判 (凯恩股份 002012 2026-12-25:
+    # 5.71 vs 5.70), 因此不能用百分比容差。
     if "_instrument_as_of" in df.columns:
         authoritative_date = (
             pl.col("_instrument_as_of") == pl.col("date").cast(pl.Date, strict=False)
@@ -900,7 +905,7 @@ def compute_limit_signals(
             & (pl.col("limit_up") > 0)
             & (pl.col("limit_up") < _SENTINEL)
             & ((pl.col("limit_up") - pl.col("_theoretical_limit_up")).abs()
-               <= pl.col("_theoretical_limit_up") * _AUTHORITATIVE_TOLERANCE)
+               <= _AUTHORITATIVE_PRICE_MAX_DEVIATION)
         ).then(pl.col("limit_up")).otherwise(pl.col("_theoretical_limit_up"))
     else:
         effective_limit_up = pl.col("_theoretical_limit_up")
@@ -911,7 +916,7 @@ def compute_limit_signals(
             & (pl.col("limit_down") > 0)
             & (pl.col("limit_down") < _SENTINEL)
             & ((pl.col("limit_down") - pl.col("_theoretical_limit_down")).abs()
-               <= pl.col("_theoretical_limit_down") * _AUTHORITATIVE_TOLERANCE)
+               <= _AUTHORITATIVE_PRICE_MAX_DEVIATION)
         ).then(pl.col("limit_down")).otherwise(pl.col("_theoretical_limit_down"))
     else:
         effective_limit_down = pl.col("_theoretical_limit_down")
@@ -2438,10 +2443,8 @@ def _compute_limit_signals_today(df: pl.DataFrame, instruments: pl.DataFrame) ->
     # 维表过期或价格缺失时回退自算理论价。旧版无 as_of 维表保持兼容。
     # 哨兵阈值 10000 用于识别 "新股无涨跌停限制" 的占位值 (实际涨停价不可能上万)。
     _SENTINEL = 10000.0
-    # 权威价合理性容差(与历史路径 _compute_limit_signals 同守卫): 权威涨停/跌停价
-    # 应≈理论价(板块 pct 整数算术)。数据源脏值(昨收/参考价被误填进 limit_up) 会偏离
-    # >2%, 此时不视为权威价、回退理论价——否则 effective=昨收 → 红盘股全被判涨停。
-    _AUTHORITATIVE_TOLERANCE = 0.02
+    # 权威价只在分毫不差时采用; 与历史路径同守卫。不能用百分比容差, 否则
+    # 上一交易日残留价 (即使只差 1 分钱) 会把真涨停判成 false。
     authoritative_date = (
         pl.col("_instrument_as_of") == trade_date.cast(pl.Date, strict=False)
         if "_instrument_as_of" in df.columns
@@ -2457,7 +2460,7 @@ def _compute_limit_signals_today(df: pl.DataFrame, instruments: pl.DataFrame) ->
             & (pl.col("limit_up") > 0)
             & (pl.col("limit_up") < _SENTINEL)
             & ((pl.col("limit_up") - limit_up_price).abs()
-               <= limit_up_price * _AUTHORITATIVE_TOLERANCE)
+               <= _AUTHORITATIVE_PRICE_MAX_DEVIATION)
         )
         no_price_limit = (
             authoritative_date
@@ -2476,7 +2479,7 @@ def _compute_limit_signals_today(df: pl.DataFrame, instruments: pl.DataFrame) ->
             & (pl.col("limit_down") > 0)
             & (pl.col("limit_down") < _SENTINEL)
             & ((pl.col("limit_down") - limit_down_price).abs()
-               <= limit_down_price * _AUTHORITATIVE_TOLERANCE)
+               <= _AUTHORITATIVE_PRICE_MAX_DEVIATION)
         )
         effective_limit_down = pl.when(
             has_authoritative_down

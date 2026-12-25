@@ -8,11 +8,19 @@ Starter+ 盘后可用 quotes.get(universes) 顺便补充 name。
 from __future__ import annotations
 
 import logging
+import math
 from datetime import date
 from pathlib import Path
 
 import polars as pl
 
+from app.price_limits import (
+    is_no_limit_day,
+    is_risk_warning_name,
+    limit_price,
+    parse_listing_date,
+    price_limit_pct,
+)
 from app.services.fs_utils import atomic_write_parquet
 from app.tickflow.client import get_client
 
@@ -44,6 +52,113 @@ def _flatten_instruments(items: list[dict]) -> list[dict]:
     return rows
 
 
+def _previous_close_map(data_dir: Path, as_of: date) -> dict[str, float]:
+    """读取 as_of 之前最近一个交易日分区的收盘价。
+
+    只读一个单日分区, 避免扫描全历史。as_of 当天若已有日K(盘后重跑),
+    必须排除, 否则会用当日收盘算当日涨跌停, 把当天涨停价算成下一日。
+    """
+    root = data_dir / "kline_daily"
+    candidates: list[tuple[date, Path]] = []
+    for part in root.glob("date=*"):
+        try:
+            day = date.fromisoformat(part.name[5:])
+        except ValueError:
+            continue
+        if day < as_of:
+            candidates.append((day, part / "part.parquet"))
+    if not candidates:
+        return {}
+    latest = max(candidates, key=lambda item: item[0])[1]
+    try:
+        df = pl.read_parquet(latest, columns=["symbol", "close"])
+    except Exception as e:  # noqa: BLE001
+        logger.warning("读取前一交易日收盘价失败(%s): %s", latest, e)
+        return {}
+    result: dict[str, float] = {}
+    for symbol, close in df.iter_rows():
+        try:
+            value = float(close)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(value) and value > 0:
+            result[str(symbol)] = value
+    return result
+
+
+def _apply_derived_price_limits(
+    df: pl.DataFrame,
+    prev_closes: dict[str, float],
+    as_of: date,
+) -> pl.DataFrame:
+    """按前一交易日收盘价 + 板块涨跌幅重算涨跌停价。
+
+    上游 ext.limit_up/limit_down 在盘前可能仍是上一交易日的价格, 但 as_of 会被
+    写成当天。这里不再信任有限值, 统一用本地日K重算; 仅保留「无涨跌幅限制」
+    哨兵值 >=10000 的语义 (注册制新股上市初期)。
+    """
+    if df.is_empty() or "symbol" not in df.columns:
+        return df
+
+    symbols = df["symbol"].to_list()
+    names = df["name"].to_list() if "name" in df.columns else [None] * df.height
+    listings = (
+        df["listing_date"].to_list()
+        if "listing_date" in df.columns
+        else [None] * df.height
+    )
+    existing_up = (
+        df["limit_up"].to_list()
+        if "limit_up" in df.columns
+        else [None] * df.height
+    )
+
+    limit_ups: list[float | None] = []
+    limit_downs: list[float | None] = []
+    no_limit_count = 0
+    missing_prev = 0
+    for symbol, name, listing_raw, current_up in zip(
+        symbols, names, listings, existing_up, strict=True
+    ):
+        symbol = str(symbol)
+        sentinel = False
+        if current_up is not None:
+            try:
+                sentinel = float(current_up) >= 10000.0
+            except (TypeError, ValueError):
+                sentinel = False
+        listing = parse_listing_date(listing_raw)
+        if sentinel or is_no_limit_day(symbol, listing, as_of):
+            no_limit_count += 1
+            limit_ups.append(100000.0)
+            limit_downs.append(None)
+            continue
+
+        prev = prev_closes.get(symbol)
+        if prev is None:
+            missing_prev += 1
+            limit_ups.append(None)
+            limit_downs.append(None)
+            continue
+
+        pct = price_limit_pct(
+            symbol,
+            as_of,
+            is_risk_warning=is_risk_warning_name(name),
+        )
+        limit_ups.append(limit_price(prev, pct, up=True))
+        limit_downs.append(limit_price(prev, pct, up=False))
+
+    logger.info(
+        "instruments 涨跌停价自算: %d 行, 前一收盘 %d, 无涨跌幅 %d, 缺昨收 %d",
+        df.height, len(prev_closes), no_limit_count, missing_prev,
+    )
+    return df.with_columns([
+        pl.Series("limit_up", limit_ups, dtype=pl.Float64),
+        pl.Series("limit_down", limit_downs, dtype=pl.Float64),
+    ])
+
+
 def _fetch_instruments_via_provider() -> list[dict] | None:
     """若当前日K数据源不是 tickflow 且该 provider 提供 get_instruments, 用它拉标的维表。
 
@@ -72,11 +187,12 @@ def _fetch_instruments_via_provider() -> list[dict] | None:
     return rows
 
 
-def sync_instruments(data_dir: Path) -> int:
+def sync_instruments(data_dir: Path, as_of: date | None = None) -> int:
     """全量同步标的维表 → data/instruments/instruments.parquet。
 
-    返回写入的行数。
+    返回写入的行数。as_of 仅供测试/补跑指定日期; 默认取本地当天。
     """
+    as_of = as_of or date.today()
     all_rows = _fetch_instruments_via_provider()
     failed: list[str] = []
     if all_rows is None:
@@ -101,7 +217,9 @@ def sync_instruments(data_dir: Path) -> int:
 
     df = pl.DataFrame(all_rows)
     df = _preserve_instrument_fields(df, data_dir)
-    df = df.with_columns(pl.lit(date.today()).alias("as_of"))
+    prev_closes = _previous_close_map(data_dir, as_of)
+    df = _apply_derived_price_limits(df, prev_closes, as_of)
+    df = df.with_columns(pl.lit(as_of).alias("as_of"))
     # 部分交易所拉取失败时沿用旧维表中该交易所的行:
     # 上游偶发 503 曾把沪深北三所维表覆盖成只剩上交所, 深市标的全部从搜索/分析里消失。
     df = _carry_over_missing_exchanges(df, data_dir, failed)
