@@ -28,6 +28,7 @@ export function TopBotIndexChart({
   metricNames: Record<string, string>
 }) {
   const ref = useRef<HTMLDivElement | null>(null)
+  const chartRef = useRef<ECharts | null>(null)
   const ct = useChartTheme()
 
   const option = useMemo(() => {
@@ -129,7 +130,7 @@ export function TopBotIndexChart({
           const row = rowByDate.get(String(p.axisValue))
           if (!row) return ''
           const lines = [
-            `<div style="font-weight:600;margin-bottom:3px">${row.date}</div>`,
+            `<div style="font-weight:600;margin-bottom:3px">${row.date}${row.is_realtime ? ' · 实时' : ''}</div>`,
             `开 ${Number(row.open).toFixed(2)}　高 ${Number(row.high).toFixed(2)}`,
             `低 ${Number(row.low).toFixed(2)}　收 ${Number(row.close).toFixed(2)}`,
             `涨跌 ${pctText(row.change_pct)}`,
@@ -214,17 +215,36 @@ export function TopBotIndexChart({
     }
   }, [rows, markers, metricNames, ct])
 
+  const optionRef = useRef(option)
+  optionRef.current = option
+
   useEffect(() => {
     const el = ref.current
     if (!el) return
     const chart: ECharts = echarts.init(el)
-    chart.setOption(option, true)
+    chartRef.current = chart
+    chart.setOption(optionRef.current, true)
     const ro = new ResizeObserver(() => chart.resize())
     ro.observe(el)
     return () => {
       ro.disconnect()
+      chartRef.current = null
       chart.dispose()
     }
+  }, [])
+
+  // 实时行情每秒更新时只更新数据，保留用户拖动后的时间轴视窗。
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart) return
+    const prev = chart.getOption() as { dataZoom?: Array<{ start?: number; end?: number }> }
+    const zoom = Array.isArray(prev.dataZoom)
+      ? prev.dataZoom
+          .filter(z => typeof z.start === 'number' && typeof z.end === 'number')
+          .map(z => ({ start: z.start, end: z.end }))
+      : []
+    chart.setOption(option, { notMerge: true, lazyUpdate: true })
+    if (zoom.length) chart.setOption({ dataZoom: zoom }, { lazyUpdate: true })
   }, [option])
 
   return (
@@ -232,7 +252,7 @@ export function TopBotIndexChart({
       ref={ref}
       className="h-[292px] w-full"
       role="img"
-      aria-label="上证指数近5年日K线与顶底击中标记，默认显示最近1年，可拖动底部时间轴缩放"
+      aria-label={`上证指数近5年日K线与顶底击中标记，默认显示最近1年，可拖动底部时间轴缩放${rows.length && rows[rows.length - 1]?.is_realtime ? '，当日为实时数据' : ''}`}
     />
   )
 }

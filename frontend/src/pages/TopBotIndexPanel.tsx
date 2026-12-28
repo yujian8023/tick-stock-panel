@@ -3,12 +3,20 @@ import { useQuery } from '@tanstack/react-query'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { api, type MarketMetricItem } from '@/lib/api'
 import { QK } from '@/lib/queryKeys'
+import { useQuoteStatus } from '@/lib/useSharedQueries'
 import { TopBotIndexChart } from './TopBotIndexChart'
 import { buildHitMarkers } from './topbotHits'
+import {
+  TOPBOT_CHART_WINDOW,
+  mergeQuoteRow,
+  normalizeIndexDailyRow,
+  quoteTime,
+  quoteToKlineRow,
+} from './topbotIndexLive'
 
 const SYMBOL = '000001.SH'
 const HISTORY_DAYS = 1900
-const CHART_WINDOW = 1250
+const CHART_WINDOW = TOPBOT_CHART_WINDOW
 const STATS_WINDOW = 250
 /** 同侧至少 2 个指标同时击中才画标记；单指标连续命中太密，会把 K 线糊满。 */
 const MIN_MARKER_HITS = 2
@@ -47,10 +55,22 @@ function Stat({
 
 /** 顶底命中条右侧展开区：上证日 K + 历史顶底击中峰值标记 */
 export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
+  const quoteStatus = useQuoteStatus()
   const indexQuery = useQuery({
     queryKey: QK.indexDailyLast(SYMBOL, HISTORY_DAYS),
     queryFn: () => api.indexDaily(SYMBOL, HISTORY_DAYS),
     staleTime: 5 * 60 * 1000,
+    retry: 1,
+  })
+
+  // 只取单只指数的实时报价：由此前的日线全量轮询改为独立轻量 query。
+  // SSE quotes_updated 会按 'index-quotes' 前缀自动失效；另加盘中 6s 兜底，
+  // 保证全局「实时行情」关闭时展开面板仍能更新（关闭后不轮询，避免空转）。
+  const quoteQuery = useQuery({
+    queryKey: [...QK.indexQuotes, 'topbot-index', SYMBOL],
+    queryFn: () => api.indexQuotes([SYMBOL]),
+    staleTime: 5_000,
+    refetchInterval: quoteStatus.data?.is_trading_hours ? 6_000 : false,
     retry: 1,
   })
 
@@ -61,13 +81,30 @@ export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
     retry: 1,
   })
 
-  const chartRows = useMemo(() => {
+  const baseRows = useMemo(() => {
     const raw = indexQuery.data?.rows ?? []
     return [...raw]
       .filter(r => r?.date != null && Number.isFinite(Number(r.close)))
       .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      .map(normalizeIndexDailyRow)
       .slice(-CHART_WINDOW)
   }, [indexQuery.data])
+
+  const quote = useMemo(
+    () => quoteQuery.data?.rows?.find(r => r.symbol === SYMBOL),
+    [quoteQuery.data],
+  )
+
+  const quoteRow = useMemo(() => {
+    if (!quote) return null
+    const fallbackDate = String(baseRows[baseRows.length - 1]?.date ?? '').slice(0, 10)
+    return quoteToKlineRow(quote, fallbackDate, quoteQuery.data?.source === 'realtime')
+  }, [quote, quoteQuery.data?.source, baseRows])
+
+  const chartRows = useMemo(
+    () => mergeQuoteRow(baseRows, quoteRow),
+    [baseRows, quoteRow],
+  )
 
   const statsRows = useMemo(
     () => chartRows.slice(-STATS_WINDOW),
@@ -104,11 +141,13 @@ export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
       fromLow: low250 ? (close / low250 - 1) * 100 : null,
       maDev: ma250 ? (close / ma250 - 1) * 100 : null,
       asOf: String(last.date).slice(0, 10),
+      liveTime: quoteTime(quote),
+      isLive: Boolean(last.is_realtime),
       firstDate: String(statsRows[0].date).slice(0, 10),
       lastDate: String(last.date).slice(0, 10),
       count: statsRows.length,
     }
-  }, [statsRows])
+  }, [statsRows, quote])
 
   const activeKeys = useMemo(() => new Set(metrics.map(m => m.key)), [metrics])
   const metricNames = useMemo(
@@ -155,6 +194,12 @@ export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
             <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
             上证指数
             <span className="font-normal text-muted">000001.SH</span>
+            {stats.isLive && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-normal text-rose-500">
+                <span className="h-1 w-1 animate-pulse rounded-full bg-rose-500" />
+                实时
+              </span>
+            )}
           </div>
           <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span className="text-xl font-semibold tabular-nums leading-none text-foreground">
@@ -171,7 +216,9 @@ export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
             >
               {fmtPct(stats.changePct)}
             </span>
-            <span className="text-[10px] tabular-nums text-muted">截至 {stats.asOf}</span>
+            <span className="text-[10px] tabular-nums text-muted">
+              截至 {stats.asOf}{stats.isLive && stats.liveTime ? ` ${stats.liveTime}` : ''}
+            </span>
           </div>
         </div>
 
@@ -194,7 +241,10 @@ export function TopBotIndexPanel({ metrics }: { metrics: MarketMetricItem[] }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px] text-muted">
-        <span>日K · 近5年 {chartRows.length} 个交易日 · 默认显示最近1年</span>
+        <span>
+          日K · 近5年 {chartRows.length} 个交易日 · 默认显示最近1年
+          {stats.isLive ? ' · 当日实时' : ''}
+        </span>
         <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-rose-500" />
