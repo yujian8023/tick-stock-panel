@@ -7,7 +7,7 @@ AI 算力链原先只有硬件供给环节：上游芯片、存储、封装、�
 核对后按「需求侧」处理，不把模型硬塞进供给链：
 
 - 大模型训练/推理是算力的消耗端，不是零部件供给端；放在下游末端，价值流才闭合。
-- DeepSeek、月之暗面、百川智能、OpenAI、Anthropic 等未上市，不能给 A 股口径的财务与三高结论。
+- OpenAI、Mistral AI、Cohere 等未上市；Anthropic 已上市但本系统无美股行情，都不能给 A 股口径的财务与三高结论。
 - 科大讯飞、三六零、昆仑万维等 A 股公司有模型发布，但模型收入未在年报单列，只能记 `pending`，不能升 `solid`。
 - 港股与海外上市平台（商汤、百度、腾讯、Microsoft、Alphabet、Meta、Amazon）在本系统内没有 A 股行情/财务口径，记 `reference`，只做位置参考。
 
@@ -65,13 +65,33 @@ AI 算力链原先只有硬件供给环节：上游芯片、存储、封装、�
 
 智谱、MiniMax 原按「未上市基础模型」记 `UNLISTED`。2026-12-30 核对港交所披露后更正：智谱 2026-01-08 主板上市（`02513.HK`），MiniMax 2026-01-09 上市（`00100.HK`，简称 `MINIMAX-W`）。两条记录改为 `market=HK`、`model_group=listed_hk`、`has_quote=false`，标签显示「境外上市/参考」，不再显示「未上市/参考」。
 
-### 3.4 全球一线实验室（未上市，5 家，`reference`）
+### 3.4 全球一线实验室（未上市，3 家，`reference`）
 
-OpenAI（GPT）、Anthropic（Claude）、xAI（Grok）、Mistral AI（Mistral，EU）、Cohere（Command，CA）。
+OpenAI（GPT，2026-06 提交保密 S-1，未上市）、Mistral AI（Mistral，法国，2026 明确不上市）、Cohere（Command，加拿大，无 IPO 申报）。
 
-### 3.5 全球上市平台（4 家，`reference`）
+### 3.5 全球上市模型与平台（6 家，`reference`）
 
-Microsoft `MSFT.US`（Phi / Azure OpenAI）、Alphabet `GOOGL.US`（Gemini / DeepMind）、Meta `META.US`（Llama）、Amazon `AMZN.US`（Nova / Bedrock）。
+| 主体 | 代码 | 模型 | 上市状态 |
+| --- | --- | --- | --- |
+| Anthropic | `ANT.US` | Claude 系列 | 2026-11-19 纳斯达克上市 |
+| xAI（SpaceX） | `SPCX.US` | Grok 系列 | xAI 2026-02-02 成为 SpaceX 全资子公司；SpaceX 2026-06 上市 |
+| Microsoft | `MSFT.US` | Phi / Azure OpenAI | 已上市 |
+| Alphabet | `GOOGL.US` | Gemini / DeepMind | 已上市 |
+| Meta | `META.US` | Llama 系列 | 已上市 |
+| Amazon | `AMZN.US` | Nova / Bedrock | 已上市 |
+
+### 3.6 境外模型上市状态复核（2026-12-30）
+
+| 主体 | 结论 | 处理 |
+| --- | --- | --- |
+| Anthropic | 2026-11-19 纳斯达克上市，代码 `ANT` | 从未上市实验室移入全球上市组，`symbol=ANT.US` |
+| xAI | 自身不单独上市，2026-02-02 被 SpaceX 全资收购；SpaceX 2026-06 上市 `SPCX` | 按上市母公司归组，`symbol=SPCX.US`，名称标「xAI（SpaceX）」 |
+| OpenAI | 2026-06 提交保密 S-1，未上市 | 保留未上市实验室 |
+| Mistral AI | 截至 2026-12 仍为私人公司，CEO 明确 2026 不上市 | 保留未上市实验室 |
+| Cohere | 截至 2026-12 无 IPO 申报 | 保留未上市实验室 |
+| Microsoft / Alphabet / Meta / Amazon | 均已上市 | 留在全球上市组 |
+
+分组数量由「未上市 5 / 上市平台 4」变成「未上市 3 / 上市模型与平台 6」，模型节点仍 24 家。
 
 ### 3.6 边界与排除
 
@@ -84,7 +104,7 @@ Microsoft `MSFT.US`（Phi / Azure OpenAI）、Alphabet `GOOGL.US`（Gemini / Dee
 
 ### 4.1 配置
 
-- 版本：`v0.3.6` → `v0.4.1`；`updated_at=2026-12-30`（`v0.4.1` 为智谱/MiniMax 港股上市口径修订）。
+- 版本：`v0.3.6` → `v0.4.2`；`updated_at=2026-12-30`（`v0.4.1` 为智谱/MiniMax 港股上市口径，`v0.4.2` 为 Anthropic/xAI 境外上市口径）。
 - 节点：12 → 13；公司记录：820 → 842。
 - 新增 22 条，另复用迁移 2 条（见下），模型节点合计 24 条。
 
@@ -113,8 +133,8 @@ AssertionError: duplicate existing: {'AMZN.US', 'MSFT.US'}
 | 中国基础模型 | 5 | 全部 |
 | 中国上市模型 | 5 | 全部 |
 | 中国港股模型 | 5 | 全部 |
-| 全球一线实验室 | 5 | 全部 |
-| 全球上市平台 | 4 | 全部 |
+| 全球一线实验室（未上市） | 3 | 全部 |
+| 全球上市模型与平台 | 6 | 前 5 条 + 「另有 1 家，见公司池」 |
 | 合计 | 24 | |
 
 ## 5. 前端
@@ -135,7 +155,7 @@ AssertionError: duplicate existing: {'AMZN.US', 'MSFT.US'}
 | 判断 | 标签 | 说明 |
 | --- | --- | --- |
 | `model_group` 为 `frontier_cn` / `frontier_global` | 未上市/参考 | DeepSeek、OpenAI 等基础模型实验室，确实未上市 |
-| `market` 为 HK/US/JP/KR/TW/EU 等非 A 股市场 | 境外上市/参考 | 商汤、Microsoft、NVIDIA 等已上市，只是本系统无 A 股行情 |
+| `market` 为 HK/US/JP/KR/TW/EU 等非 A 股市场 | 境外上市/参考 | 商汤、Anthropic、Microsoft、NVIDIA 等已上市，只是本系统无 A 股行情 |
 | `market=UNLISTED` 的其他记录 | 无行情/参考 | 已退市、被收购或无法确认上市状态，不冒充未上市 |
 
 ## 6. 测试与验收
@@ -151,7 +171,7 @@ cd backend
 新增/调整：
 
 - `test_ai_compute_chain_registered`：节点数 12 → 13。
-- `test_ai_compute_model_node_groups_and_no_quote`：模型节点 `sangao_scope=na`；五组；`frontier_cn=5`、`listed_hk=5`；`sum(count)=24`；每组 `items<=5`；组内 `model_group` 一致；`reference` 的 `has_quote=False`；A 股 `has_quote=True`；`02513.HK/00100.HK` 归港股组；`ZHIPUAI/MINIMAX` 旧代号已消失；`down/model` 共 24 条；`MSFT.US/AMZN.US` 不再在 `down/idc`。
+- `test_ai_compute_model_node_groups_and_no_quote`：模型节点 `sangao_scope=na`；五组；`frontier_cn=5`、`listed_hk=5`、`frontier_global=3`、`listed_platform=6`；`sum(count)=24`；每组 `items<=5`；组内 `model_group` 一致；`reference` 的 `has_quote=False`；A 股 `has_quote=True`；`02513.HK/00100.HK` 归港股组；`ANT.US/SPCX.US` 归全球上市组；`ZHIPUAI/MINIMAX/ANTHROPIC/XAI` 旧代号已消失；`OPENAI` 留在未上市组；`down/model` 共 24 条；`MSFT.US/AMZN.US` 不再在 `down/idc`。
 - `test_available_chains_lists_main_data`：仓库已有 `power.json`，原断言只列 `embodied/ai_compute` 会失败，改为 `{"embodied","ai_compute","power"}`。这是测试基线维护。
 
 前端与部署：
@@ -163,9 +183,9 @@ cd .. && ./scripts/local_deploy.sh --fe-only
 
 页面实测（`https://beta.lazhuzai.com/industry-chain/ai_compute`）：
 
-- 头部：`v0.4.1`、`13 个环节`、`842 个标的`、`公司池 355`。
+- 头部：`v0.4.2`、`13 个环节`、`842 个标的`、`A/港股上市 373`、`公司池 355`；Anthropic/xAI 属美股参考，不计入 A/港股上市数。
 - 下游 3 环节 104 条；模型节点显示「大模型与算力需求 24 家」。
-- 五组卡片正常，中国基础模型与中国港股模型各 5 家；智谱 `02513.HK`、MiniMax `00100.HK` 在港股组。
+- 五组卡片正常：中国基础模型 5、中国上市模型 5、中国港股模型 5、全球未上市实验室 3、全球上市模型与平台 6；智谱 `02513.HK`、MiniMax `00100.HK` 在港股组，Anthropic `ANT.US`、xAI `SPCX.US` 在全球上市组。
 - 点击「共 24 家 · 看公司池」，抽屉标题「共 24 条」，研究口径显示「含海外」，A 股 5 家 + 参考 19 家都在列表内。
 - 环节三高排序中，模型节点显示「不适用 / 5 / 24」，不参与真三高、准三高排名。
 
@@ -174,4 +194,4 @@ cd .. && ./scripts/local_deploy.sh --fe-only
 1. **模型收入口径仍缺。** A 股 5 家只能 `pending`；等年报/半年报单列模型收入或发布可核对的经营数据后，再逐条升级，不能用发布会口径替代财务证据。
 2. **模型节点不进入权重迁移带。** 需求侧不适合按供给权重分档；若后续要看「模型需求→算力消耗」的弹性，应单独做需求侧视图，而不是塞进现有迁移带。
 3. **海外名单未穷尽。** Naver、NTT、AI21、Aleph Alpha、Databricks 为候选；下一批按「是否有独立基础模型 + 是否可核对」两条标准补，不按市值或知名度凑数。
-4. **上市状态要定期复核。** 智谱、MiniMax 的漏标说明模型公司 IPO 节奏快；后续按季度核对港交所/交易所披露，新增上市就把 `market/model_group` 从 `UNLISTED/frontier_*` 改为对应市场，不能等用户指出再改。
+4. **上市状态要定期复核。** 智谱、MiniMax、Anthropic 的漏标说明模型公司 IPO 节奏快；后续按季度核对港交所/交易所披露，新增上市就把 `market/model_group` 从 `UNLISTED/frontier_*` 改为对应市场；被上市公司收购的（如 xAI 并入 SpaceX），按上市母公司归组并注明关系，不能继续标「未上市」。

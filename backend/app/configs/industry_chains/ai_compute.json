@@ -1,10 +1,10 @@
 {
   "chain_id": "ai_compute",
   "name": "AI 算力产业链",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "status": "draft",
   "updated_at": "2026-12-30",
-  "notes": "12 环节由参考站 528 个 segment 归并而来；证据先统一 pending，逐家跑东财 F10 主营构成后升级。 2026-12-17 补入长鑫科技（688825.SH，7 月科创板上市，DRAM 原厂）。 2026-12-17 新增 band 视图（权重迁移带，五档，环节内可分化）。 2026-12-17 补入海外参考 Lumentum（LITE.US）。 2026-12-17 按参考站 AI算力 链全量补齐 A 股 117 只（先 pending）。 2026-12-18 把参考站「AI基建/英伟达链/昇腾链/存储链/封装链」一并纳入（此前只取 chain=AI算力），补 A 股 127 只，全链 375 条；电力运营/核电/铀/天然气/电网侧设备/金属冶炼/端侧硬件归其它链不收。 2026-12-18 海外参考全量补入（453 只，含台/日/韩/欧/港，按公司名去重，evidence=reference）；并按主业纠正 19 处环节归属（江丰电子/雅克科技/深南电路/华海诚科/芯碁微装等），补 5 只 A 股（大族激光、上海贝岭、八亿时空、金橙子、特发信息）。\n口径修订：剔除炬芯科技（音频 SoC，非算力芯片）、大地熊（钕铁硼磁材，非 PCB）；星网锐捷、锐捷网络改为交换机整机挂下游整机侧。\n剔除：北交所 6 条（吉和昌 920193、戈碧迦 920438、凯德石英 920179/835179 重复、硅烷科技 920402、曙光数创 872808）与 ST 个股（*ST超华 002288、ST南都 300068、*ST易录 300212、ST东尼 603595）——北交所东财 F10 主营取不到、口径无法核验，ST 个股不纳入产业研究池。 2026-12-30 新增「下游 · 大模型与算力需求」需求侧节点（down/model）：中国 7 家未上市基础模型厂 + 5 家 A 股模型能力公司（pending）+ 3 家港股模型厂（reference）+ 海外 5 家未上市实验室 + 4 家上市平台（reference），共 24 个主体。模型厂多为未上市或模型收入未单列，节点三高口径标 na，不参与真三高/准三高评分；海外/未上市只做需求侧位置参考，不冒充可交易标的。模型节点不参与权重迁移带（需求侧）。 2026-12-30 口径修订：智谱（02513.HK，2026-01-08 上市）与 MiniMax（00100.HK / MINIMAX-W，2026-01-09 上市）已在港交所主板挂牌，不再记「未上市」，从中国基础模型移入中国港股模型；两组数量由 7/3 变为 5/5，模型节点总数仍 24。",
+  "notes": "12 环节由参考站 528 个 segment 归并而来；证据先统一 pending，逐家跑东财 F10 主营构成后升级。 2026-12-17 补入长鑫科技（688825.SH，7 月科创板上市，DRAM 原厂）。 2026-12-17 新增 band 视图（权重迁移带，五档，环节内可分化）。 2026-12-17 补入海外参考 Lumentum（LITE.US）。 2026-12-17 按参考站 AI算力 链全量补齐 A 股 117 只（先 pending）。 2026-12-18 把参考站「AI基建/英伟达链/昇腾链/存储链/封装链」一并纳入（此前只取 chain=AI算力），补 A 股 127 只，全链 375 条；电力运营/核电/铀/天然气/电网侧设备/金属冶炼/端侧硬件归其它链不收。 2026-12-18 海外参考全量补入（453 只，含台/日/韩/欧/港，按公司名去重，evidence=reference）；并按主业纠正 19 处环节归属（江丰电子/雅克科技/深南电路/华海诚科/芯碁微装等），补 5 只 A 股（大族激光、上海贝岭、八亿时空、金橙子、特发信息）。\n口径修订：剔除炬芯科技（音频 SoC，非算力芯片）、大地熊（钕铁硼磁材，非 PCB）；星网锐捷、锐捷网络改为交换机整机挂下游整机侧。\n剔除：北交所 6 条（吉和昌 920193、戈碧迦 920438、凯德石英 920179/835179 重复、硅烷科技 920402、曙光数创 872808）与 ST 个股（*ST超华 002288、ST南都 300068、*ST易录 300212、ST东尼 603595）——北交所东财 F10 主营取不到、口径无法核验，ST 个股不纳入产业研究池。 2026-12-30 新增「下游 · 大模型与算力需求」需求侧节点（down/model）：中国 7 家未上市基础模型厂 + 5 家 A 股模型能力公司（pending）+ 3 家港股模型厂（reference）+ 海外 5 家未上市实验室 + 4 家上市平台（reference），共 24 个主体。模型厂多为未上市或模型收入未单列，节点三高口径标 na，不参与真三高/准三高评分；海外/未上市只做需求侧位置参考，不冒充可交易标的。模型节点不参与权重迁移带（需求侧）。 2026-12-30 口径修订：智谱（02513.HK，2026-01-08 上市）与 MiniMax（00100.HK / MINIMAX-W，2026-01-09 上市）已在港交所主板挂牌，不再记「未上市」，从中国基础模型移入中国港股模型；两组数量由 7/3 变为 5/5，模型节点总数仍 24。 2026-12-30 境外模型复核：Anthropic 已于 2026-11-19 在纳斯达克上市（ANT.US），从全球一线实验室移入全球上市模型与平台；xAI 于 2026-02-02 成为 SpaceX 全资子公司，SpaceX 2026-06 上市（SPCX.US），同样按上市口径归组；OpenAI、Mistral、Cohere 截至 2026-12 仍未单独上市，保留在未上市实验室。两组由 5/4 变为 3/6，模型节点仍 24 家。",
   "nodes": [
     {
       "node_id": "up/chip",
@@ -229,7 +229,7 @@
       "verify": "看旗舰模型发布节奏、API 调用量/价格、融资与算力资本开支；A 股公司需看模型收入是否单列",
       "level": 2,
       "sangao_scope": "na",
-      "sangao_note": "模型厂多为未上市或模型收入未单列，三高财务口径不适用；本节点只做需求侧位置参考",
+      "sangao_note": "模型厂多为模型收入未单列或境外上市、本系统无 A 股行情，三高财务口径不适用；本节点只做需求侧位置参考",
       "model_groups": [
         {
           "key": "frontier_cn",
@@ -245,11 +245,11 @@
         },
         {
           "key": "frontier_global",
-          "label": "全球一线实验室"
+          "label": "全球一线实验室（未上市）"
         },
         {
           "key": "listed_platform",
-          "label": "全球上市平台"
+          "label": "全球上市模型与平台"
         }
       ]
     }
@@ -6990,7 +6990,7 @@
       "model_name": "Phi / Azure OpenAI",
       "model_group": "listed_platform",
       "region": "US",
-      "rank": 1
+      "rank": 3
     },
     {
       "symbol": "UMC.US",
@@ -7822,7 +7822,7 @@
       "model_name": "Nova / Bedrock",
       "model_group": "listed_platform",
       "region": "US",
-      "rank": 4
+      "rank": 6
     },
     {
       "symbol": "MMM.US",
@@ -10671,41 +10671,41 @@
       "node_id": "down/model",
       "role": "reference",
       "evidence": "reference",
-      "evidence_ref": "OpenAI 官方 GPT 系列；未上市，仅作需求侧参考",
+      "evidence_ref": "OpenAI 2026-06 提交保密 S-1，截至 2026-12 未上市；GPT 系列；仅作产业参考",
       "report_date": null,
       "market": "UNLISTED",
       "has_quote": false,
       "updated_at": "2026-12-30"
     },
     {
-      "symbol": "ANTHROPIC",
+      "symbol": "ANT.US",
       "name": "Anthropic",
       "model_name": "Claude 系列",
-      "model_group": "frontier_global",
+      "model_group": "listed_platform",
+      "region": "US",
+      "rank": 1,
+      "node_id": "down/model",
+      "role": "reference",
+      "evidence": "reference",
+      "evidence_ref": "Anthropic 2026-11-19 纳斯达克上市，ANT.US（ANT），发行价 83 美元；Claude 系列；美股参考，本系统无 A 股行情",
+      "report_date": null,
+      "market": "US",
+      "has_quote": false,
+      "updated_at": "2026-12-30"
+    },
+    {
+      "symbol": "SPCX.US",
+      "name": "xAI（SpaceX）",
+      "model_name": "Grok 系列",
+      "model_group": "listed_platform",
       "region": "US",
       "rank": 2,
       "node_id": "down/model",
       "role": "reference",
       "evidence": "reference",
-      "evidence_ref": "Anthropic 官方 Claude 系列；未上市，仅作需求侧参考",
+      "evidence_ref": "xAI 2026-02-02 成为 SpaceX 全资子公司；SpaceX 2026-06 纳斯达克上市，SPCX.US；Grok 系列；美股参考，本系统无 A 股行情",
       "report_date": null,
-      "market": "UNLISTED",
-      "has_quote": false,
-      "updated_at": "2026-12-30"
-    },
-    {
-      "symbol": "XAI",
-      "name": "xAI",
-      "model_name": "Grok 系列",
-      "model_group": "frontier_global",
-      "region": "US",
-      "rank": 3,
-      "node_id": "down/model",
-      "role": "reference",
-      "evidence": "reference",
-      "evidence_ref": "xAI 官方 Grok 系列；未上市，仅作需求侧参考",
-      "report_date": null,
-      "market": "UNLISTED",
+      "market": "US",
       "has_quote": false,
       "updated_at": "2026-12-30"
     },
@@ -10715,11 +10715,11 @@
       "model_name": "Mistral 系列",
       "model_group": "frontier_global",
       "region": "EU",
-      "rank": 4,
+      "rank": 2,
       "node_id": "down/model",
       "role": "reference",
       "evidence": "reference",
-      "evidence_ref": "Mistral AI 官方 Mistral 系列；未上市，仅作需求侧参考",
+      "evidence_ref": "Mistral AI 截至 2026-12 仍为私人公司，CEO 明确 2026 不上市；Mistral 系列；仅作产业参考",
       "report_date": null,
       "market": "UNLISTED",
       "has_quote": false,
@@ -10731,11 +10731,11 @@
       "model_name": "Command 系列",
       "model_group": "frontier_global",
       "region": "CA",
-      "rank": 5,
+      "rank": 3,
       "node_id": "down/model",
       "role": "reference",
       "evidence": "reference",
-      "evidence_ref": "Cohere 官方 Command 系列；未上市，仅作需求侧参考",
+      "evidence_ref": "Cohere 截至 2026-12 无 IPO 申报，仍为非上市公司；Command 系列；仅作产业参考",
       "report_date": null,
       "market": "UNLISTED",
       "has_quote": false,
@@ -10747,7 +10747,7 @@
       "model_name": "Gemini / DeepMind",
       "model_group": "listed_platform",
       "region": "US",
-      "rank": 2,
+      "rank": 4,
       "node_id": "down/model",
       "role": "reference",
       "evidence": "reference",
@@ -10763,7 +10763,7 @@
       "model_name": "Llama 系列",
       "model_group": "listed_platform",
       "region": "US",
-      "rank": 3,
+      "rank": 5,
       "node_id": "down/model",
       "role": "reference",
       "evidence": "reference",

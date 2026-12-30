@@ -259,6 +259,8 @@ def test_ai_compute_model_node_groups_and_no_quote(empty_repo, tmp_path):
     groups = {g["key"]: g for g in node["top_groups"]}
     assert groups["frontier_cn"]["count"] == 5
     assert groups["listed_hk"]["count"] == 5
+    assert groups["frontier_global"]["count"] == 3
+    assert groups["listed_platform"]["count"] == 6
     assert sum(g["count"] for g in node["top_groups"]) == 24
     assert all(len(g["items"]) <= 5 for g in node["top_groups"])
 
@@ -280,7 +282,11 @@ def test_ai_compute_model_node_groups_and_no_quote(empty_repo, tmp_path):
     assert by_symbol["DEEPSEEK"]["has_quote"] is False
     assert by_symbol["02513.HK"]["model_group"] == "listed_hk"
     assert by_symbol["00100.HK"]["model_group"] == "listed_hk"
+    assert by_symbol["ANT.US"]["model_group"] == "listed_platform"
+    assert by_symbol["SPCX.US"]["model_group"] == "listed_platform"
     assert "ZHIPUAI" not in by_symbol and "MINIMAX" not in by_symbol
+    assert "ANTHROPIC" not in by_symbol and "XAI" not in by_symbol
+    assert "OPENAI" in by_symbol and by_symbol["OPENAI"]["model_group"] == "frontier_global"
     assert by_symbol["MSFT.US"]["node_id"] == "down/model"
     assert by_symbol["AMZN.US"]["node_id"] == "down/model"
 

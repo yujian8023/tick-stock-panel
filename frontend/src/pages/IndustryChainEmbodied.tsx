@@ -1474,7 +1474,9 @@ export function IndustryChainEmbodied() {
               {summary?.node_count ?? 0} 个环节
             </span>
             <span>标的 {summary?.record_count ?? 0} 条 / 去重 {summary?.company_count ?? 0}</span>
-            <span>上市 {summary?.listed_count ?? 0}</span>
+            <span title="只统计 A 股与港股；美股、日韩台欧上市标的仅作参考，不计入">
+              A/港股上市 {summary?.listed_count ?? 0}
+            </span>
             <span className="text-bull">
               真料 {summary?.solid_count ?? 0}（{Math.round((summary?.solid_ratio ?? 0) * 100)}%）
             </span>
