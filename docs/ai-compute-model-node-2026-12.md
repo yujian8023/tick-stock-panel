@@ -1,0 +1,163 @@
+# AI 算力产业链：新增大模型与算力需求节点（2026-12-30）
+
+## 1. 背景与判断
+
+AI 算力链原先只有硬件供给环节：上游芯片、存储、封装、设备、材料，中游光模块、铜连接、PCB、电源、液冷，下游服务器、IDC/云，共 12 个节点。页面列表文案提到「大模型」，但看板没有承载主体，DeepSeek、OpenAI 这类模型公司无处可放。
+
+核对后按「需求侧」处理，不把模型硬塞进供给链：
+
+- 大模型训练/推理是算力的消耗端，不是零部件供给端；放在下游末端，价值流才闭合。
+- DeepSeek、智谱、月之暗面、OpenAI、Anthropic 等未上市，不能给 A 股口径的财务与三高结论。
+- 科大讯飞、三六零、昆仑万维等 A 股公司有模型发布，但模型收入未在年报单列，只能记 `pending`，不能升 `solid`。
+- 港股与海外上市平台（商汤、百度、腾讯、Microsoft、Alphabet、Meta、Amazon）在本系统内没有 A 股行情/财务口径，记 `reference`，只做位置参考。
+
+因此采用 **A 方案**：同链新增 `down/model` 节点，名称「大模型与算力需求」，作为需求侧入口；不另开一条「AI 模型与应用」链，也不只做说明区。
+
+## 2. 节点口径
+
+| 字段 | 值 |
+| --- | --- |
+| `node_id` | `down/model` |
+| 名称 | 大模型与算力需求 |
+| 层级 | `down`，`order=3`，`level=2` |
+| 本地化 | `partial` |
+| 护城河分 | 90 |
+| 三高口径 | `na`（不适用） |
+| 定位说明 | 模型训练/推理与 API 服务，是算力链的需求侧；算法效率反向影响单位 token 的算力消耗 |
+
+三高不适用原因写入节点 `sangao_note`：模型厂多为未上市或模型收入未单列，三高财务口径不适用；本节点只做需求侧位置参考。
+
+`tiers.down.hint` 同步改为「服务器整机、IDC/云与大模型需求侧，把算力交付并消耗出去」；`bands.caliber` 补一句：大模型与算力需求属于需求侧，不参与本迁移带分档。因此「权重迁移带」视图不会出现该节点，避免把需求侧混进供给权重。
+
+## 3. 主体名单（24 家）
+
+### 3.1 中国基础模型（未上市，7 家，`reference`）
+
+| 主体 | 代号 | 模型 | rank |
+| --- | --- | --- | --- |
+| DeepSeek | `DEEPSEEK` | DeepSeek V3/R1 系列 | 1 |
+| 智谱 AI | `ZHIPUAI` | GLM 系列 | 2 |
+| 月之暗面 | `MOONSHOT` | Kimi | 3 |
+| MiniMax | `MINIMAX` | 海螺 AI / abab | 4 |
+| 百川智能 | `BAICHUAN` | Baichuan 系列 | 5 |
+| 阶跃星辰 | `STEPFUN` | Step 系列 | 6 |
+| 字节跳动 · 豆包 | `DOUBAO` | 豆包大模型 | 7 |
+
+### 3.2 中国上市模型（A 股，5 家，`pending`）
+
+| 主体 | 代码 | 模型 |
+| --- | --- | --- |
+| 科大讯飞 | `002230.SZ` | 星火大模型 |
+| 三六零 | `601360.SH` | 360 智脑 |
+| 昆仑万维 | `300418.SZ` | 天工大模型 |
+| 云从科技 | `688327.SH` | 从容大模型 |
+| 拓尔思 | `300229.SZ` | 拓天行业模型 |
+
+这 5 家 `role=member`、`evidence=pending`、`has_quote=true`。`evidence_ref` 统一写「公开模型发布（X）；2026 年报未单列模型收入，待核」，不把模型发布当成主营收入证据。
+
+### 3.3 中国港股模型（3 家，`reference`）
+
+商汤 `00020.HK`（日日新）、百度 `09888.HK`（文心）、腾讯 `00700.HK`（混元）。
+
+### 3.4 全球一线实验室（未上市，5 家，`reference`）
+
+OpenAI（GPT）、Anthropic（Claude）、xAI（Grok）、Mistral AI（Mistral，EU）、Cohere（Command，CA）。
+
+### 3.5 全球上市平台（4 家，`reference`）
+
+Microsoft `MSFT.US`（Phi / Azure OpenAI）、Alphabet `GOOGL.US`（Gemini / DeepMind）、Meta `META.US`（Llama）、Amazon `AMZN.US`（Nova / Bedrock）。
+
+### 3.6 边界与排除
+
+- NVIDIA 已在 `up/chip`，不重复挂模型节点。
+- Apple 属应用/终端，Tesla 不是通用大模型，Perplexity、Character.AI 属应用层，Hugging Face 是生态平台，Stability AI、Midjourney 是图像生成，均不纳入。
+- 阿里 `09988.HK` 已在 `down/idc`，不重复挂模型节点。
+- Naver、NTT 作为第二批区域龙头；AI21、Aleph Alpha、Databricks 列为候补观察，暂不写入。
+
+## 4. 配置与后端
+
+### 4.1 配置
+
+- 版本：`v0.3.6` → `v0.4.0`；`updated_at=2026-12-30`。
+- 节点：12 → 13；公司记录：820 → 842。
+- 新增 22 条，另复用迁移 2 条（见下），模型节点合计 24 条。
+
+`MSFT.US`、`AMZN.US` 原先作为 `reference` 挂在 `down/idc`。直接新增会触发重复校验：
+
+```
+AssertionError: duplicate existing: {'AMZN.US', 'MSFT.US'}
+```
+
+处理方式是迁移而不是复制：把两条记录从 `down/idc` 移到 `down/model`，补 `model_group=listed_platform`、`model_name`、`region=US`、`rank`，更新 `evidence_ref`；云/IDC 属性保留在说明文字里。`down/idc` 由 40 条降为 38 条。
+
+### 4.2 后端读模型
+
+`backend/app/services/industry_chain.py`：
+
+- `_company_brief(row)`：统一公司卡片字段 `symbol/name/role/evidence/has_quote/market/model_group/model_name/region/sangao/sangao_label`。
+- `_top_groups(rows, specs)`：按节点 `model_groups` 分桶，按 `rank`、角色、`symbol` 排序，每组最多 5 条，返回 `{key,label,count,items}`。
+- `build_board`：节点输出增加 `top_groups`，`top_companies` 改用 `_company_brief` 并带 `has_quote`。
+- `get_company`：成员关系补 `model_group/model_name/region`。
+- `list_companies`：原有 `{**c}` 透传，模型分组字段自动带出。
+
+分组总数与节点公司数一致：
+
+| 组 | 数量 | 前端展示 |
+| --- | --- | --- |
+| 中国基础模型 | 7 | 前 5 条 + 「另有 2 家，见公司池」 |
+| 中国上市模型 | 5 | 全部 |
+| 中国港股模型 | 3 | 全部 |
+| 全球一线实验室 | 5 | 全部 |
+| 全球上市平台 | 4 | 全部 |
+| 合计 | 24 | |
+
+## 5. 前端
+
+`frontend/src/lib/api.ts` 新增 `IndustryChainCompanyBrief`、`IndustryChainTopGroup`；`IndustryChainNodeRow.top_companies` 改为 brief 类型并加 `top_groups`；公司行与成员关系补模型字段。
+
+`frontend/src/pages/IndustryChainEmbodied.tsx`：
+
+- `CompanyBriefRow`：`has_quote=false` 时按钮 `disabled`，title 写明「未上市/无行情，仅作产业参考」；正常行保留证据点、证据文字与龙头徽标。
+- `NodeBox`：节点有 `top_groups` 时卡片加宽到 `w-[360px]`，两组网格；五组时最后一组 `col-span-2`。每组显示组名、组内总数、前 5 条、超出提示。无分组时保持原 `top_companies` 列表。
+- 模型节点底部统计改为「共 24 家（成员 5 · 参考 19）」，普通节点仍是「共 N 家（另海外参考 M）」。
+- `CompanyTable`：`has_quote=false` 的名称按钮禁用，加「未上市/参考」标签，覆盖模型节点与已有 9 条 `UNLISTED`。
+- 主组件 `openCompany` 统一拦截 `has_quote=false`，NodeBox / BomView / BubbleView 都不再打开空个股弹窗。
+- `openPool`：目标节点有 `top_groups` 时自动把「研究口径」切到「含海外」，让「共 24 家」点进公司池仍是 24 条，而不是默认「仅 A 股」只剩 5 条。普通节点不受影响。
+
+## 6. 测试与验收
+
+后端：
+
+```bash
+cd backend
+.venv/bin/python -m pytest tests/test_industry_chain.py -q
+# 19 passed
+```
+
+新增/调整：
+
+- `test_ai_compute_chain_registered`：节点数 12 → 13。
+- `test_ai_compute_model_node_groups_and_no_quote`：模型节点 `sangao_scope=na`；五组；`sum(count)=24`；每组 `items<=5`；组内 `model_group` 一致；`reference` 的 `has_quote=False`；A 股 `has_quote=True`；`down/model` 共 24 条；`MSFT.US/AMZN.US` 不再在 `down/idc`。
+- `test_available_chains_lists_main_data`：仓库已有 `power.json`，原断言只列 `embodied/ai_compute` 会失败，改为 `{"embodied","ai_compute","power"}`。这是测试基线维护。
+
+前端与部署：
+
+```bash
+cd frontend && npm run build
+cd .. && ./scripts/local_deploy.sh --fe-only
+```
+
+页面实测（`https://beta.lazhuzai.com/industry-chain/ai_compute`）：
+
+- 头部：`v0.4.0`、`13 个环节`、`842 个标的`、`公司池 355`。
+- 下游 3 环节 104 条；模型节点显示「大模型与算力需求 24 家」。
+- 五组卡片正常；DeepSeek、OpenAI、Microsoft 等 19 条参考行 `[disabled]`，不打开个股弹窗。
+- 点击「共 24 家 · 看公司池」，抽屉标题「共 24 条」，研究口径显示「含海外」，A 股 5 家 + 参考 19 家都在列表内。
+- 环节三高排序中，模型节点显示「不适用 / 5 / 24」，不参与真三高、准三高排名。
+
+## 7. 已知限制与后续
+
+1. **「未上市/参考」标签对港股/美股不严谨。** 商汤、百度、腾讯、Microsoft、Alphabet、Meta、Amazon 是已上市主体，只是本系统没有 A 股行情与财务口径。当前标签沿用「未上市/参考」，下一轮可改为「无 A 股行情/参考」，并区分 `market=UNLISTED` 与 `HK/US`。
+2. **模型节点不进入权重迁移带。** 需求侧不适合按供给权重分档；若后续要看「模型需求→算力消耗」的弹性，应单独做需求侧视图，而不是塞进现有迁移带。
+3. **模型收入口径仍缺。** A 股 5 家只能 `pending`；等年报/半年报单列模型收入或发布可核对的经营数据后，再逐条升级，不能用发布会口径替代财务证据。
+4. **海外名单未穷尽。** Naver、NTT、AI21、Aleph Alpha、Databricks 为候选；下一批按「是否有独立基础模型 + 是否可核对」两条标准补，不按市值或知名度凑数。

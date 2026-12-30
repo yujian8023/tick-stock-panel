@@ -10,6 +10,7 @@ import {
   type IndustryChainBoard,
   type IndustryChainBands,
   type IndustryChainBodyPart,
+  type IndustryChainCompanyBrief,
   type IndustryChainCompanyRow,
   type IndustryChainEvidence,
   type IndustryChainNodeRow,
@@ -165,6 +166,46 @@ function EvidenceBadge({ level }: { level: IndustryChainEvidence }) {
   )
 }
 
+function CompanyBriefRow({
+  company,
+  onOpen,
+  grouped = false,
+}: {
+  company: IndustryChainCompanyBrief
+  onOpen: (c: IndustryChainCompanyBrief) => void
+  grouped?: boolean
+}) {
+  const clickable = company.has_quote !== false
+  const title = [
+    `${company.name} ${company.symbol}`,
+    company.model_name,
+    ROLE_TEXT[company.role] ?? company.role,
+    EVIDENCE_HINT[company.evidence],
+    clickable ? '' : '未上市/无行情，仅作产业参考',
+  ].filter(Boolean).join(' · ')
+  return (
+    <button
+      type="button"
+      disabled={!clickable}
+      onClick={() => onOpen(company)}
+      title={title}
+      className={cn(
+        'flex w-full items-center gap-1.5 overflow-hidden rounded px-1 py-[3px] text-left text-[11px]',
+        clickable ? 'hover:bg-surface' : 'cursor-default opacity-80',
+      )}
+    >
+      <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', EVIDENCE_DOT[company.evidence])} />
+      <span className="min-w-0 flex-1 truncate text-foreground/90">{company.name}</span>
+      {company.role === 'leader' && (
+        <span className="shrink-0 rounded border border-accent/40 px-1 text-[9px] leading-4 text-accent">龙头</span>
+      )}
+      {!grouped || company.evidence !== 'reference' ? (
+        <span className="shrink-0 text-[9px] text-muted">{EVIDENCE_TEXT[company.evidence]}</span>
+      ) : null}
+    </button>
+  )
+}
+
 function NodeBox({
   node,
   active,
@@ -176,15 +217,18 @@ function NodeBox({
   active: boolean
   onPick: () => void
   onShowPool: () => void
-  onOpenCompany: (c: { symbol: string; name: string }) => void
+  onOpenCompany: (c: IndustryChainCompanyBrief) => void
 }) {
   const counts = node.evidence_counts
   const scope = node.sangao_scope ?? 'full'
   const scopeNa = scope === 'na'
+  const hasGroups = Boolean(node.top_groups?.length)
+  const memberCount = Math.max(node.company_count - (counts.reference ?? 0), 0)
   return (
     <div
       className={cn(
-        'flex w-[252px] shrink-0 flex-col rounded-lg border bg-panel p-2.5 transition',
+        'flex shrink-0 flex-col rounded-lg border bg-panel p-2.5 transition',
+        hasGroups ? 'w-[360px]' : 'w-[252px]',
         active ? 'border-accent/70 ring-1 ring-accent/40' : 'border-border hover:border-accent/40',
       )}
     >
@@ -235,24 +279,35 @@ function NodeBox({
         ))}
       </div>
 
-      <div className="mt-1.5 min-h-[98px] space-y-px border-t border-border/60 pt-1.5">
-        {node.top_companies.map((c) => (
-          <button
-            key={c.symbol}
-            type="button"
-            onClick={() => onOpenCompany(c)}
-            className="flex w-full items-center gap-1.5 overflow-hidden rounded px-1 py-[3px] text-left text-[11px] hover:bg-surface"
-            title={`${c.name} ${c.symbol} · ${ROLE_TEXT[c.role] ?? c.role} · ${EVIDENCE_TEXT[c.evidence]}`}
-          >
-            <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', EVIDENCE_DOT[c.evidence])} />
-            <span className="min-w-0 flex-1 truncate text-foreground/90">{c.name}</span>
-            {c.role === 'leader' && (
-              <span className="shrink-0 rounded border border-accent/40 px-1 text-[9px] leading-4 text-accent">龙头</span>
-            )}
-            <span className="shrink-0 text-[9px] text-muted">{EVIDENCE_TEXT[c.evidence]}</span>
-          </button>
-        ))}
-      </div>
+      {hasGroups ? (
+        <div className={cn(
+          'mt-1.5 grid grid-cols-2 gap-x-2 gap-y-1.5 border-t border-border/60 pt-1.5',
+          (node.top_groups?.length ?? 0) % 2 === 1 && '[&>*:last-child]:col-span-2',
+        )}>
+          {node.top_groups?.map((group) => (
+            <div key={group.key} className="min-w-0 rounded bg-surface/40 px-1 py-0.5">
+              <div className="flex items-center gap-1 text-[9px] leading-4 text-muted">
+                <span className="truncate">{group.label}</span>
+                <span className="ml-auto tabular-nums">{group.count}</span>
+              </div>
+              {group.items.map((c) => (
+                <CompanyBriefRow key={c.symbol} company={c} onOpen={onOpenCompany} grouped />
+              ))}
+              {group.count > group.items.length && (
+                <div className="px-1 text-[9px] leading-4 text-muted/60">
+                  另有 {group.count - group.items.length} 家，见公司池
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-1.5 min-h-[98px] space-y-px border-t border-border/60 pt-1.5">
+          {node.top_companies.map((c) => (
+            <CompanyBriefRow key={c.symbol} company={c} onOpen={onOpenCompany} />
+          ))}
+        </div>
+      )}
 
       <button
         type="button"
@@ -260,8 +315,14 @@ function NodeBox({
         className="mt-1.5 flex items-center justify-between border-t border-border/60 pt-1.5 text-[10px] text-muted hover:text-accent"
       >
         <span>
-          共 {node.company_count - (counts.reference ?? 0)} 家 · 看公司池
-          {(counts.reference ?? 0) > 0 && <span className="ml-1 text-muted/60">（另海外参考 {counts.reference}）</span>}
+          共 {hasGroups ? node.company_count : memberCount} 家 · 看公司池
+          {hasGroups ? (
+            <span className="ml-1 text-muted/60">（成员 {memberCount} · 参考 {counts.reference ?? 0}）</span>
+          ) : (
+            (counts.reference ?? 0) > 0 && (
+              <span className="ml-1 text-muted/60">（另海外参考 {counts.reference}）</span>
+            )
+          )}
         </span>
         <ArrowRight className="h-3 w-3" />
       </button>
@@ -313,7 +374,7 @@ function PoolDrawer({
   onGroup: (next: 'node' | 'symbol') => void
   includeRef: boolean
   onIncludeRef: (next: boolean) => void
-  onOpenCompany: (c: { symbol: string; name: string }) => void
+  onOpenCompany: (c: { symbol: string; name: string; has_quote?: boolean }) => void
   onClearNode: () => void
 }) {
   const [showCaliber, setShowCaliber] = useState(false)
@@ -593,12 +654,22 @@ function CompanyTable({
                 <td className="py-1.5 pr-2">
                   <button
                     type="button"
-                    className="text-left text-accent hover:underline"
+                    disabled={row.has_quote === false}
+                    className={cn(
+                      'text-left',
+                      row.has_quote === false ? 'cursor-default text-foreground/80' : 'text-accent hover:underline',
+                    )}
                     onClick={() => onOpen(row)}
+                    title={row.has_quote === false ? '未上市/无行情，仅作产业参考' : `${row.name} ${row.symbol}`}
                   >
                     {row.name}
                   </button>
                   <span className="ml-2 text-[11px] text-muted">{row.symbol}</span>
+                  {row.has_quote === false && (
+                    <span className="ml-1.5 rounded border border-border/70 px-1 py-0.5 text-[9px] leading-none text-muted">
+                      未上市/参考
+                    </span>
+                  )}
                   {(row.node_count ?? 1) > 1 && (
                     <span className="ml-1.5 rounded bg-accent/10 px-1 py-0.5 text-[9px] leading-none text-accent">
                       {row.node_count} 环节
@@ -712,7 +783,7 @@ function BomView({
   nodeId: string | null
   onPick: (id: string) => void
   onShowPool: (id: string) => void
-  onOpenCompany: (c: { symbol: string; name: string }) => void
+  onOpenCompany: (c: { symbol: string; name: string; has_quote?: boolean }) => void
 }) {
   const byId = new Map(board.nodes.map((n) => [n.node_id, n]))
   return (
@@ -1146,7 +1217,7 @@ function AuditBar({
   buckets: IndustryChainAuditBucket[]
   activeKey: string | null
   onToggle: (key: string) => void
-  onOpenCompany: (c: { symbol: string; name: string }) => void
+  onOpenCompany: (c: { symbol: string; name: string; has_quote?: boolean }) => void
 }) {
   const active = buckets.find((b) => b.key === activeKey)
   return (
@@ -1208,6 +1279,11 @@ export function IndustryChainEmbodied() {
   const [sort, setSort] = useState<SortKey>('sangao')
   const [page, setPage] = useState(1)
   const [preview, setPreview] = useState<{ symbol: string; name: string } | null>(null)
+  const openCompany = (c: { symbol: string; name: string; has_quote?: boolean }) => {
+    // 未上市/海外参考没有行情与财务，点开只会是空个股弹窗；只保留产业参考。
+    if (c.has_quote === false) return
+    setPreview({ symbol: c.symbol, name: c.name })
+  }
   const [view, setView] = useState<'tier' | 'band' | 'bom' | 'body' | 'bubble'>('tier')
   const [showQuote, setShowQuote] = useState(false)
   const [auditKey, setAuditKey] = useState<string | null>(null)
@@ -1318,6 +1394,10 @@ export function IndustryChainEmbodied() {
     if (id !== undefined) {
       setNodeId(id)
       setPage(1)
+      // 大模型节点一半以上是未上市/海外参考，默认把它们一起展开，避免「24 家」点进去只剩 5 家；
+      // 普通节点仍回到「仅 A 股」，与卡片上的「共 N 家」口径一致
+      const target = id ? board.data?.nodes.find((n) => n.node_id === id) : undefined
+      if (target) setIncludeRef(Boolean(target.top_groups?.length))
     }
     setPoolOpen(true)
   }
@@ -1443,7 +1523,7 @@ export function IndustryChainEmbodied() {
             buckets={audit.data.buckets}
             activeKey={auditKey}
             onToggle={(k) => setAuditKey((cur) => (cur === k ? null : k))}
-            onOpenCompany={(c) => setPreview({ symbol: c.symbol, name: c.name })}
+            onOpenCompany={openCompany}
           />
         )}
 
@@ -1567,7 +1647,7 @@ export function IndustryChainEmbodied() {
               nodeId={nodeId}
               onPick={(id) => openPool(id)}
               onShowPool={(id) => openPool(id)}
-              onOpenCompany={(c) => setPreview({ symbol: c.symbol, name: c.name })}
+              onOpenCompany={openCompany}
             />
           ) : view === 'body' && board.data ? (
             <BodyView board={board.data} nodeId={nodeId} onPick={(id) => openPool(id)} />
@@ -1576,7 +1656,7 @@ export function IndustryChainEmbodied() {
           ) : view === 'bubble' ? (
             <BubbleView
               rows={allList.data?.items ?? []}
-              onOpen={(c) => setPreview({ symbol: c.symbol, name: c.name })}
+              onOpen={openCompany}
             />
           ) : (
             <>
@@ -1622,7 +1702,7 @@ export function IndustryChainEmbodied() {
                           active={node.node_id === nodeId}
                           onPick={() => toggleNode(node.node_id)}
                           onShowPool={() => openPool(node.node_id)}
-                          onOpenCompany={(c) => setPreview({ symbol: c.symbol, name: c.name })}
+                          onOpenCompany={openCompany}
                         />
                       </Fragment>
                     ))}
@@ -1694,7 +1774,7 @@ export function IndustryChainEmbodied() {
           setGroup(next)
           setPage(1)
         }}
-        onOpenCompany={(c) => setPreview(c)}
+        onOpenCompany={openCompany}
         onClearNode={() => {
           setNodeId(null)
           setPage(1)

@@ -285,6 +285,58 @@ def _evidence_counts(rows: list[dict]) -> dict[str, int]:
     return counts
 
 
+_BRIEF_ROLE_ORDER = {"leader": 0, "member": 1, "related": 2, "reference": 3}
+
+
+def _company_brief(row: dict) -> dict[str, Any]:
+    """节点卡片用的轻量公司摘要；未上市/海外也保留 has_quote，前端据此禁用详情。"""
+    sangao = row.get("sangao") or {}
+    return {
+        "symbol": row.get("symbol"),
+        "name": row.get("name"),
+        "role": row.get("role"),
+        "evidence": row.get("evidence"),
+        "has_quote": bool(row.get("has_quote")),
+        "market": row.get("market"),
+        "model_group": row.get("model_group"),
+        "model_name": row.get("model_name"),
+        "region": row.get("region"),
+        "sangao": sangao.get("tier"),
+        "sangao_label": sangao.get("label"),
+    }
+
+
+def _top_groups(rows: list[dict], specs: list[dict]) -> list[dict[str, Any]]:
+    """按主数据声明的 model_groups 分组，每组最多 5 个，避免模型节点把卡片撑爆。"""
+    buckets: dict[str, list[dict]] = {}
+    for row in rows:
+        key = row.get("model_group")
+        if key:
+            buckets.setdefault(key, []).append(row)
+    groups: list[dict[str, Any]] = []
+    for spec in specs:
+        key = spec.get("key")
+        if not key:
+            continue
+        items = sorted(
+            buckets.get(key, []),
+            key=lambda r: (
+                r.get("rank") if isinstance(r.get("rank"), int) else 99,
+                _BRIEF_ROLE_ORDER.get(r.get("role"), 9),
+                str(r.get("symbol") or ""),
+            ),
+        )
+        groups.append(
+            {
+                "key": key,
+                "label": spec.get("label") or key,
+                "count": len(items),
+                "items": [_company_brief(r) for r in items[:5]],
+            }
+        )
+    return groups
+
+
 def build_board(
     repo: Any,
     data_dir: Path | str | None = None,
@@ -341,16 +393,10 @@ def build_board(
                 "evidence_counts": counts,
                 "leaders": leaders,
                 "top_companies": [
-                    {
-                        "symbol": r["symbol"],
-                        "name": r["name"],
-                        "role": r.get("role"),
-                        "evidence": r.get("evidence"),
-                        "sangao": (r.get("sangao") or {}).get("tier"),
-                        "sangao_label": (r.get("sangao") or {}).get("label"),
-                    }
+                    _company_brief(r)
                     for r in sorted(rows, key=lambda x: ({"leader": 0, "member": 1, "related": 2, "reference": 3}.get(x.get("role"), 9), x["symbol"]))[:5]
                 ],
+                "top_groups": _top_groups(rows, node.get("model_groups") or []),
                 "stats": _aggregate_node(rows, quotes),
                 "sangao": industry_sangao.summarize(rows),
             }
@@ -575,6 +621,9 @@ def get_company(
                 "evidence": r.get("evidence"),
                 "evidence_ref": r.get("evidence_ref"),
                 "report_date": r.get("report_date"),
+                "model_group": r.get("model_group"),
+                "model_name": r.get("model_name"),
+                "region": r.get("region"),
             }
         )
     return {

@@ -6295,6 +6295,27 @@ export interface IndustryChainBomLayer {
   node_ids: string[]
 }
 
+export interface IndustryChainCompanyBrief {
+  symbol: string
+  name: string
+  role: IndustryChainRole
+  evidence: IndustryChainEvidence
+  has_quote: boolean
+  market?: string
+  model_group?: string | null
+  model_name?: string | null
+  region?: string | null
+  sangao?: IndustryChainSangaoTier
+  sangao_label?: string
+}
+
+export interface IndustryChainTopGroup {
+  key: string
+  label: string
+  count: number
+  items: IndustryChainCompanyBrief[]
+}
+
 export interface IndustryChainNodeRow {
   node_id: string
   name: string
@@ -6311,17 +6332,12 @@ export interface IndustryChainNodeRow {
   company_count: number
   evidence_counts: IndustryChainEvidenceCounts
   leaders: string[]
-  top_companies: {
-    symbol: string
-    name: string
-    role: IndustryChainRole
-    evidence: IndustryChainEvidence
-    sangao?: IndustryChainSangaoTier
-    sangao_label?: string
-  }[]
+  top_companies: IndustryChainCompanyBrief[]
+  /** 模型节点按 model_group 分组后的卡片数据；非模型节点为空 */
+  top_groups?: IndustryChainTopGroup[]
   stats: IndustryChainNodeStats
   sangao: IndustryChainSangaoSummary
-  /** 三高阈值对本环节的适用性：na=结构性不适用（封测/铜连接），partial=只作参考 */
+  /** 三高阈值对本环节的适用性：na=结构性不适用（封测/铜连接/模型需求侧），partial=只作参考 */
   sangao_scope?: 'full' | 'partial' | 'na'
   sangao_note?: string | null
 }
@@ -6414,6 +6430,9 @@ export interface IndustryChainNodeMembership {
   role: IndustryChainRole
   evidence: IndustryChainEvidence
   evidence_ref: string
+  model_group?: string | null
+  model_name?: string | null
+  region?: string | null
 }
 
 export interface IndustryChainCompanyRow {
@@ -6428,6 +6447,10 @@ export interface IndustryChainCompanyRow {
   report_date: string | null
   market: string
   has_quote: boolean
+  /** 模型节点专用：分组、模型名、地区；非模型节点为空 */
+  model_group?: string | null
+  model_name?: string | null
+  region?: string | null
   /** 待验原因：no_disclosure/low_share/generic/data_error/moved */
   pending_reason?: string | null
   moat_score: number | null

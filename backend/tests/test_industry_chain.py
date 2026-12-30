@@ -165,7 +165,7 @@ def test_available_chains_lists_main_data(tmp_path):
     cards = svc.available_chains(tmp_path)
     ids = {c["chain_id"] for c in cards}
     # 辅助文件（*.keywords.json / *.main_business.json）不能混进链库
-    assert ids == {"embodied", "ai_compute"}
+    assert ids == {"embodied", "ai_compute", "power"}
     card = next(c for c in cards if c["chain_id"] == "embodied")
     assert card["node_count"] == 14
     assert card["company_count"] >= 80
@@ -235,7 +235,7 @@ def test_ai_compute_chain_registered(empty_repo, tmp_path):
     cards = {c["chain_id"]: c for c in svc.available_chains(tmp_path)}
     assert "ai_compute" in cards
     card = cards["ai_compute"]
-    assert card["node_count"] == 12
+    assert card["node_count"] == 13
     assert card["record_count"] > 100
     assert "tier" in card["views"]
 
@@ -248,3 +248,36 @@ def test_ai_compute_chain_registered(empty_repo, tmp_path):
     page = svc.list_companies(empty_repo, tmp_path, chain_id="ai_compute", size=5)
     assert page["total"] > 100
     assert len(page["items"]) == 5
+
+
+def test_ai_compute_model_node_groups_and_no_quote(empty_repo, tmp_path):
+    """大模型需求侧节点：24 个主体按五组展示，未上市/海外不冒充可交易标的。"""
+    board = svc.build_board(empty_repo, tmp_path, chain_id="ai_compute")
+    node = next(n for n in board["nodes"] if n["node_id"] == "down/model")
+    assert node["sangao_scope"] == "na"
+    assert len(node["top_groups"]) == 5
+    assert sum(g["count"] for g in node["top_groups"]) == 24
+    assert all(len(g["items"]) <= 5 for g in node["top_groups"])
+
+    symbols = []
+    for group in node["top_groups"]:
+        for item in group["items"]:
+            assert item["model_group"] == group["key"]
+            if item["evidence"] == "reference":
+                assert item["has_quote"] is False
+            else:
+                assert item["has_quote"] is True
+            symbols.append(item["symbol"])
+    assert len(symbols) == len(set(symbols))
+
+    page = svc.list_companies(empty_repo, tmp_path, chain_id="ai_compute", node_id="down/model", size=200)
+    assert page["total"] == 24
+    by_symbol = {row["symbol"]: row for row in page["items"]}
+    assert by_symbol["002230.SZ"]["has_quote"] is True
+    assert by_symbol["DEEPSEEK"]["has_quote"] is False
+    assert by_symbol["MSFT.US"]["node_id"] == "down/model"
+    assert by_symbol["AMZN.US"]["node_id"] == "down/model"
+
+    idc = svc.list_companies(empty_repo, tmp_path, chain_id="ai_compute", node_id="down/idc", size=200)
+    assert "MSFT.US" not in {row["symbol"] for row in idc["items"]}
+    assert "AMZN.US" not in {row["symbol"] for row in idc["items"]}
