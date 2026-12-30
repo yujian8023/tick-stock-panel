@@ -166,6 +166,26 @@ function EvidenceBadge({ level }: { level: IndustryChainEvidence }) {
   )
 }
 
+type NoQuoteCompany = { market?: string | null; model_group?: string | null }
+
+// 无行情不等于未上市：港股/美股/日韩台欧标的只是本系统没有 A 股行情。
+// 只有大模型节点里的基础模型实验室才是真正未上市，单独标注；其他 UNLISTED 可能是已退市/被收购。
+function noQuoteLabel(c: NoQuoteCompany) {
+  if (c.model_group === 'frontier_cn' || c.model_group === 'frontier_global') return '未上市/参考'
+  if (c.market && c.market !== 'A' && c.market !== 'UNLISTED') return '境外上市/参考'
+  return '无行情/参考'
+}
+
+function noQuoteTitle(c: NoQuoteCompany) {
+  if (c.model_group === 'frontier_cn' || c.model_group === 'frontier_global') {
+    return '未上市，无行情，仅作产业参考'
+  }
+  if (c.market && c.market !== 'A' && c.market !== 'UNLISTED') {
+    return '境外上市，本系统无 A 股行情，仅作产业参考'
+  }
+  return '无行情（未上市/已退市），仅作产业参考'
+}
+
 function CompanyBriefRow({
   company,
   onOpen,
@@ -181,7 +201,7 @@ function CompanyBriefRow({
     company.model_name,
     ROLE_TEXT[company.role] ?? company.role,
     EVIDENCE_HINT[company.evidence],
-    clickable ? '' : '未上市/无行情，仅作产业参考',
+    clickable ? '' : noQuoteTitle(company),
   ].filter(Boolean).join(' · ')
   return (
     <button
@@ -660,14 +680,14 @@ function CompanyTable({
                       row.has_quote === false ? 'cursor-default text-foreground/80' : 'text-accent hover:underline',
                     )}
                     onClick={() => onOpen(row)}
-                    title={row.has_quote === false ? '未上市/无行情，仅作产业参考' : `${row.name} ${row.symbol}`}
+                    title={row.has_quote === false ? noQuoteTitle(row) : `${row.name} ${row.symbol}`}
                   >
                     {row.name}
                   </button>
                   <span className="ml-2 text-[11px] text-muted">{row.symbol}</span>
                   {row.has_quote === false && (
                     <span className="ml-1.5 rounded border border-border/70 px-1 py-0.5 text-[9px] leading-none text-muted">
-                      未上市/参考
+                      {noQuoteLabel(row)}
                     </span>
                   )}
                   {(row.node_count ?? 1) > 1 && (

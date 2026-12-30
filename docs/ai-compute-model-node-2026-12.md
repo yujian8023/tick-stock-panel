@@ -117,12 +117,20 @@ AssertionError: duplicate existing: {'AMZN.US', 'MSFT.US'}
 
 `frontend/src/pages/IndustryChainEmbodied.tsx`：
 
-- `CompanyBriefRow`：`has_quote=false` 时按钮 `disabled`，title 写明「未上市/无行情，仅作产业参考」；正常行保留证据点、证据文字与龙头徽标。
+- `CompanyBriefRow`：`has_quote=false` 时按钮 `disabled`，title 按主体性质提示「未上市 / 境外上市 / 无行情」；正常行保留证据点、证据文字与龙头徽标。
 - `NodeBox`：节点有 `top_groups` 时卡片加宽到 `w-[360px]`，两组网格；五组时最后一组 `col-span-2`。每组显示组名、组内总数、前 5 条、超出提示。无分组时保持原 `top_companies` 列表。
 - 模型节点底部统计改为「共 24 家（成员 5 · 参考 19）」，普通节点仍是「共 N 家（另海外参考 M）」。
-- `CompanyTable`：`has_quote=false` 的名称按钮禁用，加「未上市/参考」标签，覆盖模型节点与已有 9 条 `UNLISTED`。
+- `CompanyTable`：`has_quote=false` 的名称按钮禁用，并按市场显示三种标签：大模型基础实验室「未上市/参考」、港股/美股/日韩台欧「境外上市/参考」、其余「无行情/参考」；覆盖模型节点与原有海外供应商记录。
 - 主组件 `openCompany` 统一拦截 `has_quote=false`，NodeBox / BomView / BubbleView 都不再打开空个股弹窗。
-- `openPool`：目标节点有 `top_groups` 时自动把「研究口径」切到「含海外」，让「共 24 家」点进公司池仍是 24 条，而不是默认「仅 A 股」只剩 5 条。普通节点不受影响。
+- `openPool`：目标节点有 `top_groups` 时自动把「研究口径」切到「含海外」，让「共 24 家」点进公司池仍是 24 条，而不是默认「仅 A 股」只剩 5 条；普通节点仍回到「仅 A 股」，与卡片「共 N 家」口径一致。
+
+无行情标签按主体性质拆分，不再一律叫「未上市」：
+
+| 判断 | 标签 | 说明 |
+| --- | --- | --- |
+| `model_group` 为 `frontier_cn` / `frontier_global` | 未上市/参考 | DeepSeek、OpenAI 等基础模型实验室，确实未上市 |
+| `market` 为 HK/US/JP/KR/TW/EU 等非 A 股市场 | 境外上市/参考 | 商汤、Microsoft、NVIDIA 等已上市，只是本系统无 A 股行情 |
+| `market=UNLISTED` 的其他记录 | 无行情/参考 | 已退市、被收购或无法确认上市状态，不冒充未上市 |
 
 ## 6. 测试与验收
 
@@ -157,7 +165,6 @@ cd .. && ./scripts/local_deploy.sh --fe-only
 
 ## 7. 已知限制与后续
 
-1. **「未上市/参考」标签对港股/美股不严谨。** 商汤、百度、腾讯、Microsoft、Alphabet、Meta、Amazon 是已上市主体，只是本系统没有 A 股行情与财务口径。当前标签沿用「未上市/参考」，下一轮可改为「无 A 股行情/参考」，并区分 `market=UNLISTED` 与 `HK/US`。
+1. **模型收入口径仍缺。** A 股 5 家只能 `pending`；等年报/半年报单列模型收入或发布可核对的经营数据后，再逐条升级，不能用发布会口径替代财务证据。
 2. **模型节点不进入权重迁移带。** 需求侧不适合按供给权重分档；若后续要看「模型需求→算力消耗」的弹性，应单独做需求侧视图，而不是塞进现有迁移带。
-3. **模型收入口径仍缺。** A 股 5 家只能 `pending`；等年报/半年报单列模型收入或发布可核对的经营数据后，再逐条升级，不能用发布会口径替代财务证据。
-4. **海外名单未穷尽。** Naver、NTT、AI21、Aleph Alpha、Databricks 为候选；下一批按「是否有独立基础模型 + 是否可核对」两条标准补，不按市值或知名度凑数。
+3. **海外名单未穷尽。** Naver、NTT、AI21、Aleph Alpha、Databricks 为候选；下一批按「是否有独立基础模型 + 是否可核对」两条标准补，不按市值或知名度凑数。
