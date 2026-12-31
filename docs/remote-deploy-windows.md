@@ -173,3 +173,50 @@ ssh aistock-win '/usr/local/bin/cloudflared tunnel route dns --overwrite-dns tsp
 
 注意 `launchctl unload` 在这台机器上可能报 `Input/output error`, 属正常(新 API 的
 `bootout` 已生效), 以 `launchctl list | grep tsp-web` 为空为准。
+
+## 八、隧道改 Windows 原生服务(2026-12-31)
+
+原来隧道跑在 WSL 的 `aistock-tunnel.service` 里, 它和 Docker Desktop 一样都属于
+「Windows 用户会话内的进程」, 机器重启后没人登录就一直 502。这次把隧道这一层先摘出来。
+
+已完成:
+
+| 项 | 值 |
+|---|---|
+| 可执行文件 | `C:\Program Files\cloudflared\cloudflared.exe`(2026.12.2 windows-amd64) |
+| 配置 | `C:\ProgramData\cloudflared\config.yml`, 三个域名统一回源 `http://127.0.0.1:3018` |
+| 凭据 | `C:\ProgramData\cloudflared\<隧道ID>.json`(另在 `C:\Windows\System32\config\systemprofile\.cloudflared\` 放一份) |
+| 服务 | `Cloudflared`(LocalSystem, Automatic, 失败后 20 秒自动重启) |
+| 计划任务 | `Aistock-StartDocker`: 登录 `Administrator` 时拉起 Docker Desktop(DD 自身 `AutoStart=False`) |
+
+回源地址从「WSL 网关 IP」改成「Windows 的 `127.0.0.1:3018`」, 好处是不再受 WSL2 网关漂移影响,
+坏处是这条路完全依赖 Docker Desktop 在跑。WSL 里的 `aistock-tunnel.service` 已
+`systemctl disable --now`(文件保留, 回滚直接 `systemctl enable --now aistock-tunnel`)。
+
+**关键坑**: `cloudflared.exe service install` 装出来的服务 `BINARY_PATH_NAME` 只有 exe 路径,
+SCM 拉起后进程立刻退出(事件日志里只有 `Cloudflared service starting`, 没有任何报错)。
+必须手动补参数:
+
+```powershell
+sc.exe config Cloudflared binPath= '"C:\Program Files\cloudflared\cloudflared.exe" tunnel --config "C:\ProgramData\cloudflared\config.yml" run'
+```
+
+**另一个坑**: 从 WSL 调 `powershell.exe` 一定要加 `</dev/null`, 否则它会把 ssh 传入的
+heredoc 剩余脚本当成 stdin 吃掉, 表现为「只执行了第一条命令, 后面的凭空消失」。
+
+### 还剩什么: 重启后仍需登录桌面
+
+链路现在是「Cloudflared 服务 → Docker Desktop → 容器」。服务这层已经免登录,
+但 Docker Desktop 没有 headless 模式, 必须有人登录进桌面它才起。所以现状是:
+**Windows 重启后, 直到有人登录 Administrator, 公站会 502。**
+
+两条解法(二选一, 需要机器主人拍板):
+
+1. **开自动登录**(推荐, 改动最小): 把 `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon`
+   的 `AutoAdminLogon=1` / `DefaultUserName` / `DefaultPassword` 写上(需要 Windows 登录密码),
+   配合已有的 `Aistock-StartDocker` 任务, 重启后自动登录→DD 起→容器起→站点恢复。
+   注意密码是明文存在注册表里的(`DefaultPassword`), 家用/自用主机一般可接受。
+2. **把容器运行时迁到 WSL 原生 dockerd**(不需要密码, 但要动架构): 关掉 Docker Desktop 对该发行版的
+   WSL 集成, 在 Ubuntu 里 `apt install docker.io`, systemd 常驻, 再加一个开机计划任务拉起 WSL
+   发行版。好处是彻底不依赖桌面会话; 代价是要重新 `docker compose up -d --build` 一次,
+   且重启后 UU 远程客户端不一定能连上(它没有服务级常驻), 需要人在机器旁边兜底。
