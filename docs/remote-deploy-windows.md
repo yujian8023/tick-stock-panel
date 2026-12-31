@@ -69,8 +69,46 @@ Mac 浏览器打开 <http://127.0.0.1:13018> 就是 Windows 上那一份, 端口
 - **apt 镜像**: 该机器访问 `mirrors.aliyun.com` 实测只有 ~25KB/s, 清华源 ~8MB/s。
   Dockerfile 已参数化, 慢的时候这样构建:
   `docker compose build --build-arg APT_MIRROR=mirrors.tuna.tsinghua.edu.cn`
-- **UU 端口映射不是对外入口**: 它只打通主控端↔被控端, 且依赖 UU 客户端在运行。
-  Windows 对外(公网访客)用 Cloudflare Tunnel:
-  `cloudflared tunnel --url http://localhost:3018` 或命名隧道绑定自己的域名。
+- **UU 端口映射不是对外入口**: 它只打通主控端↔被控端, 且依赖 UU 客户端 / Mac 在线。
+  公网访客走 Cloudflare Tunnel(见下一节), 与 Mac 完全无关。
 - **容器自启**: compose 已有 `restart: unless-stopped`, 但前提是 Docker Desktop 开机自启已勾选。
 - **老 CPU**: 报 `avx2/fma` 缺失或 `exit 132` 时, `.env` 里设 `BACKEND_EXTRAS=legacy-cpu`(需要回测再加 `backtest`)。
+
+## 五、对外访问(Cloudflare Tunnel)
+
+公网链路: 访客 → Cloudflare 边缘 → 隧道 → Win WSL cloudflared → 宿主 3018 → 容器。
+**不经过 Mac、不经过 UU 端口映射**, 所以 Mac 关机或断网不影响用户访问。
+
+已建对象(2026-12-31):
+
+| 项 | 值 |
+|---|---|
+| 隧道名 / ID | `aistock-win` / `86c89692-44d2-4444-8e5c-b347a0f64aa2` |
+| 绑定的主机名 | `lazhuzai.com`、`www.lazhuzai.com`(CNAME → 隧道, Cloudflare 代理开启) |
+| systemd 单元 | `aistock-tunnel.service`(WSL 内, `Restart=always`) |
+| 启动脚本 | `/usr/local/bin/aistock-tunnel-start.sh` |
+| 凭据 | `/root/.cloudflared/cert.pem`、`/root/.cloudflared/<ID>.json` |
+
+为什么启动脚本每次都重写 `config.yml`: WSL2 到宿主的网关地址(172.x.x.1)重启后会变,
+写死 IP 会导致隧道在线但回源 502, 所以脚本每次用 `ip route show default` 取当前网关。
+
+常用命令(在 WSL 里):
+
+```bash
+systemctl status aistock-tunnel --no-pager     # 看连接数(正常应有 1~2 条 Registered)
+journalctl -u aistock-tunnel -f                # 跟踪日志
+cloudflared tunnel list                        # 所有隧道(注意 `tsp-web` 是 beta 站点的, 不要动)
+cloudflared tunnel route dns aistock-win 新域名  # 追加主机名后需在 ingress 里补一条
+```
+
+**可靠性前提**: 隧道和容器都运行在这个 Windows 用户的会话里(Docker Desktop 需要登录态),
+所以「重启即恢复」依赖 Windows 自动登录 + Docker Desktop 开机自启。
+只重启不登录, 公网站点会一直 502。
+
+**验证方式**: 本机开了 TUN/代理时 `dig` 会返回 198.18.x 的假 IP, DNS 结果不可信。
+要确认回源到哪台机器, 用带标记的请求 + 容器日志对照:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" "https://lazhuzai.com/?probe=tunnel-check"
+ssh aistock-win 'docker logs --since 2m TickFlow_Stock_Panel | grep probe=tunnel-check'
+```
