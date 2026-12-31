@@ -55,6 +55,7 @@ sync_data() {
   rsync -a --partial \
     --exclude '.backtest_matrix_cache/' \
     --exclude 'convertible_bond/backups/' \
+    --exclude 'user_data/' \
     --exclude '*_bak_*' \
     --exclude '.DS_Store' \
     "${LOCAL_DATA_DIR:-${LOCAL_DIR}/../tsp-data}/" "${REMOTE}:~/${REMOTE_DIR}/data/"

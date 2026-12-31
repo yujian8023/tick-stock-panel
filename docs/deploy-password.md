@@ -98,3 +98,38 @@ ssh -L 8080:127.0.0.1:8080 root@123.45.67.89
 | 后续改密码 | UI(`设置 → 修改密码`) | 同左 |
 
 推荐**方式一(环境变量)**,一次配置即可,Docker 部署尤其方便。
+
+---
+
+## 关闭面板访问密码(改用邮箱账号体系)
+
+面板密码是**旧版的单一共享口令**，与多用户账号体系(`/api/accounts/*`, 邮箱注册/登录/三级权限)并存。
+当 `users.db` 里已有账号时, 这个共享口令是冗余的, 可以关掉, 站点改由账号门禁。
+
+两步都要做, 少一步会在下次重启时被重新初始化:
+
+```bash
+# 1. 删掉已落盘的密码哈希(先备份)
+docker compose exec app cp /app/data/user_data/auth.json /app/data/user_data/auth.json.bak-$(date +%Y%m%d)
+rm -f data/user_data/auth.json
+
+# 2. 注释掉 .env 里的 AUTH_PASSWORD —— 未设密码时启动会用这个变量重新 bootstrap
+sed -i 's|^AUTH_PASSWORD=.*|# 已关闭, 改由账号体系门禁|' .env
+```
+
+验证(应返回 `configured:false` + `initialized:true`, 匿名业务接口 401):
+
+```bash
+curl -s https://<域名>/api/auth/status        # {"configured":false,...}
+curl -s https://<域名>/api/accounts/status    # {"initialized":true,...}
+```
+
+注意事项:
+
+- **前提是 `users.db` 里至少有一个已验证邮箱的管理员**。没有账号时关掉密码 → 中间件进入
+  「未初始化」分支, 公网访问会直接 403(`NOT_INITIALIZED`), 站点等于打不开。
+- 改完 `.env` 必须 `docker compose up -d --force-recreate app`。**只 `restart` 会失败**:
+  单文件 bind mount 跟随 inode, `sed -i` 会重建文件导致
+  `error mounting ... /app/.env: no such file or directory`。
+- `scripts/deploy-remote.sh --data` 已排除 `user_data/`, 避免把开发机上的账号库和
+  `auth.json` 覆盖到服务器上, 把刚关掉的密码又推回去。
