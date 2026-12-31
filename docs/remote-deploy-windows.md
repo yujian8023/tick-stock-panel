@@ -1,0 +1,76 @@
+# Windows 生产机部署(Mac 开发 → Win 对外)
+
+> 首次搭建于 2026-12-31。目标: 本机 MacBook 做开发, Windows 机(DESKTOP-0CTLLG4)当生产环境对外,
+> 改完代码一条命令推到 Windows 重建。
+
+## 一、整体链路
+
+```
+Mac 改代码  --rsync-->  UU远程端口映射(127.0.0.1:2222)  -->  Win WSL2 sshd  -->  docker compose 重建
+浏览器预览  <--http----  UU远程端口映射(127.0.0.1:13018) <--  Win 宿主机 3018  <--  容器
+```
+
+代码是 `COPY` 进镜像的, 所以**任何代码改动都要重建镜像**(有 layer 缓存时约 1~2 分钟, 首次约 10 分钟)。
+数据是 bind mount(`./data:/app/data`), 改数据不需要重建。
+
+## 二、一次性搭建(已完成, 换机器时照做)
+
+1. Windows 装 Docker Desktop: **Per-user installation + WSL 2**(不要选 Docker VMM, 否则没有 WSL 发行版),
+   先在管理员 PowerShell 跑 `wsl --install` 启用 Virtual Machine Platform 并重启。
+   装完 Settings 里勾开机自启、`Resources → WSL Integration` 勾上 Ubuntu。
+2. WSL 里装 sshd 与同步工具:
+
+```bash
+sudo apt install -y openssh-server rsync git
+sudo sed -i 's/^#\?Port .*/Port 2222/' /etc/ssh/sshd_config
+# /etc/wsl.conf 里加 [boot] systemd=true, 然后 wsl --terminate Ubuntu 重启
+sudo systemctl enable --now ssh
+```
+
+3. Mac 侧公钥写进 WSL 的 `/root/.ssh/authorized_keys`(当前用的是 `~/.ssh/id_ed25519_aistock_win`)。
+4. UU远程设备卡片 →「端口映射」, 建两条 TCP 规则:
+
+| 名称 | 本地端口 | 目标地址 | 目标端口 | 用途 |
+|---|---|---|---|---|
+| wsl-ssh | 2222 | 127.0.0.1 | 2222 | SSH/rsync 通道 |
+| web | 13018 | 127.0.0.1 | 3018 | Mac 浏览器预览线上页面 |
+
+5. Mac 的 `~/.ssh/config`:
+
+```
+Host aistock-win
+  HostName 127.0.0.1
+  Port 2222
+  User root
+  IdentityFile ~/.ssh/id_ed25519_aistock_win
+```
+
+6. 首次: `rsync` 代码 + 数据, 然后 `docker compose up -d --build`; 远端 `~/tick-stock-panel/.env` 从
+   `.env.example` 复制并填 `AUTH_PASSWORD`。
+
+## 三、日常更新
+
+```bash
+./scripts/deploy-remote.sh              # 同步代码 + 重建 + 重启(最常用)
+./scripts/deploy-remote.sh --code-only  # 只同步代码
+./scripts/deploy-remote.sh --status     # 看容器状态和最近日志
+./scripts/deploy-remote.sh --data       # 单向同步数据(先停容器)
+./scripts/deploy-remote.sh --logs       # 跟踪日志
+```
+
+Mac 浏览器打开 <http://127.0.0.1:13018> 就是 Windows 上那一份, 端口映射通了就能看。
+
+## 四、坑位记录
+
+- **`--delete` 必须排除 `/.env` 和 `/data/`**: 前者会被删掉导致 `env file not found`;
+  后者写错成 `data/`(不带前导斜杠)会连带排除 `frontend/src/components/data/`,
+  前端 `pnpm build` 报 `Cannot find module '@/components/data/Skeleton'`。
+- **数据只单向 Mac → Win**, Windows 是唯一写入方(抓行情/写 SQLite)。反向回传要先 `docker compose stop app`。
+- **apt 镜像**: 该机器访问 `mirrors.aliyun.com` 实测只有 ~25KB/s, 清华源 ~8MB/s。
+  Dockerfile 已参数化, 慢的时候这样构建:
+  `docker compose build --build-arg APT_MIRROR=mirrors.tuna.tsinghua.edu.cn`
+- **UU 端口映射不是对外入口**: 它只打通主控端↔被控端, 且依赖 UU 客户端在运行。
+  Windows 对外(公网访客)用 Cloudflare Tunnel:
+  `cloudflared tunnel --url http://localhost:3018` 或命名隧道绑定自己的域名。
+- **容器自启**: compose 已有 `restart: unless-stopped`, 但前提是 Docker Desktop 开机自启已勾选。
+- **老 CPU**: 报 `avx2/fma` 缺失或 `exit 132` 时, `.env` 里设 `BACKEND_EXTRAS=legacy-cpu`(需要回测再加 `backtest`)。
