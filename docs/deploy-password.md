@@ -133,3 +133,23 @@ curl -s https://<域名>/api/accounts/status    # {"initialized":true,...}
   `error mounting ... /app/.env: no such file or directory`。
 - `scripts/deploy-remote.sh --data` 已排除 `user_data/`, 避免把开发机上的账号库和
   `auth.json` 覆盖到服务器上, 把刚关掉的密码又推回去。
+
+### 本机(macOS)开发环境同样处理
+
+本机容器 `tsp` 的数据目录是 `/Users/yujian/aicoding/aistock/tsp-data`，`run_container.sh` 不传
+`AUTH_PASSWORD`，所以只需删文件 + 重启容器，不存在被环境变量重新 bootstrap 的问题：
+
+```bash
+cd /Users/yujian/aicoding/aistock
+cp tsp-data/user_data/auth.json tsp-data/user_data/auth.json.bak-$(date +%Y%m%d)
+rm -f tsp-data/user_data/auth.json
+docker restart tsp        # 目录级 bind mount, restart 即可, 不需要 force-recreate
+```
+
+验证(容器启动约 30 秒后才就绪，太早 curl 会拿到空响应):
+
+```bash
+curl -s http://127.0.0.1:3018/api/auth/status      # {"configured":false,...}
+curl -s http://127.0.0.1:3018/api/accounts/status  # {"initialized":true,...}
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3018/api/overview/market  # 401
+```
