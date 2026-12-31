@@ -9,6 +9,7 @@
 #   ./scripts/deploy-remote.sh              # 同步代码 + 重建镜像 + 重启容器(日常更新)
 #   ./scripts/deploy-remote.sh --code-only  # 只同步代码, 不动容器
 #   ./scripts/deploy-remote.sh --data       # 单向同步数据(会先停容器, 4GB 级)
+#   ./scripts/deploy-remote.sh --pull-users # 从 Windows 拉账号库(线上为主, 本机只读)
 #   ./scripts/deploy-remote.sh --status     # 看远端容器状态与最近日志
 #   ./scripts/deploy-remote.sh --logs       # 跟踪远端容器日志
 set -euo pipefail
@@ -63,11 +64,47 @@ sync_data() {
   status
 }
 
+# 账号库以 Windows(远端) 为主: 线上注册/改权限都在服务器上做, 本机只拉快照。
+# 用 sqlite backup API 取一致性快照, 而不是直接 rsync 活的 .db(WAL 未落盘会读出半截数据)。
+pull_users() {
+  log "从 ${REMOTE} 拉取账号库(Windows 为主, 本机只读)"
+  ssh "${REMOTE}" 'bash -s' <<'REMOTE_STEPS'
+set -euo pipefail
+C=TickFlow_Stock_Panel
+docker exec "$C" python -c "
+import sqlite3
+s = sqlite3.connect('/app/data/user_data/users.db')
+d = sqlite3.connect('/tmp/users.snap')
+s.backup(d)
+d.close(); s.close()
+print('snapshot ok')
+"
+docker cp "$C:/tmp/users.snap" /tmp/users.snap
+docker exec "$C" rm -f /tmp/users.snap
+REMOTE_STEPS
+
+  UD="${LOCAL_DATA_DIR:-${LOCAL_DIR}/../tsp-data}/user_data"
+  LC="${LOCAL_CONTAINER:-tsp}"
+  mkdir -p "${UD}"
+  [ -f "${UD}/users.db" ] && cp -a "${UD}/users.db" "${UD}/users.db.bak-$(date +%Y%m%d%H%M)"
+  docker stop "${LC}" >/dev/null 2>&1 || true
+  rsync -az "${REMOTE}:/tmp/users.snap" "${UD}/users.db"
+  rm -f "${UD}/users.db-wal" "${UD}/users.db-shm"   # 旧的 WAL 会和快照冲突
+  docker start "${LC}" >/dev/null 2>&1 || true
+  log "本机账号数"
+  docker exec "${LC}" python -c "
+import sqlite3
+c = sqlite3.connect('/app/data/user_data/users.db')
+print('users =', c.execute('select count(*) from users').fetchone()[0])
+" 2>/dev/null || echo "(容器未运行, 跳过校验)"
+}
+
 case "${1:-}" in
   --code-only) rsync_code ;;
   --data)      sync_data ;;
+  --pull-users) pull_users ;;
   --status)    status ;;
   --logs)      ssh "${REMOTE}" "docker logs -f --tail 100 TickFlow_Stock_Panel" ;;
   ""|--rebuild) rsync_code; rebuild ;;
-  *) echo "未知参数: $1"; sed -n '10,18p' "${BASH_SOURCE[0]}"; exit 1 ;;
+  *) echo "未知参数: $1"; sed -n '10,19p' "${BASH_SOURCE[0]}"; exit 1 ;;
 esac

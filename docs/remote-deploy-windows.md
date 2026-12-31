@@ -112,3 +112,26 @@ cloudflared tunnel route dns aistock-win 新域名  # 追加主机名后需在 i
 curl -s -o /dev/null -w "%{http_code}\n" "https://lazhuzai.com/?probe=tunnel-check"
 ssh aistock-win 'docker logs --since 2m TickFlow_Stock_Panel | grep probe=tunnel-check'
 ```
+
+## 六、数据归属: Windows 为主
+
+两端职责固定, 避免双向打架:
+
+| 数据 | 方向 | 说明 |
+|---|---|---|
+| 代码 | Mac → Win | `deploy-remote.sh`(rsync) / git |
+| 行情、K线、回测结果等业务数据 | Mac → Win(仅首次或补历史) | Windows 是运行时唯一写入方, 抓取与增量都落在这边 |
+| **账号库 `user_data/`** | **Win → Mac(只读快照)** | 线上注册、权限变更都发生在 Windows; 本机只拉下来用于开发调试 |
+
+账号库同步:
+
+```bash
+./scripts/deploy-remote.sh --pull-users
+```
+
+实现要点: 不直接 rsync 活的 `users.db`(WAL 未 checkpoint 时会拷出半截数据),
+而是在容器里用 sqlite 的 `backup` API 生成一致性快照, 再拷回本机; 落地前会
+`docker stop tsp`、删掉旧的 `users.db-wal/-shm`, 并把本机原库备份成 `users.db.bak-<时间戳>`。
+
+反向操作(把本机账号推到线上)请**不要**做——`--data` 已排除 `user_data/`,
+真要造账号请在线上站点注册, 再用 `--pull-users` 拉回本机。
