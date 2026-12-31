@@ -84,7 +84,7 @@ Mac 浏览器打开 <http://127.0.0.1:13018> 就是 Windows 上那一份, 端口
 | 项 | 值 |
 |---|---|
 | 隧道名 / ID | `aistock-win` / `86c89692-44d2-4444-8e5c-b347a0f64aa2` |
-| 绑定的主机名 | `lazhuzai.com`、`www.lazhuzai.com`(CNAME → 隧道, Cloudflare 代理开启) |
+| 绑定的主机名 | `lazhuzai.com`、`www.lazhuzai.com`、`beta.lazhuzai.com`(CNAME → 隧道, Cloudflare 代理开启) |
 | systemd 单元 | `aistock-tunnel.service`(WSL 内, `Restart=always`) |
 | 启动脚本 | `/usr/local/bin/aistock-tunnel-start.sh` |
 | 凭据 | `/root/.cloudflared/cert.pem`、`/root/.cloudflared/<ID>.json` |
@@ -97,7 +97,7 @@ Mac 浏览器打开 <http://127.0.0.1:13018> 就是 Windows 上那一份, 端口
 ```bash
 systemctl status aistock-tunnel --no-pager     # 看连接数(正常应有 1~2 条 Registered)
 journalctl -u aistock-tunnel -f                # 跟踪日志
-cloudflared tunnel list                        # 所有隧道(注意 `tsp-web` 是 beta 站点的, 不要动)
+cloudflared tunnel list                        # 所有隧道(`tsp-web` 是旧的 beta 隧道, 已停用, 仅作回滚)
 cloudflared tunnel route dns aistock-win 新域名  # 追加主机名后需在 ingress 里补一条
 ```
 
@@ -135,3 +135,41 @@ ssh aistock-win 'docker logs --since 2m TickFlow_Stock_Panel | grep probe=tunnel
 
 反向操作(把本机账号推到线上)请**不要**做——`--data` 已排除 `user_data/`,
 真要造账号请在线上站点注册, 再用 `--pull-users` 拉回本机。
+
+## 七、beta 站点切到 Windows(2026-12-31)
+
+结论先说: **`beta.lazhuzai.com` 的源站原本就是这台 Mac**——Mac 上有个 LaunchAgent
+`com.cloudflare.tsp-web`(`KeepAlive`+`RunAtLoad`)跑着 `cloudflared tunnel run tsp-web`,
+回源到本机 `tsp` 容器。所以「beta 有独立账号库、切过去会丢账号」这个风险并不存在:
+beta 与 Mac 本地用的是同一份 `data/user_data/users.db`, 已经通过 `--pull-users` 复制到 Win。
+
+切换做了四件事, 全部在命令行完成:
+
+1. Win 的 `/usr/local/bin/aistock-tunnel-start.sh` 里给 ingress 增加一条
+   `beta.lazhuzai.com → http://<WSL网关>:3018`, 重启 `aistock-tunnel.service`;
+2. `cloudflared tunnel route dns --overwrite-dns aistock-win beta.lazhuzai.com`
+   —— `--overwrite-dns` 覆盖原有指向 `tsp-web` 的 CNAME, 不需要 API Token;
+3. 停用 Mac 上的旧隧道守护:
+   ```bash
+   launchctl disable gui/$(id -u)/com.cloudflare.tsp-web
+   launchctl bootout  gui/$(id -u)/com.cloudflare.tsp-web
+   launchctl unload -w ~/Library/LaunchAgents/com.cloudflare.tsp-web.plist  # 若上面没生效
+   ```
+   plist 文件**保留在原处**(`~/Library/LaunchAgents/com.cloudflare.tsp-web.plist`), 只是被禁用。
+4. 验证: `beta` 首页的构建指纹从旧的 `index-D5DQyXkd.js` 变成 Win 上的
+   `index-DHOw3MAi.js`, 且带标记请求能在 Win 容器日志里查到。
+
+现在三个域名(`lazhuzai.com`、`www`、`beta`)全部由 Win 提供, Mac 关机/断网不影响访问。
+
+回滚(万一 Win 那边出问题):
+
+```bash
+# 1. Mac 上恢复旧隧道
+launchctl enable  gui/$(id -u)/com.cloudflare.tsp-web
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cloudflare.tsp-web.plist
+# 2. 把 beta 的 CNAME 指回旧隧道
+ssh aistock-win '/usr/local/bin/cloudflared tunnel route dns --overwrite-dns tsp-web beta.lazhuzai.com'
+```
+
+注意 `launchctl unload` 在这台机器上可能报 `Input/output error`, 属正常(新 API 的
+`bootout` 已生效), 以 `launchctl list | grep tsp-web` 为空为准。
